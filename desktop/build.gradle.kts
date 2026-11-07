@@ -1,0 +1,186 @@
+// Windows x86_64 port of DSH Mobile.
+//
+// This module is the Compose Multiplatform desktop target. It reuses:
+//   * `:core` exactly as the Android app does — the protocol client, wire types and
+//     Markdown rendering are already KMP with a JVM target, so they are not reimplemented here;
+//   * the Android app's UI sources (app/src/main/java) by pointing this module's source set at
+//     them and excluding only the files that are Android-platform code (services, notifications,
+//     DataStore wiring, camera QR, Termux bridge, Android graphics previews). Each excluded file
+//     gets a desktop counterpart under desktop/src/main/kotlin.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
+    id("org.jetbrains.compose") version "1.7.3"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+
+    implementation(compose.desktop.currentOs)
+    implementation(compose.animation)
+    implementation(compose.foundation)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+
+    implementation(libs.kotlinx.coroutines.core)
+    // Dispatchers.Main on the desktop is AWT/Swing's event thread; viewModelScope needs it.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+
+    // Approved Windows replacements: mDNS discovery (JmDNS), Windows DPAPI (JNA), PDF preview (PDFBox).
+    implementation("org.jmdns:jmdns:3.6.2")
+    implementation("net.java.dev.jna:jna:5.14.0")
+    implementation("net.java.dev.jna:jna-platform:5.14.0")
+    implementation("org.apache.pdfbox:pdfbox:2.0.31")
+    // An original app dependency: document front-matter parsing on the details screen.
+    implementation("org.yaml:snakeyaml:2.5")
+
+    // AndroidX Lifecycle's Compose Multiplatform port provides the same androidx.lifecycle.compose
+    // package names the app already imports (collectAsStateWithLifecycle, viewModel, ...).
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.8.4")
+    implementation("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
+
+    // AndroidX DataStore's preferences core is KMP; the desktop module supplies the file-backed
+    // DataStore itself, so the app's HostsStore/SessionStore data classes compile unchanged.
+    implementation("androidx.datastore:datastore-preferences-core:1.1.1")
+}
+
+/**
+ * Reuse the Android app's UI/data sources rather than re-typing them. Only Android-platform files
+ * are excluded; each one has a desktop counterpart under desktop/src/main/kotlin.
+ */
+// Only Android-platform files are excluded; each one has a desktop counterpart under
+// desktop/src/main/kotlin. The filtered copy is staged into the build directory first: a source
+// set assembled from a directory outside the module has to see real files, not a filtered tree.
+val reusedAppSources = layout.buildDirectory.dir("reused-app-sources")
+val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
+    from(rootProject.file("app/src/main/java")) {
+        include("**/*.kt")
+        exclude(
+            "com/labteto/dshmobile/MainActivity.kt",
+            "com/labteto/dshmobile/DshApplication.kt",
+            "com/labteto/dshmobile/di/AppModule.kt",
+            "com/labteto/dshmobile/connection/ConnectionManager.kt",
+            "com/labteto/dshmobile/connection/ConnectionService.kt",
+            "com/labteto/dshmobile/connection/MdnsDiscovery.kt",
+            "com/labteto/dshmobile/connection/RelayCredentialStore.kt",
+            "com/labteto/dshmobile/connection/KeepAliveWorker.kt",
+            "com/labteto/dshmobile/notify/**",
+            "com/labteto/dshmobile/termux/TermuxBridge.kt",
+            "com/labteto/dshmobile/termux/TermuxHarnessController.kt",
+            "com/labteto/dshmobile/termux/TermuxResultReceiver.kt",
+            "com/labteto/dshmobile/update/UpdateChecker.kt",
+            "com/labteto/dshmobile/ui/components/DsFullScreen.kt",
+            "com/labteto/dshmobile/ui/components/HapticEngine.kt",
+            "com/labteto/dshmobile/ui/components/HapticPlanner.kt",
+            "com/labteto/dshmobile/ui/components/HapticTicker.kt",
+            "com/labteto/dshmobile/ui/components/Haptics.kt",
+            "com/labteto/dshmobile/ui/media/AttachmentImages.kt",
+            "com/labteto/dshmobile/ui/screens/pair/QrPhotoDecoder.kt",
+            "com/labteto/dshmobile/ui/screens/pair/QrScanSheet.kt",
+            "com/labteto/dshmobile/ui/screens/pair/QrImageDecoder.kt",
+            // Android-graphics-only parts of the workspace screen; each has a desktop replacement
+            // (PDF via PDFBox, HTML/terminal via JCEF, images via Skia) landed separately.
+            "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",
+            "com/labteto/dshmobile/ui/screens/main/TerminalPanel.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/BinaryViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/CodeViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/DocumentPreview.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/FullPreview.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/ImageViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/JsonViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/MarkdownPageView.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/MediaViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/NotebookViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/OffMain.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PdfViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PreviewBody.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PreviewHeader.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PreviewIcons.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PreviewLoader.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/PreviewParts.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/TableViews.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/TempFiles.kt",
+            "com/labteto/dshmobile/ui/screens/main/preview/WebViews.kt",
+            "com/labteto/dshmobile/ui/screens/settings/HapticsPanel.kt",
+        )
+    }
+    into(reusedAppSources)
+}
+kotlin.sourceSets["main"].kotlin.srcDir(reusedAppSources)
+tasks.named("compileKotlin") { dependsOn(syncReusedAppSources) }
+
+/** Renders the ported root offscreen to a PNG — the headless way to verify the desktop UI. */
+tasks.register<JavaExec>("renderSmoke") {
+    group = "verification"
+    description = "Renders the desktop UI offscreen to /tmp/dsh-desktop-smoke.png"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.labteto.dshmobile.desktop.ScreenshotMainKt")
+    jvmArgs("-Dskiko.renderApi=SOFTWARE", "-Djava.awt.headless=true", "-Xmx2g")
+}
+
+
+// --------------------------------------------------------------------------------------------
+// Windows app image: what the NSIS installer stages under %PROGRAMFILES64%\DSH Connect.
+// The runtime classpath used for local Linux runs carries Linux Skiko natives, so a second
+// configuration adds the Windows x64 ones and the staging task keeps only those. The bundled JRE
+// is the same Temurin build the packaging pipeline verified.
+// --------------------------------------------------------------------------------------------
+fun org.gradle.api.attributes.AttributeContainer.copyAttributesFrom(other: org.gradle.api.attributes.AttributeContainer) {
+    other.keySet().forEach { key ->
+        @Suppress("UNCHECKED_CAST")
+        val typed = key as org.gradle.api.attributes.Attribute<Any?>
+        attribute(typed, other.getAttribute(key))
+    }
+}
+
+val windowsRuntime by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    extendsFrom(configurations["runtimeClasspath"])
+    // Same variant attributes as the runtime classpath, or the compose.desktop dependency below
+    // would be resolved against nothing and Gradle would call every variant ambiguous.
+    attributes { copyAttributesFrom(configurations["runtimeClasspath"].attributes) }
+}
+dependencies {
+    add("windowsRuntime", compose.desktop.windows_x64)
+}
+
+val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
+    group = "distribution"
+    description = "Assembles the Windows x64 app image (jars + bundled JRE + installer icon)."
+    dependsOn(tasks.named("jar"))
+    into(layout.buildDirectory.dir("windows/app"))
+    from(configurations["windowsRuntime"].filter { !it.name.contains("linux") }) {
+        into("lib")
+    }
+    from(tasks.named("jar")) { into("lib") }
+    from(layout.buildDirectory.dir("windows/jre")) { into("runtime") }
+    from(rootProject.file("packaging/icon/DSH-Connect.ico")) { rename { "DSH-Connect-0.19.2.ico" } }
+}
+
+/** Unpacks the cached Temurin JRE and strips its versioned top directory. */
+val extractWindowsJre = tasks.register<Copy>("extractWindowsJre") {
+    group = "distribution"
+    from(zipTree(rootProject.file("packaging/cache/temurin17-jre-win-x64.zip"))) {
+        eachFile { relativePath = RelativePath(true, *relativePath.segments.drop(1).toTypedArray()) }
+        includeEmptyDirs = false
+    }
+    into(layout.buildDirectory.dir("windows/jre"))
+}
+tasks.named("stageWindowsApp") { dependsOn(extractWindowsJre) }
+
+compose.desktop {
+    application {
+        mainClass = "com.labteto.dshmobile.desktop.MainKt"
+    }
+}

@@ -1,0 +1,6 @@
+# Build cache / artifacts for the Windows packaging pipeline.
+# Never commit the downloaded JRE or generated installers.
+/cache/
+/build/
+/out/
+*.part

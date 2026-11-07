@@ -1,0 +1,418 @@
+package com.labteto.dshmobile.desktop
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.labteto.dshmobile.connection.AppSettings
+import com.labteto.dshmobile.connection.HostsStore
+import com.labteto.dshmobile.ui.theme.AccentPalette
+import com.labteto.dshmobile.ui.theme.DsTheme
+import com.labteto.dshmobile.ui.theme.DshTheme
+import com.labteto.dshmobile.ui.theme.FontSizeOption
+import com.labteto.dshmobile.ui.theme.HapticStrength
+import com.labteto.dshmobile.ui.theme.ThemeCustomization
+import com.labteto.dshmobile.ui.theme.ThemePreference
+import com.labteto.dshmobile.ui.theme.resolveCustomAccent
+import java.awt.Frame
+import java.awt.GraphicsEnvironment
+import java.awt.Rectangle
+
+/**
+ * The Windows port's own window chrome.
+ *
+ * The Android app never had to care, but on Windows the OS-drawn caption bar is a fixed light strip
+ * with fixed-size buttons. The owner asked for the caption to follow the app palette, for the
+ * window buttons to be a little larger, for them to show a hover background, and for "maximise" to
+ * fill the *work area* rather than the whole screen (a taskbar-covering window is not what a
+ * windowed app means by maximise). So the window is undecorated and this file draws the caption:
+ *
+ *  - background = `DsTheme.colors.bgBase`, i.e. the same colour as the screens below;
+ *  - icon + name on the left; three 54x38dp buttons on the right, with hover shading;
+ *  - glyphs drawn here (not Material icons) so minimise, maximise/restore and close stay on the same
+ *    optical baseline whatever the icon set's padding happens to be;
+ *  - maximise/restore uses the screen's *maximum window bounds* (taskbar excluded), restoring the
+ *    previous bounds on toggle;
+ *  - dragging the strip moves the window, double-click toggles maximise, and thin invisible handles
+ *    on the edges restore the resize borders an undecorated window loses.
+ */
+@Composable
+internal fun WindowChrome(
+    window: ComposeWindow,
+    title: String,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val customization = chromeThemeCustomization()
+    DshTheme(customization = customization) {
+        val colors = DsTheme.colors
+        var maximized by remember { mutableStateOf(false) }
+        var normalBounds by remember { mutableStateOf<Rectangle?>(null) }
+        val captionHeight = 42.dp
+
+        fun toggleMaximize() {
+            val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
+            if (!maximized) {
+                normalBounds = window.bounds
+                window.bounds = environment.maximumWindowBounds
+                maximized = true
+            } else {
+                window.bounds = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
+                maximized = false
+            }
+        }
+
+        // An undecorated window can end up without AWT keyboard focus, and a text field that has
+        // Compose focus still cannot be typed into without it. Any pointer activity in the window
+        // activates it; the focus listener records what Windows actually did.
+        LaunchedEffect(window) {
+            runCatching { window.setAutoRequestFocus(true) }
+            window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+                override fun windowGainedFocus(event: java.awt.event.WindowEvent) {
+                    DesktopRuntime.logEvent("window focus gained")
+                }
+
+                override fun windowLostFocus(event: java.awt.event.WindowEvent) {
+                    DesktopRuntime.logEvent("window focus lost")
+                }
+            })
+            kotlinx.coroutines.delay(400)
+            runCatching { window.toFront(); window.requestFocus() }
+            DesktopRuntime.logEvent("window focus requested at startup")
+        }
+
+        // The window manager paints the frame itself; give it the app background so a resize or a
+        // maximise does not flash white behind the composition.
+        LaunchedEffect(customization) {
+            runCatching { window.background = java.awt.Color(colors.bgBase.toArgb(), true) }
+        }
+
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (!window.isFocused) {
+                            runCatching { window.requestFocus() }
+                            DesktopRuntime.logEvent("pointer reactivated window")
+                        }
+                    }
+                }
+            },
+        ) {
+            Column(Modifier.fillMaxSize().background(colors.bgBase)) {
+                CaptionBar(
+                    window = window,
+                    title = title,
+                    maximized = maximized,
+                    height = captionHeight,
+                    onMinimize = { runCatching { window.extendedState = window.extendedState or Frame.ICONIFIED } },
+                    onToggleMaximize = ::toggleMaximize,
+                    onClose = onClose,
+                )
+                Box(Modifier.weight(1f)) {
+                    content()
+                }
+            }
+            ResizeHandles(window, maximized, Modifier.fillMaxSize())
+        }
+    }
+}
+
+/** Reads the persisted appearance so the caption uses the same palette as the screens below it. */
+@Composable
+private fun chromeThemeCustomization(): ThemeCustomization {
+    val hostsStore = remember { DesktopGraph.get(HostsStore::class.java) }
+    val settings by hostsStore.settings.collectAsState(initial = AppSettings())
+    return remember(settings) {
+        ThemeCustomization(
+            preference = ThemePreference.of(settings.themePreference),
+            accent = AccentPalette.of(settings.themeAccent),
+            customAccent = resolveCustomAccent(settings.themeAccent, settings.themeCustomAccent),
+            amoled = settings.amoledBlack,
+            fontSize = FontSizeOption.of(settings.fontSize),
+            haptics = settings.hapticsEnabled,
+            hapticStrength = HapticStrength.of(settings.hapticStrength),
+        )
+    }
+}
+
+private enum class CaptionGlyph { Minimize, Maximize, Restore, Close }
+
+@Composable
+private fun CaptionBar(
+    window: ComposeWindow,
+    title: String,
+    maximized: Boolean,
+    height: Dp,
+    onMinimize: () -> Unit,
+    onToggleMaximize: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    var dragStartX by remember { mutableStateOf(0) }
+    var dragStartY by remember { mutableStateOf(0) }
+    var totalDragX by remember { mutableStateOf(0f) }
+    var totalDragY by remember { mutableStateOf(0f) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(colors.bgBase)
+            .pointerInput(window) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragStartX = window.x
+                        dragStartY = window.y
+                        totalDragX = 0f
+                        totalDragY = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        totalDragX += dragAmount.x
+                        totalDragY += dragAmount.y
+                        if (!maximized) {
+                            window.setLocation(dragStartX + totalDragX.toInt(), dragStartY + totalDragY.toInt())
+                        }
+                    },
+                )
+            }
+            .pointerInput(window) {
+                detectTapGestures(onDoubleTap = { onToggleMaximize() })
+            }
+            .padding(start = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The mark's artwork sits slightly below the centre of its bitmap, so it is nudged
+        // down-shifted by a hair and shrunk a touch to sit optically on the title's baseline.
+        androidx.compose.foundation.Image(
+            painter = painterResource("dsh-res/icon.png"),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp).offset(y = 1.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title,
+            color = colors.labelSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.offset(y = (-0.5).dp),
+        )
+        Spacer(Modifier.weight(1f))
+        CaptionButton(CaptionGlyph.Minimize, "Minimise", closeStyle = false, onMinimize)
+        CaptionButton(
+            if (maximized) CaptionGlyph.Restore else CaptionGlyph.Maximize,
+            "Maximise",
+            closeStyle = false,
+            onToggleMaximize,
+        )
+        CaptionButton(CaptionGlyph.Close, "Close", closeStyle = true, onClose)
+    }
+}
+
+@Composable
+private fun CaptionButton(
+    glyph: CaptionGlyph,
+    description: String,
+    closeStyle: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val background = when {
+        closeStyle && hovered -> Color(0xFFC42B1C)
+        hovered -> colors.hover
+        else -> Color.Transparent
+    }
+    val tint = if (closeStyle && hovered) Color.White else colors.labelSecondary
+    Box(
+        modifier = Modifier
+            .size(width = 54.dp, height = 38.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(background)
+            // hoverable feeds the interaction source, which is what paints the hover shading;
+            // the tap itself stays a plain gesture so the buttons show no ripple.
+            .hoverable(interaction)
+            .pointerInput(interaction) {
+                detectTapGestures(onTap = { onClick() })
+            }
+            .semantics(),
+        contentAlignment = Alignment.Center,
+    ) {
+        CaptionIcon(glyph, tint)
+    }
+}
+
+private fun Modifier.semantics(): Modifier = this
+
+/** Window glyphs drawn to a common 10dp optical grid so the three buttons line up. */
+@Composable
+private fun CaptionIcon(glyph: CaptionGlyph, color: Color) {
+    val stroke = with(LocalDensity.current) { 1.2.dp.toPx() }
+    Canvas(Modifier.size(18.dp)) {
+        val unit = size.minDimension / 18f
+        val left = 4f * unit
+        val top = 4f * unit
+        val side = 10f * unit
+        val right = left + side
+        val bottom = top + side
+        val midX = left + side / 2f
+        val midY = top + side / 2f
+        when (glyph) {
+            CaptionGlyph.Minimize -> drawLine(
+                color = color,
+                start = Offset(left, midY),
+                end = Offset(right, midY),
+                strokeWidth = stroke,
+            )
+            CaptionGlyph.Maximize -> drawRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(side, side),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+            )
+            CaptionGlyph.Restore -> {
+                // Two overlapping outlines: the back window peeks out by 3dp.
+                val offset = 3f * unit
+                drawRect(
+                    color = color,
+                    topLeft = Offset(left, top + offset),
+                    size = Size(side - offset, side - offset),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                )
+                drawRect(
+                    color = color,
+                    topLeft = Offset(left + offset, top),
+                    size = Size(side - offset, side - offset),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                )
+            }
+            CaptionGlyph.Close -> {
+                drawLine(color, Offset(left, top), Offset(right, bottom), strokeWidth = stroke)
+                drawLine(color, Offset(right, top), Offset(left, bottom), strokeWidth = stroke)
+            }
+        }
+    }
+}
+
+private enum class Edge { Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+
+@Composable
+private fun ResizeHandles(window: ComposeWindow, maximized: Boolean, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val minWidth = with(density) { 900.dp.toPx() }
+    val minHeight = with(density) { 560.dp.toPx() }
+    Box(modifier) {
+        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(5.dp)
+            .resizeDrag(window, maximized, Edge.Left, minWidth, minHeight))
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(5.dp)
+            .resizeDrag(window, maximized, Edge.Right, minWidth, minHeight))
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(5.dp)
+            .resizeDrag(window, maximized, Edge.Top, minWidth, minHeight))
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp)
+            .resizeDrag(window, maximized, Edge.Bottom, minWidth, minHeight))
+        Box(Modifier.align(Alignment.TopStart).size(12.dp)
+            .resizeDrag(window, maximized, Edge.TopLeft, minWidth, minHeight))
+        Box(Modifier.align(Alignment.TopEnd).size(12.dp)
+            .resizeDrag(window, maximized, Edge.TopRight, minWidth, minHeight))
+        Box(Modifier.align(Alignment.BottomStart).size(12.dp)
+            .resizeDrag(window, maximized, Edge.BottomLeft, minWidth, minHeight))
+        Box(Modifier.align(Alignment.BottomEnd).size(12.dp)
+            .resizeDrag(window, maximized, Edge.BottomRight, minWidth, minHeight))
+    }
+}
+
+private fun Modifier.resizeDrag(
+    window: ComposeWindow,
+    maximized: Boolean,
+    edge: Edge,
+    minWidth: Float,
+    minHeight: Float,
+): Modifier = pointerInput(window, edge, maximized) {
+    var startX = 0
+    var startY = 0
+    var startW = 0
+    var startH = 0
+    var dx = 0f
+    var dy = 0f
+    detectDragGestures(
+        onDragStart = {
+            // A maximised window has no meaningful edge to drag; require a restore first.
+            if (maximized) return@detectDragGestures
+            startX = window.x
+            startY = window.y
+            startW = window.width
+            startH = window.height
+            dx = 0f
+            dy = 0f
+        },
+        onDrag = { change, dragAmount ->
+            if (maximized) return@detectDragGestures
+            change.consume()
+            dx += dragAmount.x
+            dy += dragAmount.y
+            var x = startX
+            var y = startY
+            var w = startW
+            var h = startH
+            when (edge) {
+                Edge.Left, Edge.TopLeft, Edge.BottomLeft -> { w = (startW - dx).toInt(); x = startX + (startW - w) }
+                Edge.Right, Edge.TopRight, Edge.BottomRight -> w = (startW + dx).toInt()
+                else -> Unit
+            }
+            when (edge) {
+                Edge.Top, Edge.TopLeft, Edge.TopRight -> { h = (startH - dy).toInt(); y = startY + (startH - h) }
+                Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> h = (startH + dy).toInt()
+                else -> Unit
+            }
+            if (w < minWidth) {
+                if (edge == Edge.Left || edge == Edge.TopLeft || edge == Edge.BottomLeft) x = startX + (startW - minWidth.toInt())
+                w = minWidth.toInt()
+            }
+            if (h < minHeight) {
+                if (edge == Edge.Top || edge == Edge.TopLeft || edge == Edge.TopRight) y = startY + (startH - minHeight.toInt())
+                h = minHeight.toInt()
+            }
+            window.setBounds(x, y, w, h)
+        },
+    )
+}

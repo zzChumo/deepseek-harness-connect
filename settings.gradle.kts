@@ -26,3 +26,5 @@ include(":app")
 include(":core")
 include(":mock-harness")
 include(":conformance")
+// Windows x86_64 port target (Compose Multiplatform desktop).
+include(":desktop")
