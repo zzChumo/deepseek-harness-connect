@@ -143,6 +143,13 @@ fun org.gradle.api.attributes.AttributeContainer.copyAttributesFrom(other: org.g
     }
 }
 
+val linuxRuntime by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    extendsFrom(configurations["runtimeClasspath"])
+    attributes { copyAttributesFrom(configurations["runtimeClasspath"].attributes) }
+}
+
 val windowsRuntime by configurations.creating {
     isCanBeConsumed = false
     isCanBeResolved = true
@@ -153,6 +160,18 @@ val windowsRuntime by configurations.creating {
 }
 dependencies {
     add("windowsRuntime", compose.desktop.windows_x64)
+    add("linuxRuntime", compose.desktop.linux_x64)
+}
+
+val stageLinuxApp = tasks.register<Sync>("stageLinuxApp") {
+    group = "distribution"
+    description = "Assembles the Linux x86_64 app image (jars only; the deb depends on the system JRE)."
+    dependsOn(tasks.named("jar"))
+    into(layout.buildDirectory.dir("linux/app"))
+    from(configurations["linuxRuntime"].filter {
+        !it.name.contains("windows") && !it.name.contains("macos") && !it.name.contains("linux-arm64")
+    }) { into("lib") }
+    from(tasks.named("jar")) { into("lib") }
 }
 
 val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {

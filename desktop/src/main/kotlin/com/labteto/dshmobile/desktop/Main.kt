@@ -36,7 +36,80 @@ import java.util.Locale
  * Stage 1 of the port: connection shell + pairing + settings are live; the chat/workspace screens
  * are the next stage (see ui/screens/main/MainScreen.kt in this source set).
  */
-fun main() = application {
+/**
+ * Linux/Wayland HiDPI: AWT under XWayland often reports a 1x screen even on a 2x panel, so the
+ * window comes up tiny. Compute a scale without touching AWT (the property must be set *before*
+ * the graphics environment initialises, and any AWT call would initialise it):
+ *
+ *   - `DSH_UI_SCALE` / `-Ddsh.uiScale` wins;
+ *   - otherwise the panel's native mode from /sys/class/drm gives the pixel size, which for the
+ *     common HiDPI panels implies 2x (>=2100 px wide) or 1.5x (>=1600 px).
+ *
+ * The result is handed to AWT via `sun.java2d.uiScale`; the actual density the window ends up with
+ * is logged after startup (`window=... density=...`), which is what calibrates the heuristic.
+ */
+private fun applyComputedUiScale() {
+    val existing = System.getProperty("sun.java2d.uiScale")?.toDoubleOrNull()
+    if (existing != null && existing > 1.05) return
+    val forced = (System.getenv("DSH_UI_SCALE") ?: System.getProperty("dsh.uiScale"))?.toDoubleOrNull()
+    var width = 0
+    var height = 0
+    runCatching {
+        java.io.File("/sys/class/drm").listFiles()?.forEach { dir ->
+            val modes = java.io.File(dir, "modes")
+            if (modes.isFile) {
+                modes.bufferedReader().use { reader ->
+                    val first = reader.readLine() ?: return@use
+                    val parts = first.trim().split("x")
+                    if (parts.size == 2) {
+                        width = parts[0].toIntOrNull() ?: width
+                        height = parts[1].toIntOrNull() ?: height
+                    }
+                }
+            }
+        }
+    }
+    val heuristic = when {
+        width >= 2100 && height >= 1300 -> 2.0
+        width >= 3840 -> 2.0
+        width >= 1600 -> 1.5
+        else -> 1.0
+    }
+    val scale = forced ?: heuristic
+    DesktopRuntime.logEvent("uiScale: nativeMode=${width}x$height heuristic=$heuristic forced=$forced -> $scale")
+    if (scale > 1.01) System.setProperty("sun.java2d.uiScale", scale.toString())
+}
+
+/**
+ * The design window is 1280x902 dp, but on a HiDPI panel that can be wider than the screen once
+ * the scale factor is applied. Clamp it to the usable area (in logical units) so the window always
+ * fits, whatever the session scale reports.
+ */
+private fun initialWindowSize(): DpSize {
+    val environment = runCatching {
+        java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+    }.getOrNull() ?: return DpSize(1280.dp, 902.dp)
+    val scale = runCatching {
+        environment.defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX
+    }.getOrDefault(1.0).takeIf { it > 0.0 } ?: 1.0
+    // `maximumWindowBounds` is 0x0 on some Wayland/XWayland sessions; fall back to the display mode.
+    var availableWidth = runCatching { environment.maximumWindowBounds.width }.getOrDefault(0)
+    var availableHeight = runCatching { environment.maximumWindowBounds.height }.getOrDefault(0)
+    if (availableWidth < 400 || availableHeight < 300) {
+        val mode = runCatching { environment.defaultScreenDevice.displayMode }.getOrNull()
+        availableWidth = ((mode?.width ?: 1280) / scale).toInt()
+        availableHeight = ((mode?.height ?: 902) / scale).toInt()
+    }
+    val width = minOf(1280, ((availableWidth * 0.92).toInt()).coerceAtLeast(800))
+    val height = minOf(902, ((availableHeight * 0.92).toInt()).coerceAtLeast(560))
+    return DpSize(width.dp, height.dp)
+}
+
+fun main() {
+    // HiDPI: `sun.java2d.uiScale` has to exist before AWT's graphics environment initialises, so
+    // the scale is computed here rather than inside the composition (no launcher arguments needed).
+    applyComputedUiScale()
+    application {
     DesktopRuntime.installExceptionHandlers()
     // The Android app constructs the SessionStore at process start (Hilt injects it into
     // DshApplication), so it is already collecting connection state when the connection flips to
@@ -47,7 +120,7 @@ fun main() = application {
     runCatching { DesktopGraph.get(com.labteto.dshmobile.data.SessionStore::class.java) }
         .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
         .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
-    val windowState = rememberWindowState(size = DpSize(1280.dp, 902.dp))
+    val windowState = rememberWindowState(size = initialWindowSize())
     Window(
         onCloseRequest = ::exitApplication,
         title = "DSH Mobile",
@@ -65,6 +138,7 @@ fun main() = application {
         ) {
             DesktopRoot(windowState.size)
         }
+    }
     }
 }
 
