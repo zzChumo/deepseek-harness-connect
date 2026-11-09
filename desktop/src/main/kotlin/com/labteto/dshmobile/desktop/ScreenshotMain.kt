@@ -35,6 +35,10 @@ fun main(args: Array<String>) {
             val data = latest?.encodeToData() ?: error("could not encode the rendered frame")
             output.writeBytes(data.bytes)
             println("rendered ${output.absolutePath} (${data.bytes.size} bytes)")
+            // The shared Connect screen probes remembered hosts while it composes; those OkHttp
+            // dispatcher threads are not daemons, so without an explicit exit the smoke task would
+            // hang after writing the frame.
+            kotlin.system.exitProcess(0)
         } finally {
             scene.close()
         }

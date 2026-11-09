@@ -25,6 +25,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":sharedUi"))
 
     implementation(compose.desktop.currentOs)
     implementation(compose.animation)
@@ -83,6 +84,7 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/termux/TermuxResultReceiver.kt",
             "com/labteto/dshmobile/update/UpdateChecker.kt",
             "com/labteto/dshmobile/ui/components/DsFullScreen.kt",
+            "com/labteto/dshmobile/ui/components/AndroidHaptics.kt",
             "com/labteto/dshmobile/ui/components/HapticEngine.kt",
             "com/labteto/dshmobile/ui/components/HapticPlanner.kt",
             "com/labteto/dshmobile/ui/components/HapticTicker.kt",
