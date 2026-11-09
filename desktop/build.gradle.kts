@@ -169,6 +169,9 @@ dependencies {
 }
 
 val stageLinuxApp = tasks.register<Sync>("stageLinuxApp") {
+    // The 0.20.0 graph resolves a jar both through the module runtime and through the platform
+    // variant; the staged image only needs one copy.
+    duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
     group = "distribution"
     description = "Assembles the Linux x86_64 app image (jars only; the deb depends on the system JRE)."
     dependsOn(tasks.named("jar"))
@@ -180,6 +183,9 @@ val stageLinuxApp = tasks.register<Sync>("stageLinuxApp") {
 }
 
 val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
+    // The 0.20.0 graph resolves a jar both through the module runtime and through the platform
+    // variant; the staged image only needs one copy.
+    duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
     group = "distribution"
     description = "Assembles the Windows x64 app image (jars + bundled JRE + installer icon)."
     dependsOn(tasks.named("jar"))

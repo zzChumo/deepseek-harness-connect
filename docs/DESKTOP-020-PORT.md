@@ -59,8 +59,18 @@ Sync task, with per-file exclusions, a generated `R`/`DshRes` resource layer fro
   now-duplicated moved files from the app sync (they are no longer in `app/`, so the exclusion
   list changes; some shims we wrote for `ui/**` may now be dead and can be deleted).
 
-## Status
+## Status — done
 
-- Branch `desktop-0.20` created from `main` (`85c1d6f`); adaptation not started yet.
+- `:desktop:compileKotlin` green and `:desktop:renderSmoke` green (headless PNG 64911 bytes) on the
+  adapted tree.
+- packaged as `0.20.0-Alpha-Build20261110-0115`:
+  - Windows: `DSH-Connect-Setup-0.20.0-Alpha-Build20261110-0115.exe`
+  - Linux: `DSH-Connect-0.20.0-Alpha-Build20261110-0115-amd64.deb`,
+    `DSH-Connect-0.20.0-Alpha-Build20261110-0115-x86_64.AppImage`
+- build commands now need `-Pdsh.iosOnly=true` (skips configuring the Android app/library targets,
+  which is what lets the desktop module resolve `:sharedUi` without an Android SDK on the machine).
+- Remaining follow-up (not blocking): `:app`/`:sharedUi` Android targets keep their own resources;
+  the desktop port still reads strings from `app/src/main/res` until the rest of the UI moves to
+  `:sharedUi`.
 - Next: align Compose to 1.7.1 → add sharedUi commonMain Sync root + desktopMain actuals →
   compile and work the error list → renderSmoke.
