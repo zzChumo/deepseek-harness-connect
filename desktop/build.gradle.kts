@@ -10,8 +10,11 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
-    id("org.jetbrains.compose") version "1.7.3"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    // Versions come from gradle/libs.versions.toml (composeMultiplatform = 1.7.1) so the root
+    // build's `apply false` aliases and this module agree on a single Compose version, which also
+    // matches the :sharedUi module the port now has to consume.
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {

@@ -46,6 +46,19 @@ Sync task, with per-file exclusions, a generated `R`/`DshRes` resource layer fro
   add a second Sync root for `sharedUi/src/commonMain/kotlin` (same package names) and remove the
   old copies of the moved files from the app sync via the exclusion list.
 
+## Baseline (first compile after version alignment)
+
+- `desktop/build.gradle.kts` now takes compose/kotlin-compose plugins from the version catalog
+  (1.7.1) instead of pinning 1.7.3, so root aliases and this module agree.
+- `:desktop:compileKotlin` fails as expected: classes that moved to `:sharedUi/commonMain`
+  (`HostConfig`, `ProbeTimeouts`, `ProbeOutcome`, `ConnectMode`, `harnessBaseUrl`, … from the
+  `connection` package; the `ui.theme`/`ui.components` sets; `ui.screens.connect`/`pair`) are
+  unresolved because the module still only syncs `app/src/main`.
+- Next concrete step: add a second Sync root for `sharedUi/src/commonMain/kotlin` into
+  `desktop/build/reused-sharedui-sources` and register it in `kotlin.sourceSets`, then remove the
+  now-duplicated moved files from the app sync (they are no longer in `app/`, so the exclusion
+  list changes; some shims we wrote for `ui/**` may now be dead and can be deleted).
+
 ## Status
 
 - Branch `desktop-0.20` created from `main` (`85c1d6f`); adaptation not started yet.
