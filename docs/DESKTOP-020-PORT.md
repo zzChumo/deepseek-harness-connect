@@ -25,6 +25,13 @@ Sync task, with per-file exclusions, a generated `R`/`DshRes` resource layer fro
 4. Recompile `:desktop:compileKotlin`, fix references, run `:desktop:renderSmoke`.
 5. Package only after the above is green (not part of this branch's first pass).
 
+## Decision (owner, 2026-11-08)
+
+- Resource layer: **B — switch the desktop port to sharedUi's Compose Resources** and delete the
+  generated R/DshRes layer from `app`'s Android res. One resource system on both sides.
+
 ## Status
 
-- Branch `desktop-0.20` created from `main` (`85c1d6f`); nothing changed yet.
+- Branch `desktop-0.20` created from `main` (`85c1d6f`); adaptation not started yet.
+- Next: step 1 (sharedUi desktop path) → step 2 (two Sync roots) → step 3B (Compose Resources)
+  → step 4 (compile + renderSmoke).
