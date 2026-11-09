@@ -50,6 +50,13 @@ if (!iosOnly) {
 }
 
 kotlin {
+    // Desktop port target: the same commonMain the apps compile, plus the desktop actuals under
+    // src/desktopMain. Only the desktop module consumes it; the Android and iOS halves are untouched.
+    jvm("desktop") {
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
     if (!iosOnly) {
         androidTarget {
             compilerOptions {
@@ -70,6 +77,12 @@ kotlin {
     }
 
     sourceSets {
+        // The desktop target reads the same Geist TTFs the Compose Resources pipeline ships to the
+        // apps, straight off the classpath: the resources API's `Font(...)` is @Composable, and the
+        // shared `create*FontFamily()` expect is a plain function. Using the same directory keeps
+        // one source of truth (no binary copies in the tree).
+        val desktopMain by getting
+        desktopMain.resources.srcDir("src/commonMain/composeResources")
         commonMain.dependencies {
             // `api`: the screens' state and ports speak `:core`'s types (`HostDescription`,
             // `SessionExchange`, `TransportFailure`), so a module that implements a port sees them.

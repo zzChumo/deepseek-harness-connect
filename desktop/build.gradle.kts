@@ -10,8 +10,11 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
-    id("org.jetbrains.compose") version "1.7.3"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
+    // Versions come from gradle/libs.versions.toml (composeMultiplatform = 1.7.1) so the root
+    // build's `apply false` aliases and this module agree on a single Compose version, which also
+    // matches the :sharedUi module the port now has to consume.
+    alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -22,6 +25,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":sharedUi"))
 
     implementation(compose.desktop.currentOs)
     implementation(compose.animation)
@@ -80,6 +84,7 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/termux/TermuxResultReceiver.kt",
             "com/labteto/dshmobile/update/UpdateChecker.kt",
             "com/labteto/dshmobile/ui/components/DsFullScreen.kt",
+            "com/labteto/dshmobile/ui/components/AndroidHaptics.kt",
             "com/labteto/dshmobile/ui/components/HapticEngine.kt",
             "com/labteto/dshmobile/ui/components/HapticPlanner.kt",
             "com/labteto/dshmobile/ui/components/HapticTicker.kt",
@@ -164,6 +169,9 @@ dependencies {
 }
 
 val stageLinuxApp = tasks.register<Sync>("stageLinuxApp") {
+    // The 0.20.0 graph resolves a jar both through the module runtime and through the platform
+    // variant; the staged image only needs one copy.
+    duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
     group = "distribution"
     description = "Assembles the Linux x86_64 app image (jars only; the deb depends on the system JRE)."
     dependsOn(tasks.named("jar"))
@@ -175,6 +183,9 @@ val stageLinuxApp = tasks.register<Sync>("stageLinuxApp") {
 }
 
 val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
+    // The 0.20.0 graph resolves a jar both through the module runtime and through the platform
+    // variant; the staged image only needs one copy.
+    duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.EXCLUDE
     group = "distribution"
     description = "Assembles the Windows x64 app image (jars + bundled JRE + installer icon)."
     dependsOn(tasks.named("jar"))

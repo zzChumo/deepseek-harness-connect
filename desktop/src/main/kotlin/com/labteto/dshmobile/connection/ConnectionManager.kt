@@ -1,5 +1,6 @@
 package com.labteto.dshmobile.connection
 
+import com.labteto.dshmobile.ui.screens.connect.ConnectionLink
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
@@ -68,11 +69,11 @@ class ConnectionManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val clientFactory: HarnessClientFactory,
     private val hostsStore: HostsStore,
-) {
+) : ConnectionLink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _state = MutableStateFlow(ConnectionUiState())
-    val state: StateFlow<ConnectionUiState> = _state.asStateFlow()
+    override val state: StateFlow<ConnectionUiState> = _state.asStateFlow()
 
     private var loop: ConnectionLoop? = null
     private var api: DshApiClient? = null
@@ -169,7 +170,7 @@ class ConnectionManager @Inject constructor(
      * forever with nothing on screen. The loop now reports each failed generation directly, which
      * is both sooner and specific.
      */
-    suspend fun connect(config: HostConfig) {
+    override suspend fun connect(config: HostConfig) {
         com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("connect() host=${config.authority} relay=${config.isRelay}")
         disconnect()
         activeHost = config
@@ -189,7 +190,7 @@ class ConnectionManager @Inject constructor(
         hostsStore.upsertHost(config)
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         loop?.stop()
         loop = null
         api = null

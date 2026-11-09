@@ -28,6 +28,10 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 RES = os.path.join(ROOT, "app", "src", "main", "res")
+# Upstream 0.20.0 moved the Geist fonts (and the mascot drawable's Compose-Resources twin) into
+# :sharedUi; the Android res tree no longer has a font/ directory, so the desktop resources are
+# generated from there as a fallback.
+SHARED_RES = os.path.join(ROOT, "sharedUi", "src", "commonMain", "composeResources")
 KT_OUT = os.path.join(ROOT, "desktop", "src", "main", "kotlin")
 RES_OUT = os.path.join(ROOT, "desktop", "src", "main", "resources", "dsh-res")
 
@@ -118,6 +122,8 @@ all_strings = sorted({n for m in strings.values() for n in m})
 all_plurals = sorted({n for m in plurals.values() for n in m})
 
 fonts_dir = os.path.join(RES, "font")
+if not os.path.isdir(fonts_dir) or not os.listdir(fonts_dir):
+    fonts_dir = os.path.join(SHARED_RES, "font")
 font_files = sorted(f for f in os.listdir(fonts_dir) if f.endswith(".ttf")) if os.path.isdir(fonts_dir) else []
 font_names = [os.path.splitext(f)[0] for f in font_files]
 
