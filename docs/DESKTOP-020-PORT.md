@@ -30,8 +30,24 @@ Sync task, with per-file exclusions, a generated `R`/`DshRes` resource layer fro
 - Resource layer: **B — switch the desktop port to sharedUi's Compose Resources** and delete the
   generated R/DshRes layer from `app`'s Android res. One resource system on both sides.
 
+## Inventory (what actually moved, measured on desktop-0.20)
+
+- composeMultiplatform in the catalog is **1.7.1** (the desktop module pins 1.7.3 explicitly —
+  align the desktop module to 1.7.1 before the build can resolve one Compose version).
+- `sharedUi/src/commonMain/kotlin` packages: `connection`, `termux`, `ui.components`,
+  `ui.screens.connect`, `ui.screens.pair`, `ui.theme` (69 files).
+- `expect` surface the desktop side must provide (desktopMain actuals): `localizedCount`,
+  `PlatformBackHandler`, `createUiFontFamily`, `createCodeFontFamily`, `createPlatformTextStyle`.
+  (Our existing shims cover fonts/back handler; they become `actual` implementations.)
+- `androidMain` actuals: 3 files.
+- Compose Resources so far: fonts (geist family, 7), mascot drawable — strings still live in
+  `app/src/main/res` (186 files there), so step 3B is a partial switch now, not a full deletion.
+- The desktop module's Sync/exclusion lists and shims overlap the moved packages; the plan is to
+  add a second Sync root for `sharedUi/src/commonMain/kotlin` (same package names) and remove the
+  old copies of the moved files from the app sync via the exclusion list.
+
 ## Status
 
 - Branch `desktop-0.20` created from `main` (`85c1d6f`); adaptation not started yet.
-- Next: step 1 (sharedUi desktop path) → step 2 (two Sync roots) → step 3B (Compose Resources)
-  → step 4 (compile + renderSmoke).
+- Next: align Compose to 1.7.1 → add sharedUi commonMain Sync root + desktopMain actuals →
+  compile and work the error list → renderSmoke.
