@@ -101,22 +101,23 @@ internal fun WindowChrome(
         }
 
         // An undecorated window can end up without AWT keyboard focus, and a text field that has
-        // Compose focus still cannot be typed into without it. Any pointer activity in the window
-        // activates it; the focus listener records what Windows actually did.
+        // Compose focus still cannot be typed into without it. Only a real pointer *press* inside
+        // the window asks for AWT focus: hover must never do it, and nothing here may run because
+        // the app happened to render a frame (on Wayland/XWayland an activation request from a
+        // background window steals focus from whatever the user is actually typing into).
+        //
+        // The focus listener logs a short stack with every gain, so a focus steal in the wild can
+        // be attributed (AWT activation vs. one of this port's own calls).
         LaunchedEffect(window) {
-            runCatching { window.setAutoRequestFocus(true) }
             window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
                 override fun windowGainedFocus(event: java.awt.event.WindowEvent) {
-                    DesktopRuntime.logEvent("window focus gained")
+                    DesktopRuntime.logEvent("window focus gained | ${focusCallSite()}")
                 }
 
                 override fun windowLostFocus(event: java.awt.event.WindowEvent) {
                     DesktopRuntime.logEvent("window focus lost")
                 }
             })
-            kotlinx.coroutines.delay(400)
-            runCatching { window.toFront(); window.requestFocus() }
-            DesktopRuntime.logEvent("window focus requested at startup")
         }
 
         // The window manager paints the frame itself; give it the app background so a resize or a
@@ -129,10 +130,16 @@ internal fun WindowChrome(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (!window.isFocused) {
+                        val event = awaitPointerEvent(
+                            androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                        )
+                        // Press only: a hover/move event must not be able to pull focus back to the
+                        // app while the person is typing in another window.
+                        if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press &&
+                            !window.isFocused
+                        ) {
+                            DesktopRuntime.logEvent("pointer press requests window focus | ${focusCallSite()}")
                             runCatching { window.requestFocus() }
-                            DesktopRuntime.logEvent("pointer reactivated window")
                         }
                     }
                 }
@@ -174,6 +181,12 @@ private fun chromeThemeCustomization(): ThemeCustomization {
         )
     }
 }
+
+/** Short call-site note for the focus log: who asked for the window to be activated. */
+private fun focusCallSite(): String = Thread.currentThread().stackTrace
+    .drop(2)
+    .take(10)
+    .joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
 
 private enum class CaptionGlyph { Minimize, Maximize, Restore, Close }
 
