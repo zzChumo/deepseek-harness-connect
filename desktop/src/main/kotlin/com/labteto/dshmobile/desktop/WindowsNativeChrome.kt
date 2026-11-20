@@ -53,6 +53,9 @@ internal object WindowsNativeChrome {
     private const val SWP_NOACTIVATE = 0x0010
     private const val TME_NONCLIENT = 0x00000002
     private const val TME_LEAVE = 0x00000002
+    private const val SW_MAXIMIZE = 3
+    private const val SW_RESTORE = 9
+    private const val GWLP_WNDPROC_INDEX = -4
 
     private interface User32Ex : StdCallLibrary {
         fun GetWindowLongPtrW(hwnd: HWND, index: Int): Long
@@ -61,6 +64,9 @@ internal object WindowsNativeChrome {
         fun ScreenToClient(hwnd: HWND, point: Pointer): Boolean
         fun SetWindowPos(hwnd: HWND, after: HWND?, x: Int, y: Int, cx: Int, cy: Int, flags: Int): Boolean
         fun TrackMouseEvent(pointer: Pointer): Boolean
+        fun ShowWindow(hwnd: HWND, command: Int): Boolean
+        fun IsZoomed(hwnd: HWND): Boolean
+        fun IsWindow(hwnd: HWND): Boolean
     }
 
     private interface WndProc : StdCallLibrary.StdCallCallback {
@@ -81,6 +87,8 @@ internal object WindowsNativeChrome {
     private val rects = HitRects()
     private val hoverListener = AtomicReference<((Int) -> Unit)?>(null)
     private var user32: User32Ex? = null
+    @Volatile private var hwnd: HWND? = null
+    @Volatile private var ourProcPointer: Long = 0
     private var originalProc: Long = 0
     @Volatile private var procRef: WndProc? = null
     @Volatile private var window: Frame? = null
@@ -113,18 +121,27 @@ internal object WindowsNativeChrome {
             val api = Native.load("user32", User32Ex::class.java) as User32Ex
             user32 = api
             val handle = Native.getWindowPointer(target) ?: return@runCatching
-            val hwnd = HWND(handle)
+            val frameHandle = HWND(handle)
+            this.hwnd = frameHandle
             // A caption-less AWT frame has none of the frame styles Windows keys its caption
-            // behaviour on. Adding the ordinary resizable/maximizable bits lets the system treat
-            // this window as a normal frame: native move/snap, native maximise, snap-layouts flyout.
-            val style = api.GetWindowLongPtrW(hwnd, GWL_STYLE)
-            api.SetWindowLongPtrW(
-                hwnd,
-                GWL_STYLE,
-                style or WS_THICKFRAME or WS_MAXIMIZEBOX or WS_MINIMIZEBOX or WS_SYSMENU,
+            // behaviour on. Add the ordinary minimisable/maximisable/system-menu bits so the
+            // system treats this window as a normal frame: native move, native maximise and the
+            // Windows 11 snap-layouts flyout. WS_THICKFRAME is deliberately NOT added: it gives the
+            // frame a native sizing border, which AWT knows nothing about and which showed up as a
+            // thicker strip above the drawn caption.
+            val style = api.GetWindowLongPtrW(frameHandle, GWL_STYLE)
+            val wantedStyle = style or WS_MAXIMIZEBOX or WS_MINIMIZEBOX or WS_SYSMENU
+            api.SetWindowLongPtrW(frameHandle, GWL_STYLE, wantedStyle)
+            DesktopRuntime.logEvent(
+                "native chrome: style " + java.lang.Long.toHexString(style) + " -> " +
+                    java.lang.Long.toHexString(api.GetWindowLongPtrW(frameHandle, GWL_STYLE))
             )
+            if (!api.IsWindow(frameHandle)) {
+                DesktopRuntime.logEvent("native chrome: window handle went away during install")
+                return@runCatching
+            }
             api.SetWindowPos(
-                hwnd, null, 0, 0, 0, 0,
+                frameHandle, null, 0, 0, 0, 0,
                 SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE,
             )
             val proc = object : WndProc {
@@ -157,7 +174,8 @@ internal object WindowsNativeChrome {
             }
             procRef = proc
             val pointer = CallbackReference.getFunctionPointer(proc)
-            originalProc = api.SetWindowLongPtrW(hwnd, GWLP_WNDPROC, Pointer.nativeValue(pointer))
+            ourProcPointer = Pointer.nativeValue(pointer)
+            originalProc = api.SetWindowLongPtrW(frameHandle, GWLP_WNDPROC, ourProcPointer)
             installed = true
             success = true
             DesktopRuntime.logEvent("native chrome: caption handed to the window manager")
@@ -191,20 +209,63 @@ internal object WindowsNativeChrome {
             if (!api.ScreenToClient(hwnd, point)) return HTCLIENT
             val x = point.getInt(0)
             val y = point.getInt(4)
-            if (y !in 0 until rects.captionHeight) return HTCLIENT
+            if (y !in 0 until rects.captionHeight) {
+                logHitTest(HTCLIENT, x, y)
+                return HTCLIENT
+            }
             val close = rects.close
             val maximize = rects.maximize
             val minimize = rects.minimize
-            return when {
+            val code = when {
                 close != null && close.contains(x, y) -> HTCLOSE
                 maximize != null && maximize.contains(x, y) -> HTMAXBUTTON
                 minimize != null && minimize.contains(x, y) -> HTMINBUTTON
                 else -> HTCAPTION
             }
+            logHitTest(code, x, y)
+            return code
         }.onFailure {
             DesktopRuntime.logEvent("native chrome: hit test failed ${it.message}")
         }
         return HTCLIENT
+    }
+
+    /** AWT can replace the window procedure (peer re-creation); put ours back if that happened. */
+    fun ensureHook() {
+        if (!installed) return
+        runCatching {
+            val api = user32 ?: return
+            val handle = hwnd ?: return
+            val current = api.GetWindowLongPtrW(handle, GWLP_WNDPROC_INDEX)
+            if (current != ourProcPointer) {
+                originalProc = current
+                api.SetWindowLongPtrW(handle, GWLP_WNDPROC_INDEX, ourProcPointer)
+                DesktopRuntime.logEvent("native chrome: window procedure re-attached")
+            }
+        }.onFailure {
+            DesktopRuntime.logEvent("native chrome: ensureHook failed ${it.message}")
+        }
+    }
+
+    /**
+     * Native maximise/restore, used by the Compose-drawn button when the hit-test hook is not the
+     * one receiving the click. Returns false when there is no window to act on.
+     */
+    fun toggleMaximize(): Boolean {
+        val api = user32 ?: return false
+        val handle = hwnd ?: return false
+        return runCatching {
+            if (api.IsZoomed(handle)) api.ShowWindow(handle, SW_RESTORE)
+            else api.ShowWindow(handle, SW_MAXIMIZE)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Whether the window is natively maximised (the state Windows' own caption logic uses). */
+    fun isMaximized(): Boolean {
+        val api = user32 ?: return false
+        val handle = hwnd ?: return false
+        return runCatching { api.IsZoomed(handle) }.getOrDefault(false)
     }
 
     private fun perform(api: User32Ex, code: Int) {
@@ -214,12 +275,26 @@ internal object WindowsNativeChrome {
                 when (code) {
                     HTMINBUTTON -> win.extendedState = win.extendedState or Frame.ICONIFIED
                     HTMAXBUTTON -> {
-                        val maximized = win.extendedState and Frame.MAXIMIZED_BOTH != 0
-                        win.extendedState = if (maximized) Frame.NORMAL else Frame.MAXIMIZED_BOTH
+                        val handle = hwnd ?: return@invokeLater
+                        if (user32?.IsZoomed(handle) == true) {
+                            api.ShowWindow(handle, SW_RESTORE)
+                        } else {
+                            api.ShowWindow(handle, SW_MAXIMIZE)
+                        }
                     }
                     HTCLOSE -> win.dispatchEvent(WindowEvent(win, WindowEvent.WINDOW_CLOSING))
                 }
             }.onFailure { DesktopRuntime.logEvent("native chrome: action failed ${it.message}") }
+        }
+    }
+
+    private val hitTestCount = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun logHitTest(code: Int, x: Int, y: Int) {
+        // Enough to diagnose a report without turning the log into a firehose.
+        val count = hitTestCount.incrementAndGet()
+        if (count <= 200 || count % 500 == 0) {
+            DesktopRuntime.logEvent("native chrome: hitTest code=$code at $x,$y (#$count)")
         }
     }
 

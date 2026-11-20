@@ -87,11 +87,13 @@ internal fun WindowChrome(
     val customization = chromeThemeCustomization()
     DshTheme(customization = customization) {
         val colors = DsTheme.colors
-        // On Windows the caption is handed to the window manager (see WindowsNativeChrome): native
-        // move/snap, native maximise/restore and the Windows 11 snap-layouts flyout. On Linux the
-        // port keeps its own chrome, so the custom maximise and drag logic below stays in use.
+        // On Windows the caption is additionally handed to the window manager (see
+        // WindowsNativeChrome): native move/snap, native maximise/restore and the Windows 11
+        // snap-layouts flyout. The Compose chrome stays fully wired underneath: when the hook is
+        // active the OS consumes those events first, and if it is ever not active the drawn
+        // caption's own drag/buttons still work. Nothing here is switched off by installing the
+        // hook.
         val isWindows = JnaPlatform.isWindows()
-        var nativeWindowsChrome by remember { mutableStateOf(false) }
         var maximized by remember {
             mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
         }
@@ -100,11 +102,9 @@ internal fun WindowChrome(
         val captionHeight = 42.dp
 
         fun toggleMaximize() {
-            if (nativeWindowsChrome) {
-                val isMaximized = window.extendedState and Frame.MAXIMIZED_BOTH != 0
-                window.extendedState = if (isMaximized) Frame.NORMAL else Frame.MAXIMIZED_BOTH
-                return
-            }
+            // Windows: use the native maximise so the frame really is maximised (drag-restore,
+            // snap and the taskbar all agree); Linux keeps the work-area maximise below.
+            if (isWindows && WindowsNativeChrome.toggleMaximize()) return
             val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
             if (!maximized) {
                 normalBounds = window.bounds
@@ -120,7 +120,6 @@ internal fun WindowChrome(
         // restored window keeps the pointer over roughly the same relative spot on the caption,
         // the maximise glyph flips back to maximise, and the drag continues from there.
         fun restoreForDrag(pointerX: Int, pointerY: Int) {
-            if (nativeWindowsChrome) return
             if (!maximized) return
             val restored = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
             val width = window.width.takeIf { it > 0 } ?: 1
@@ -167,13 +166,14 @@ internal fun WindowChrome(
             window.addWindowStateListener {
                 maximized = window.extendedState and Frame.MAXIMIZED_BOTH != 0
             }
-            // Only hand the caption to the OS once the hit-test hook is really in place; if it
-            // could not be installed the port keeps its own drag/buttons instead of losing input.
-            nativeWindowsChrome = WindowsNativeChrome.install(window)
+            DesktopRuntime.logEvent("native chrome: install result=${WindowsNativeChrome.install(window)}")
             while (true) {
-                val isMaximized = window.extendedState and Frame.MAXIMIZED_BOTH != 0
-                if (isMaximized != maximized) maximized = isMaximized
-                kotlinx.coroutines.delay(150)
+                // AWT can re-create the peer; put the hook back when that happens.
+                WindowsNativeChrome.ensureHook()
+                val nativeMaximized = WindowsNativeChrome.isMaximized() ||
+                    (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
+                if (nativeMaximized != maximized) maximized = nativeMaximized
+                kotlinx.coroutines.delay(200)
             }
         }
 
@@ -219,7 +219,7 @@ internal fun WindowChrome(
                     onMinimize = { runCatching { window.extendedState = window.extendedState or Frame.ICONIFIED } },
                     onToggleMaximize = ::toggleMaximize,
                     onRestoreFromMaximized = ::restoreForDrag,
-                    nativeChrome = nativeWindowsChrome,
+                    nativeChrome = isWindows,
                     nativeHoverCode = nativeHoverCode,
                     onClose = onClose,
                 )
@@ -227,9 +227,7 @@ internal fun WindowChrome(
                     content()
                 }
             }
-            if (!nativeWindowsChrome) {
-                ResizeHandles(window, maximized, Modifier.fillMaxSize())
-            }
+            ResizeHandles(window, maximized, Modifier.fillMaxSize())
         }
     }
 }
@@ -318,48 +316,51 @@ private fun CaptionBar(
             .fillMaxWidth()
             .height(height)
             .background(colors.bgBase)
+            // The drawn caption keeps its own drag and double-click handling. On Windows the
+            // native hit-test hook makes the OS consume these first (so this never fires), but if
+            // the hook is unavailable the drawn caption still drags the window; the two paths are
+            // deliberately layered instead of switched.
+            .pointerInput(window) {
+                detectDragGestures(
+                    onDragStart = {
+                        val pointer = screenPointer()
+                        startPointerX = pointer?.x ?: 0
+                        startPointerY = pointer?.y ?: 0
+                        startWindowX = window.x
+                        startWindowY = window.y
+                        pendingRestore = maximized
+                    },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        if (pendingRestore) {
+                            // First movement off a maximised caption: restore, then keep dragging
+                            // the now-windowed frame from where it landed.
+                            pendingRestore = false
+                            onRestoreFromMaximized(startPointerX, startPointerY)
+                            startWindowX = window.x
+                            startWindowY = window.y
+                        }
+                        val pointer = screenPointer() ?: return@detectDragGestures
+                        val targetX = startWindowX + (pointer.x - startPointerX)
+                        val targetY = startWindowY + (pointer.y - startPointerY)
+                        val clamped = clampToScreens(targetX, targetY, window.width, window.height)
+                        if (window.x != clamped.x || window.y != clamped.y) {
+                            window.setLocation(clamped.x, clamped.y)
+                        }
+                    },
+                )
+            }
+            .pointerInput(window) {
+                detectTapGestures(onDoubleTap = { onToggleMaximize() })
+            }
             .then(
                 if (nativeChrome) {
-                    // Windows owns the caption: report its pixel height so the hit-test hook knows
-                    // where "caption" ends and "client" begins.
+                    // Windows: report the caption strip's pixel height for the hit-test hook.
                     Modifier.onGloballyPositioned { coordinates ->
                         WindowsNativeChrome.updateCaptionHeight(coordinates.size.height)
                     }
                 } else {
                     Modifier
-                        .pointerInput(window) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    val pointer = screenPointer()
-                                    startPointerX = pointer?.x ?: 0
-                                    startPointerY = pointer?.y ?: 0
-                                    startWindowX = window.x
-                                    startWindowY = window.y
-                                    pendingRestore = maximized
-                                },
-                                onDrag = { change, _ ->
-                                    change.consume()
-                                    if (pendingRestore) {
-                                        // First movement off a maximised caption: restore, then keep
-                                        // dragging the now-windowed frame from where it landed.
-                                        pendingRestore = false
-                                        onRestoreFromMaximized(startPointerX, startPointerY)
-                                        startWindowX = window.x
-                                        startWindowY = window.y
-                                    }
-                                    val pointer = screenPointer() ?: return@detectDragGestures
-                                    val targetX = startWindowX + (pointer.x - startPointerX)
-                                    val targetY = startWindowY + (pointer.y - startPointerY)
-                                    val clamped = clampToScreens(targetX, targetY, window.width, window.height)
-                                    if (window.x != clamped.x || window.y != clamped.y) {
-                                        window.setLocation(clamped.x, clamped.y)
-                                    }
-                                },
-                            )
-                        }
-                        .pointerInput(window) {
-                            detectTapGestures(onDoubleTap = { onToggleMaximize() })
-                        }
                 }
             )
             .padding(start = 10.dp),
