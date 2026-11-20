@@ -7,6 +7,12 @@
 <p align="center">
   本项目为<a href="https://github.com/sorsama/deepseek-harness-mobile">上游项目</a>的Windows移植实现。
 </p>
+<p align="center">
+  Connect the <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> on your phone to your desktop (don't ask me why I deployed this thing on a phone).
+</p>
+<p align="center">
+  This project is a Windows port of the <a href="https://github.com/sorsama/deepseek-harness-mobile">upstream project</a>.
+</p>
 
 <p align="center">
     <a href="https://kotlinlang.org/" target="_blank"><img src="https://img.shields.io/badge/Kotlin-7f52ff.svg?logo=kotlin&logoColor=white&style=for-the-badge" alt="Kotlin"/></a>
