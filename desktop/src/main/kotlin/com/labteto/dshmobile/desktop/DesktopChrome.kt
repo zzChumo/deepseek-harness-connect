@@ -175,6 +175,33 @@ private fun chromeThemeCustomization(): ThemeCustomization {
     }
 }
 
+/** The mouse position in AWT/screen coordinates, or null when no pointer is available (headless). */
+private fun screenPointer(): java.awt.Point? = runCatching {
+    java.awt.MouseInfo.getPointerInfo()?.location
+}.getOrNull()
+
+/**
+ * Keeps at least [visibleMargin] pixels of the window inside the union of all screens, and the
+ * caption's vertical band on-screen, so a drag can never make the window unreachable.
+ */
+private fun clampToScreens(x: Int, y: Int, width: Int, height: Int): java.awt.Point {
+    val devices = runCatching {
+        java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
+    }.getOrNull().orEmpty()
+    if (devices.isEmpty()) return java.awt.Point(x, y)
+    var union = devices.first().defaultConfiguration.bounds
+    devices.drop(1).forEach { union = union.union(it.defaultConfiguration.bounds) }
+    val visibleMargin = 120
+    val minX = union.x - width + visibleMargin
+    val maxX = union.x + union.width - visibleMargin
+    val minY = union.y
+    val maxY = union.y + union.height - 40
+    return java.awt.Point(
+        x.coerceIn(minX, maxX),
+        y.coerceIn(minY, maxY),
+    )
+}
+
 private enum class CaptionGlyph { Minimize, Maximize, Restore, Close }
 
 @Composable
@@ -188,10 +215,16 @@ private fun CaptionBar(
     onClose: () -> Unit,
 ) {
     val colors = DsTheme.colors
-    var dragStartX by remember { mutableStateOf(0) }
-    var dragStartY by remember { mutableStateOf(0) }
-    var totalDragX by remember { mutableStateOf(0f) }
-    var totalDragY by remember { mutableStateOf(0f) }
+    // Dragging a window by accumulating Compose drag deltas is a feedback loop: each setLocation
+    // moves the window under the pointer, which changes the next delta's frame of reference, so the
+    // window jitters and the accumulated error can walk it off-screen. Track the *absolute* screen
+    // pointer instead (MouseInfo and window bounds share AWT's coordinate space on every DPI) and
+    // place the window at start + (pointer now - pointer then). The result is also clamped so the
+    // caption can never be dragged out of every screen's reach.
+    var startPointerX by remember { mutableStateOf(0) }
+    var startPointerY by remember { mutableStateOf(0) }
+    var startWindowX by remember { mutableStateOf(0) }
+    var startWindowY by remember { mutableStateOf(0) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -200,17 +233,21 @@ private fun CaptionBar(
             .pointerInput(window) {
                 detectDragGestures(
                     onDragStart = {
-                        dragStartX = window.x
-                        dragStartY = window.y
-                        totalDragX = 0f
-                        totalDragY = 0f
+                        val pointer = screenPointer()
+                        startPointerX = pointer?.x ?: 0
+                        startPointerY = pointer?.y ?: 0
+                        startWindowX = window.x
+                        startWindowY = window.y
                     },
-                    onDrag = { change, dragAmount ->
+                    onDrag = { change, _ ->
                         change.consume()
-                        totalDragX += dragAmount.x
-                        totalDragY += dragAmount.y
-                        if (!maximized) {
-                            window.setLocation(dragStartX + totalDragX.toInt(), dragStartY + totalDragY.toInt())
+                        if (maximized) return@detectDragGestures
+                        val pointer = screenPointer() ?: return@detectDragGestures
+                        val targetX = startWindowX + (pointer.x - startPointerX)
+                        val targetY = startWindowY + (pointer.y - startPointerY)
+                        val clamped = clampToScreens(targetX, targetY, window.width, window.height)
+                        if (window.x != clamped.x || window.y != clamped.y) {
+                            window.setLocation(clamped.x, clamped.y)
                         }
                     },
                 )
