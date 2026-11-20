@@ -27,6 +27,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,7 @@ internal fun WindowChrome(
         // caption's own drag/buttons still work. Nothing here is switched off by installing the
         // hook.
         val isWindows = JnaPlatform.isWindows()
+        var nativeChromeInstalled by remember { mutableStateOf(false) }
         var maximized by remember {
             mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
         }
@@ -121,6 +123,9 @@ internal fun WindowChrome(
         // the maximise glyph flips back to maximise, and the drag continues from there.
         fun restoreForDrag(pointerX: Int, pointerY: Int) {
             if (!maximized) return
+            if (isWindows && WindowsNativeChrome.isMaximized()) {
+                WindowsNativeChrome.toggleMaximize()
+            }
             val restored = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
             val width = window.width.takeIf { it > 0 } ?: 1
             val ratio = ((pointerX - window.x).toFloat() / width.toFloat()).coerceIn(0.03f, 0.97f)
@@ -164,11 +169,19 @@ internal fun WindowChrome(
             runCatching { window.minimumSize = java.awt.Dimension(900, 560) }
             WindowsNativeChrome.setHoverListener { code -> nativeHoverCode = code }
             window.addWindowStateListener {
-                maximized = window.extendedState and Frame.MAXIMIZED_BOTH != 0
+                maximized = WindowsNativeChrome.isMaximized() ||
+                    (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
             }
-            DesktopRuntime.logEvent("native chrome: install result=${WindowsNativeChrome.install(window)}")
+            // Wait briefly for Skiko's child HWND to attach, then install both parent and child hooks.
+            kotlinx.coroutines.delay(100)
+            val ok = WindowsNativeChrome.install(window)
+            nativeChromeInstalled = ok
+            if (ok) {
+                runCatching { window.undecoratedResizerThickness = 0.dp }
+            }
+            DesktopRuntime.logEvent("native chrome: install result=$ok")
             while (true) {
-                // AWT can re-create the peer; put the hook back when that happens.
+                // AWT/Skiko can re-create peers or child canvases; keep the hooks attached.
                 WindowsNativeChrome.ensureHook()
                 val nativeMaximized = WindowsNativeChrome.isMaximized() ||
                     (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
@@ -227,7 +240,9 @@ internal fun WindowChrome(
                     content()
                 }
             }
-            ResizeHandles(window, maximized, Modifier.fillMaxSize())
+            if (!nativeChromeInstalled) {
+                ResizeHandles(window, maximized, Modifier.fillMaxSize())
+            }
         }
     }
 }
@@ -306,6 +321,9 @@ private fun CaptionBar(
     // pointer instead (MouseInfo and window bounds share AWT's coordinate space on every DPI) and
     // place the window at start + (pointer now - pointer then). The result is also clamped so the
     // caption can never be dragged out of every screen's reach.
+    val currentMaximized by rememberUpdatedState(maximized)
+    val currentOnRestoreFromMaximized by rememberUpdatedState(onRestoreFromMaximized)
+    val currentOnToggleMaximize by rememberUpdatedState(onToggleMaximize)
     var startPointerX by remember { mutableStateOf(0) }
     var startPointerY by remember { mutableStateOf(0) }
     var startWindowX by remember { mutableStateOf(0) }
@@ -328,7 +346,7 @@ private fun CaptionBar(
                         startPointerY = pointer?.y ?: 0
                         startWindowX = window.x
                         startWindowY = window.y
-                        pendingRestore = maximized
+                        pendingRestore = currentMaximized
                     },
                     onDrag = { change, _ ->
                         change.consume()
@@ -336,7 +354,7 @@ private fun CaptionBar(
                             // First movement off a maximised caption: restore, then keep dragging
                             // the now-windowed frame from where it landed.
                             pendingRestore = false
-                            onRestoreFromMaximized(startPointerX, startPointerY)
+                            currentOnRestoreFromMaximized(startPointerX, startPointerY)
                             startWindowX = window.x
                             startWindowY = window.y
                         }
@@ -351,13 +369,16 @@ private fun CaptionBar(
                 )
             }
             .pointerInput(window) {
-                detectTapGestures(onDoubleTap = { onToggleMaximize() })
+                detectTapGestures(onDoubleTap = { currentOnToggleMaximize() })
             }
             .then(
                 if (nativeChrome) {
-                    // Windows: report the caption strip's pixel height for the hit-test hook.
+                    // Windows: report the caption strip's pixel size for the hit-test hook.
                     Modifier.onGloballyPositioned { coordinates ->
-                        WindowsNativeChrome.updateCaptionHeight(coordinates.size.height)
+                        WindowsNativeChrome.updateCaptionSize(
+                            coordinates.size.width,
+                            coordinates.size.height,
+                        )
                     }
                 } else {
                     Modifier
