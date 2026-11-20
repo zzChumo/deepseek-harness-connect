@@ -120,6 +120,14 @@ internal fun WindowChrome(
             })
         }
 
+        // Windows 11 draws system-cornered windows; ask DWM for that treatment, and drop it while
+        // this port's maximise fills the work area (a native maximised window is square). Older
+        // Windows versions ignore the request and keep the square undecorated frame.
+        LaunchedEffect(window, maximized) {
+            kotlinx.coroutines.delay(120)
+            WindowsWindowEffects.applyRoundedCorners(window, rounded = !maximized)
+        }
+
         // The window manager paints the frame itself; give it the app background so a resize or a
         // maximise does not flash white behind the composition.
         LaunchedEffect(customization) {
