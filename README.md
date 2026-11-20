@@ -5,7 +5,7 @@
   将你手机上的<a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>连接至桌面端（别问我为什么会把这玩意儿部署在手机上）。
 </p>
 <p align="center">
-  本项目为上游项目的Windows移植实现。
+  本项目为<a href="https://github.com/sorsama/deepseek-harness-mobile">上游项目</a>的Windows移植实现。
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>-->
 </p>
 
-以下为原项目README：
+以下为原项目README/：
 
 ---
 
