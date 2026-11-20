@@ -100,6 +100,26 @@ internal fun WindowChrome(
             }
         }
 
+        // Dragging a maximised caption restores the window the way a native title bar does: the
+        // restored window keeps the pointer over roughly the same relative spot on the caption,
+        // the maximise glyph flips back to maximise, and the drag continues from there.
+        fun restoreForDrag(pointerX: Int, pointerY: Int) {
+            if (!maximized) return
+            val restored = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
+            val width = window.width.takeIf { it > 0 } ?: 1
+            val ratio = ((pointerX - window.x).toFloat() / width.toFloat()).coerceIn(0.03f, 0.97f)
+            val captionOffset = (pointerY - window.y).coerceIn(0, 42)
+            window.bounds = restored
+            maximized = false
+            val placed = clampToScreens(
+                pointerX - (restored.width * ratio).toInt(),
+                pointerY - captionOffset,
+                restored.width,
+                restored.height,
+            )
+            window.setLocation(placed.x, placed.y)
+        }
+
         // An undecorated window can end up without AWT keyboard focus, and a text field that has
         // Compose focus still cannot be typed into without it. Only a real pointer *press* inside
         // the window asks for AWT focus: hover must never do it, and nothing here may run because
@@ -161,6 +181,7 @@ internal fun WindowChrome(
                     height = captionHeight,
                     onMinimize = { runCatching { window.extendedState = window.extendedState or Frame.ICONIFIED } },
                     onToggleMaximize = ::toggleMaximize,
+                    onRestoreFromMaximized = ::restoreForDrag,
                     onClose = onClose,
                 )
                 Box(Modifier.weight(1f)) {
@@ -234,6 +255,7 @@ private fun CaptionBar(
     height: Dp,
     onMinimize: () -> Unit,
     onToggleMaximize: () -> Unit,
+    onRestoreFromMaximized: (pointerX: Int, pointerY: Int) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = DsTheme.colors
@@ -247,6 +269,7 @@ private fun CaptionBar(
     var startPointerY by remember { mutableStateOf(0) }
     var startWindowX by remember { mutableStateOf(0) }
     var startWindowY by remember { mutableStateOf(0) }
+    var pendingRestore by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -260,10 +283,18 @@ private fun CaptionBar(
                         startPointerY = pointer?.y ?: 0
                         startWindowX = window.x
                         startWindowY = window.y
+                        pendingRestore = maximized
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        if (maximized) return@detectDragGestures
+                        if (pendingRestore) {
+                            // First movement off a maximised caption: restore, then keep dragging
+                            // the now-windowed frame from wherever the restore left it.
+                            pendingRestore = false
+                            onRestoreFromMaximized(startPointerX, startPointerY)
+                            startWindowX = window.x
+                            startWindowY = window.y
+                        }
                         val pointer = screenPointer() ?: return@detectDragGestures
                         val targetX = startWindowX + (pointer.x - startPointerX)
                         val targetY = startWindowY + (pointer.y - startPointerY)
