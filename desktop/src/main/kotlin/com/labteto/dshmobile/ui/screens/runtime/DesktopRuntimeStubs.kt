@@ -16,9 +16,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.runtime.BuiltInCard
+import com.labteto.dshmobile.runtime.BuiltInCardPhase
+import com.labteto.dshmobile.runtime.BuiltInHarnessState
 import com.labteto.dshmobile.runtime.RuntimeAction
+import com.labteto.dshmobile.runtime.runtimeActionLabel
+import com.labteto.dshmobile.runtime.runtimeIssueText
+import com.labteto.dshmobile.ui.theme.DsTheme
+import com.labteto.dshmobile.ui.theme.DsType
 import com.labteto.dshmobile.runtime.workspace.ProjectJob
 import com.labteto.dshmobile.runtime.workspace.ProjectOperations
 import com.labteto.dshmobile.ui.components.DsButton
@@ -61,12 +74,55 @@ fun ProjectsPage(
 ) = Unit
 
 @Composable
-fun BuiltInHarnessCard(
-    card: Any? = null,
-    builtIn: Any? = null,
-    port: Int = 0,
-    onAction: (RuntimeAction) -> Unit = {},
-) = Unit
+internal fun BuiltInHarnessCard(
+    card: BuiltInCard,
+    builtIn: BuiltInHarnessState,
+    port: Int,
+    onAction: (RuntimeAction) -> Unit,
+) {
+    val colors = DsTheme.colors
+    Surface(shape = RoundedCornerShape(12.dp), color = colors.bgBase, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(DsSpacing.medium), verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+            Text(stringResource(R.string.runtime_card_title), style = DsType.std14Strong, color = colors.labelPrimary)
+            Text(
+                buildString {
+                    append("127.0.0.1:").append(port)
+                    builtIn.installed?.let { append(" · v").append(it.harnessVersion) }
+                },
+                style = DsType.mono12,
+                color = colors.labelTertiary,
+            )
+            when (card.phase) {
+                BuiltInCardPhase.Failed -> card.issue?.let {
+                    Text(runtimeIssueText(it), style = DsType.std14, color = colors.warnLabel)
+                }
+                BuiltInCardPhase.Running ->
+                    Text(
+                        if (card.connected) stringResource(R.string.common_connected)
+                        else stringResource(R.string.runtime_card_running, port.toString()),
+                        style = DsType.std14,
+                        color = colors.success,
+                    )
+                BuiltInCardPhase.NotSetUp -> Text(stringResource(R.string.runtime_card_intro), style = DsType.std14, color = colors.labelSecondary)
+                BuiltInCardPhase.Stopped -> Text(stringResource(R.string.runtime_card_stopped), style = DsType.std14, color = colors.labelTertiary)
+                BuiltInCardPhase.Starting -> Text(stringResource(R.string.runtime_card_starting), style = DsType.std14, color = colors.labelTertiary)
+                BuiltInCardPhase.Stopping -> Text(stringResource(R.string.runtime_card_stopping), style = DsType.std14, color = colors.labelTertiary)
+                BuiltInCardPhase.SettingUp -> Text(stringResource(R.string.runtime_card_setting_up), style = DsType.std14, color = colors.labelSecondary)
+                BuiltInCardPhase.Updating -> Text(stringResource(R.string.runtime_card_updating), style = DsType.std14, color = colors.labelSecondary)
+            }
+            if (card.primary != null || card.secondary != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+                    card.secondary?.let { action ->
+                        DsButton(runtimeActionLabel(action, card.issue), onClick = { onAction(action) }, variant = DsButtonVariant.Ghost)
+                    }
+                    card.primary?.let { action ->
+                        DsButton(runtimeActionLabel(action, card.issue), onClick = { onAction(action) }, variant = DsButtonVariant.Primary)
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun RuntimeControlPage(
@@ -96,7 +152,17 @@ fun RuntimeSetupPage(
     onAction: (RuntimeAction) -> Unit = {},
     onClose: () -> Unit = {},
     onDismiss: () -> Unit = {},
-) = Unit
+) {
+    // The desktop has no layered set-up page: "Set up" installs and starts in one go, so run it once.
+    LaunchedEffect(Unit) { onSetUp() }
+    val colors = DsTheme.colors
+    Surface(shape = RoundedCornerShape(12.dp), color = colors.bgBase, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(DsSpacing.medium), verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+            Text(stringResource(R.string.runtime_card_setting_up), style = DsType.std14, color = colors.labelSecondary)
+            DsButton(stringResource(R.string.common_cancel), onClick = onClose, variant = DsButtonVariant.Ghost)
+        }
+    }
+}
 
 @Composable
 fun TermuxDisclosure(
