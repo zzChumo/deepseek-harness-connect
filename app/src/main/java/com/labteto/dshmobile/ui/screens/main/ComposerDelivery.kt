@@ -1,5 +1,8 @@
 package com.labteto.dshmobile.ui.screens.main
 
+import com.labteto.dshmobile.connection.DELIVERY_QUEUE
+import com.labteto.dshmobile.connection.DELIVERY_STEER
+
 /**
  * The delivery a prompt actually asks the host for.
  *
@@ -10,4 +13,4 @@ package com.labteto.dshmobile.ui.screens.main
  * when the turn ended before send was pressed.
  */
 internal fun promptDelivery(requested: String, running: Boolean): String =
-    if (requested == "steer" && !running) "queue" else requested
+    if (requested == DELIVERY_STEER && !running) DELIVERY_QUEUE else requested
