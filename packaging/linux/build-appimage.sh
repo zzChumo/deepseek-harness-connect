@@ -30,21 +30,23 @@ if [ -z "$JAVA" ]; then
   echo "DSH Connect: no headful Java 17 found. Install one: sudo apt install openjdk-17-jre" >&2
   exit 1
 fi
-exec "$JAVA" -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA" --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$APPDIR/AppRun"
 
-cat > "$APPDIR/dsh-connect.desktop" <<'DESKTOP'
+cat > "$APPDIR/dsh-connect.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=DSH Connect
+Name=DSH-Connect
 GenericName=DeepSeek Harness Client
 Comment=Drive a DeepSeek Harness from your desktop
 Exec=dsh-connect
 Icon=dsh-connect
 Terminal=false
 Categories=Development;Network;Utility;
-X-AppImage-Version=0.19.3
+StartupNotify=true
+StartupWMClass=DSH-Connect
+X-AppImage-Version=$VERSION
 DESKTOP
 
 chmod 755 "$WORK" "$APPDIR"
