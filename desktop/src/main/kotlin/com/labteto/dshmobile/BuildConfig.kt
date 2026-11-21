@@ -5,7 +5,7 @@ package com.labteto.dshmobile
  * cut from (the Android app's `dshVersionName` fallback in app/build.gradle.kts).
  */
 object BuildConfig {
-    const val VERSION_NAME: String = "0.20.1-Release"
+    const val VERSION_NAME: String = "0.24.0-Alpha-Debug"
     const val DEBUG: Boolean = true
     const val APPLICATION_ID: String = "com.labteto.dshmobile"
 }
