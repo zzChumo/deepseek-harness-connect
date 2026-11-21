@@ -15,10 +15,10 @@ import kotlinx.coroutines.launch
  * The desktop local harness: a `BuiltInHarness` that provisions Node + `@deepseek-ai/dsh` under a
  * runtime directory and runs `dsh web` as a plain child process.
  *
- * Platform split is deliberately thin and lives in [harnessCommand] / [nodeBin]: Windows prefers
- * the system `node` (then a bundled one, then a downloaded one — the download leg is the next
- * slice), while Linux will later enter a chroot through `pkexec`. The state machine, the port guard
- * and the readiness watch are shared.
+ * Platform split lives in [harnessCommand] / [ensureInstalled]: Windows prefers the system `node`
+ * (then a bundled one, then a download), while Linux enters a chroot rootfs through `pkexec` and
+ * runs `dsh web` as the same user. The state machine, the port guard and the readiness watch are
+ * shared.
  */
 class DesktopHarnessRuntime(
     private val runtimeDir: File,
@@ -88,6 +88,7 @@ class DesktopHarnessRuntime(
 
     override fun stop() {
         scope.launch {
+            if (isLinux) killChrootHarness()
             process?.stop()
             process = null
             val record = installed
@@ -108,6 +109,7 @@ class DesktopHarnessRuntime(
     private fun nodeBin(): String? = NodeDownloader.resolveNode(runtimeDir)
 
     private fun ensureInstalled(): InstalledRuntime? {
+        if (isLinux) return ensureChrootInstalled()
         val node = nodeBin()
         if (node == null) {
             DesktopRuntime.logEvent("local harness: no node found")
@@ -139,6 +141,7 @@ class DesktopHarnessRuntime(
     }
 
     private fun harnessCommand(port: Int): List<String>? {
+        if (isLinux) return chrootCommand(port)
         val binDir = File(runtimeDir, "node_modules/.bin")
         val dsh = if (isWindows) File(binDir, "dsh.cmd") else File(binDir, "dsh")
         if (!dsh.exists()) return null
@@ -150,6 +153,77 @@ class DesktopHarnessRuntime(
     private fun installedHarnessVersion(npm: String): String? {
         val out = runBlockingProcessCaptured(listOf(npm, "list", "--prefix", runtimeDir.absolutePath, "--depth=0", "@deepseek-ai/dsh"))
         return Regex("""@deepseek-ai/dsh@([\w.\-+]+)""").find(out)?.groupValues?.get(1)
+    }
+
+    // ---- linux chroot -----------------------------------------------------------------------
+
+    private val isLinux: Boolean get() = System.getProperty("os.name", "").lowercase().contains("linux")
+
+    /** The chroot rootfs: env override, then the runtime dir, then the deb-installed location. */
+    private fun chrootRootfs(): File? = sequenceOf(
+        System.getenv("DSH_CHROOT_ROOT"),
+        File(runtimeDir, "rootfs").absolutePath,
+        "/opt/dsh-connect/rootfs",
+    ).mapNotNull { it }
+        .map { File(it) }
+        .firstOrNull { root ->
+            root.isDirectory && (File(root, "usr/local/bin/dsh").isFile || File(root, "opt/dsh").isDirectory)
+        }
+
+    private fun ensureChrootInstalled(): InstalledRuntime? {
+        val rootfs = chrootRootfs()
+        if (rootfs == null) {
+            DesktopRuntime.logEvent("local harness: no chroot rootfs found (set DSH_CHROOT_ROOT or install the deb rootfs)")
+            _state.value = BuiltInHarnessState(RuntimeState.Failed(RuntimeFailure.LaunchFailed("chroot rootfs not found"), null))
+            return null
+        }
+        DesktopRuntime.logEvent("local harness: chroot rootfs at ${rootfs.absolutePath}")
+        return InstalledRuntime(
+            releaseId = "desktop-chroot",
+            sequence = 0,
+            harnessVersion = "chroot",
+            nodeVersion = "chroot",
+            baseId = "chroot",
+            harnessId = "chroot",
+        )
+    }
+
+    /**
+     * Enter the rootfs through pkexec and run `dsh web` as the *same* user (`chroot --userspec`),
+     * so the app can stop it by pid without holding root. The wrapper writes the child pid to
+     * `/root/dsh.pid` inside the chroot (== `<rootfs>/root/dsh.pid` on the host), which
+     * [killChrootHarness] reads back.
+     */
+    private fun chrootCommand(port: Int): List<String>? {
+        val rootfs = chrootRootfs() ?: return null
+        val (uid, gid) = currentUidGid()
+        return listOf(
+            "pkexec", "chroot", "--userspec=$uid:$gid", rootfs.absolutePath,
+            "/bin/sh", "-c",
+            "echo \$\$ > /root/dsh.pid; exec dsh web --no-open --port $port",
+        )
+    }
+
+    private fun chrootPidFile(): File? = chrootRootfs()?.let { File(it, "root/dsh.pid") }
+
+    private fun killChrootHarness() {
+        val pid = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: return
+        DesktopRuntime.logEvent("local harness: stopping chroot harness pid $pid")
+        runCatching { ProcessBuilder("kill", pid.toString()).start().waitFor() }
+    }
+
+    private fun currentUidGid(): Pair<Int, Int> {
+        var uid = 1000
+        var gid = 1000
+        runCatching {
+            File("/proc/self/status").readLines().forEach { line ->
+                when {
+                    line.startsWith("Uid:") -> uid = line.substringAfter("Uid:").trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull() ?: uid
+                    line.startsWith("Gid:") -> gid = line.substringAfter("Gid:").trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull() ?: gid
+                }
+            }
+        }
+        return uid to gid
     }
 
     // ---- helpers ----------------------------------------------------------------------------

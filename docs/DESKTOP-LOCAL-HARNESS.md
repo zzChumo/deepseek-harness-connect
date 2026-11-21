@@ -1,6 +1,20 @@
 # Desktop local harness deployment — plan
 
-Status: **planning**. Decisions confirmed with the owner on 2026-11-21; nothing implemented yet.
+Status: **in progress** on `dev`.
+
+Implemented so far:
+- `runtime/PortGuard.kt` — upstream `isPortFree` + `nextPort` + `firstFreePort`.
+- `runtime/HarnessProcess.kt` — spawn `dsh web`, watch the readiness line, stop.
+- `runtime/DesktopHarnessRuntime.kt` — `BuiltInHarness` impl: node provisioning (system →
+  bundled → download), `npm install @deepseek-ai/dsh`, start/stop/restart, state flow; Linux
+  branch enters a chroot rootfs via `pkexec chroot --userspec=<uid>:<gid>` and stops by pidfile.
+- `runtime/NodeDownloader.kt` — pinned Node 24.22.3, nodejs.org dist URL, Windows zip download.
+- `runtime/DesktopRuntimeStubs.kt` — `BuiltInHarnessHost` wired to the runtime.
+- `ui/screens/runtime/DesktopRuntimeStubs.kt` — real `BuiltInHarnessCard` + set-up trigger.
+
+Remaining:
+- `RuntimeControlPage` minimal control page (OpenControls / ShowLog).
+- Packaging: NSIS bundle Node+harness; deb rootfs via debootstrap (and a `pkexec` polkit rule).
 
 ## Goal
 
