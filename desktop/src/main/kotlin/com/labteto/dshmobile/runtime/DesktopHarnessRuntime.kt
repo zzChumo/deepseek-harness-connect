@@ -104,16 +104,8 @@ class DesktopHarnessRuntime(
 
     // ---- provisioning -----------------------------------------------------------------------
 
-    /** Locate the system's node, then a bundled one. Returns a command-usable name or path. */
-    private fun nodeBin(): String? {
-        if (runSilently(listOf("node", "--version")) != null) return "node"
-        if (runSilently(listOf("node.exe", "--version")) != null) return "node.exe"
-        val candidates = listOf(
-            File(runtimeDir, "bin/node"), File(runtimeDir, "bin/node.exe"),
-            File(runtimeDir, "node/node"), File(runtimeDir, "node/node.exe"),
-        )
-        return candidates.firstOrNull { it.isFile }?.absolutePath
-    }
+    /** System node first, then a bundled copy, then a download (Windows). */
+    private fun nodeBin(): String? = NodeDownloader.resolveNode(runtimeDir)
 
     private fun ensureInstalled(): InstalledRuntime? {
         val node = nodeBin()
@@ -122,7 +114,7 @@ class DesktopHarnessRuntime(
             _state.value = BuiltInHarnessState(RuntimeState.Failed(RuntimeFailure.LaunchFailed("Node.js not found"), null))
             return null
         }
-        val npm = if (isWindows) "npm.cmd" else "npm"
+        val npm = NodeDownloader.resolveNpm(runtimeDir, node)
         val binDir = File(runtimeDir, "node_modules/.bin")
         val dsh = if (isWindows) File(binDir, "dsh.cmd") else File(binDir, "dsh")
         if (!dsh.exists()) {
@@ -134,7 +126,7 @@ class DesktopHarnessRuntime(
                 return null
             }
         }
-        val harnessVersion = installedHarnessVersion() ?: "unknown"
+        val harnessVersion = installedHarnessVersion(npm) ?: "unknown"
         val nodeVersion = runSilently(listOf(node, "--version"))?.removePrefix("v") ?: "unknown"
         return InstalledRuntime(
             releaseId = "desktop",
@@ -155,8 +147,8 @@ class DesktopHarnessRuntime(
         else listOf(dsh.absolutePath) + args
     }
 
-    private fun installedHarnessVersion(): String? {
-        val out = runBlockingProcessCaptured(listOf(if (isWindows) "npm.cmd" else "npm", "list", "--prefix", runtimeDir.absolutePath, "--depth=0", "@deepseek-ai/dsh"))
+    private fun installedHarnessVersion(npm: String): String? {
+        val out = runBlockingProcessCaptured(listOf(npm, "list", "--prefix", runtimeDir.absolutePath, "--depth=0", "@deepseek-ai/dsh"))
         return Regex("""@deepseek-ai/dsh@([\w.\-+]+)""").find(out)?.groupValues?.get(1)
     }
 
