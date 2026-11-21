@@ -47,7 +47,9 @@ class DesktopHarnessRuntime(
             lastPort = port
             val record = installed
             if (record == null) {
-                _state.value = BuiltInHarnessState(RuntimeState.Failed(RuntimeFailure.LaunchFailed("harness not installed"), null))
+                // Nothing installed yet: "Retry" after a failed set-up must run the set-up again
+                // (on Linux that is the rootfs provisioning), not fail with "not installed".
+                setUp(port)
                 return@launch
             }
             if (!PortGuard.isPortFree(port)) {
@@ -171,21 +173,90 @@ class DesktopHarnessRuntime(
         }
 
     private fun ensureChrootInstalled(): InstalledRuntime? {
-        val rootfs = chrootRootfs()
-        if (rootfs == null) {
-            DesktopRuntime.logEvent("local harness: no chroot rootfs found (set DSH_CHROOT_ROOT or install the deb rootfs)")
-            _state.value = BuiltInHarnessState(RuntimeState.Failed(RuntimeFailure.LaunchFailed("chroot rootfs not found"), null))
+        chrootRootfs()?.let { existing ->
+            DesktopRuntime.logEvent("local harness: chroot rootfs at ${existing.absolutePath}")
+            return chrootRecord()
+        }
+        // No rootfs yet: provision one with pkexec (polkit asks for the password) + debootstrap.
+        val rootfs = File(runtimeDir, "rootfs")
+        DesktopRuntime.logEvent("local harness: provisioning chroot rootfs at ${rootfs.absolutePath} (pkexec + debootstrap)")
+        _state.value = BuiltInHarnessState(
+            RuntimeState.Downloading(
+                DownloadProgress(layer = "rootfs", layerIndex = 0, layerCount = 1, bytesDone = 0, bytesTotal = 0),
+            ),
+        )
+        val (uid, gid) = currentUidGid()
+        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", rootfsScript(rootfs, uid, gid)), "rootfs")
+        if (code != 0 || chrootRootfs() == null) {
+            DesktopRuntime.logEvent("local harness: rootfs provisioning failed (exit $code)")
+            _state.value = BuiltInHarnessState(
+                RuntimeState.Failed(RuntimeFailure.LaunchFailed(tail.takeLast(4000)), null),
+            )
             return null
         }
-        DesktopRuntime.logEvent("local harness: chroot rootfs at ${rootfs.absolutePath}")
-        return InstalledRuntime(
-            releaseId = "desktop-chroot",
-            sequence = 0,
-            harnessVersion = "chroot",
-            nodeVersion = "chroot",
-            baseId = "chroot",
-            harnessId = "chroot",
-        )
+        DesktopRuntime.logEvent("local harness: rootfs ready")
+        return chrootRecord()
+    }
+
+    private fun chrootRecord(): InstalledRuntime = InstalledRuntime(
+        releaseId = "desktop-chroot",
+        sequence = 0,
+        harnessVersion = "chroot",
+        nodeVersion = NodeDownloader.NODE_VERSION,
+        baseId = "chroot",
+        harnessId = "chroot",
+    )
+
+    /**
+     * The one-time rootfs build, run as root through polkit. It installs debootstrap when missing,
+     * builds a minbase trixie rootfs, drops the pinned Node in, installs `@deepseek-ai/dsh` into
+     * `/usr/local` inside it, and hands `/root` + `/workspaces` to the invoking user so the
+     * unprivileged `dsh web` can write there.
+     */
+    private fun rootfsScript(rootfs: File, uid: Int, gid: Int): String {
+        val path = rootfs.absolutePath
+        val node = NodeDownloader.NODE_VERSION
+        return buildString {
+            appendLine("set -eu")
+            appendLine("export DEBIAN_FRONTEND=noninteractive")
+            appendLine("if ! command -v debootstrap >/dev/null 2>&1; then")
+            appendLine("  apt-get update -qq")
+            appendLine("  apt-get install -y -qq debootstrap ca-certificates curl xz-utils")
+            appendLine("fi")
+            appendLine("rm -rf '$path'")
+            appendLine("mkdir -p '$path'")
+            appendLine("debootstrap --variant=minbase --include=ca-certificates,xz-utils,curl trixie '$path' http://deb.debian.org/debian")
+            appendLine("cp -L /etc/resolv.conf '$path/etc/resolv.conf'")
+            appendLine("tmp=\$(mktemp -d)")
+            appendLine("curl -fsSL 'https://nodejs.org/dist/v$node/node-v$node-linux-x64.tar.xz' -o \"\$tmp/node.tar.xz\"")
+            appendLine("tar -xJf \"\$tmp/node.tar.xz\" -C \"\$tmp\"")
+            appendLine("mkdir -p '$path/opt/node'")
+            appendLine("cp -a \"\$tmp/node-v$node-linux-x64/.\" '$path/opt/node/'")
+            appendLine("rm -rf \"\$tmp\"")
+            appendLine("chroot '$path' /usr/bin/env -i HOME=/root PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/sh -c 'npm install -g --prefix /usr/local @deepseek-ai/dsh'")
+            appendLine("mkdir -p '$path/root' '$path/workspaces'")
+            appendLine("chown -R $uid:$gid '$path/root' '$path/workspaces'")
+        }
+    }
+
+    /** Runs [cmd], streaming its output into the app log; returns (exit code, tail). */
+    private fun runStreaming(cmd: List<String>, tag: String): Pair<Int, String> {
+        return try {
+            val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val tail = StringBuilder()
+            process.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                var line = reader.readLine()
+                while (line != null) {
+                    DesktopRuntime.logEvent("local harness[$tag]: $line")
+                    synchronized(tail) { tail.append(line).append('\n') }
+                    line = reader.readLine()
+                }
+            }
+            process.waitFor() to tail.toString()
+        } catch (e: Exception) {
+            DesktopRuntime.logEvent("local harness[$tag]: failed: ${e.message}")
+            -1 to (e.message ?: e.javaClass.simpleName)
+        }
     }
 
     /**
@@ -197,10 +268,16 @@ class DesktopHarnessRuntime(
     private fun chrootCommand(port: Int): List<String>? {
         val rootfs = chrootRootfs() ?: return null
         val (uid, gid) = currentUidGid()
+        // The npm shim `dsh` starts with `#!/usr/bin/env node`, so node must be on PATH inside the
+        // chroot; a clean env (not the app's) with /opt/node/bin first is what makes that hold.
         return listOf(
             "pkexec", "chroot", "--userspec=$uid:$gid", rootfs.absolutePath,
+            "/usr/bin/env", "-i",
+            "HOME=/root",
+            "PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "LANG=C.UTF-8", "TERM=dumb",
             "/bin/sh", "-c",
-            "echo \$\$ > /root/dsh.pid; exec dsh web --no-open --port $port",
+            "cd /root && echo \$\$ > /root/dsh.pid; exec dsh web --no-open --port $port",
         )
     }
 

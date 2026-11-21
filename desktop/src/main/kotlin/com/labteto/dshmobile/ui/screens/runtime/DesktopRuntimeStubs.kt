@@ -31,6 +31,7 @@ import com.labteto.dshmobile.runtime.BuiltInHarnessState
 import com.labteto.dshmobile.runtime.RuntimeAction
 import com.labteto.dshmobile.runtime.RuntimeState
 import com.labteto.dshmobile.runtime.runtimeActionLabel
+import com.labteto.dshmobile.runtime.runtimeIssue
 import com.labteto.dshmobile.runtime.runtimeIssueText
 import com.labteto.dshmobile.ui.screens.connect.BuiltInHarness
 import com.labteto.dshmobile.ui.theme.DsTheme
@@ -147,10 +148,14 @@ fun RuntimeControlPage(
     val colors = DsTheme.colors
     val harnessState by (host?.state ?: MutableStateFlow(BuiltInHarnessState(RuntimeState.NotInstalled))).collectAsState()
     val running = harnessState.runtime is RuntimeState.Running
+    val failure = (harnessState.runtime as? RuntimeState.Failed)?.let {
+        runtimeIssue(it.reason, installed = harnessState.installed != null, port = port)
+    }
     Surface(shape = RoundedCornerShape(12.dp), color = colors.bgBase, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(DsSpacing.medium), verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
             Text(stringResource(R.string.runtime_card_title), style = DsType.std14Strong, color = colors.labelPrimary)
             Text("127.0.0.1:$port", style = DsType.mono12, color = colors.labelTertiary)
+            failure?.let { Text(runtimeIssueText(it), style = DsType.std14, color = colors.warnLabel) }
             Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
                 if (running) {
                     DsButton(runtimeActionLabel(RuntimeAction.Stop), onClick = onStop, variant = DsButtonVariant.Info)
