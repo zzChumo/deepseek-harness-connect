@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +29,10 @@ import com.labteto.dshmobile.runtime.BuiltInCard
 import com.labteto.dshmobile.runtime.BuiltInCardPhase
 import com.labteto.dshmobile.runtime.BuiltInHarnessState
 import com.labteto.dshmobile.runtime.RuntimeAction
+import com.labteto.dshmobile.runtime.RuntimeState
 import com.labteto.dshmobile.runtime.runtimeActionLabel
 import com.labteto.dshmobile.runtime.runtimeIssueText
+import com.labteto.dshmobile.ui.screens.connect.BuiltInHarness
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
 import com.labteto.dshmobile.runtime.workspace.ProjectJob
@@ -126,8 +129,7 @@ internal fun BuiltInHarnessCard(
 
 @Composable
 fun RuntimeControlPage(
-    card: Any? = null,
-    host: Any? = null,
+    host: BuiltInHarness? = null,
     port: Int = 0,
     autoStart: Boolean = false,
     onAutoStartChange: (Boolean) -> Unit = {},
@@ -140,7 +142,27 @@ fun RuntimeControlPage(
     onUninstall: (Boolean) -> Unit = {},
     scrollToLog: Boolean = false,
     initialTab: Int = 0,
-) = Unit
+    card: Any? = null,
+) {
+    val colors = DsTheme.colors
+    val harnessState by (host?.state ?: MutableStateFlow(BuiltInHarnessState(RuntimeState.NotInstalled))).collectAsState()
+    val running = harnessState.runtime is RuntimeState.Running
+    Surface(shape = RoundedCornerShape(12.dp), color = colors.bgBase, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(DsSpacing.medium), verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+            Text(stringResource(R.string.runtime_card_title), style = DsType.std14Strong, color = colors.labelPrimary)
+            Text("127.0.0.1:$port", style = DsType.mono12, color = colors.labelTertiary)
+            Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+                if (running) {
+                    DsButton(runtimeActionLabel(RuntimeAction.Stop), onClick = onStop, variant = DsButtonVariant.Info)
+                } else {
+                    DsButton(runtimeActionLabel(RuntimeAction.Start), onClick = onStart, variant = DsButtonVariant.Primary)
+                }
+                DsButton(runtimeActionLabel(RuntimeAction.Restart), onClick = onRestart, variant = DsButtonVariant.Ghost)
+                DsButton(stringResource(R.string.common_cancel), onClick = onClose, variant = DsButtonVariant.Ghost)
+            }
+        }
+    }
+}
 
 @Composable
 fun RuntimeSetupPage(
