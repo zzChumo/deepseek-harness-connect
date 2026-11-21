@@ -24,6 +24,68 @@
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square"></a>-->
 </p>
 
+## 构建方式 / Building from Source
+
+> 本文档下方保留了原 Android 上游项目的 `Building from source` 说明；本节介绍 **DSH Connect 桌面端（Windows x86_64 / Linux amd64）** 的编译与打包方式。
+
+### 环境依赖
+
+- **JDK 17**（桌面端目标为 JVM 17；Linux 实际运行与打包需带 GUI 支持的 headful JRE，如 `openjdk-17-jre`，不能仅安装 `-headless`）
+- **Gradle**：可使用仓库自带的 `./gradlew`（在没有安装 Android SDK 的环境下构建桌面端，请附加 `-Pdsh.iosOnly=true` 以跳过 `:app` 和 `:sharedUi` 的 Android target 配置）
+- **Windows 安装包交叉构建依赖**（在 Linux 上执行）：`nsis`（`makensis >= 3.08`，需含 `amd64-unicode` stub）、`curl`、`python3`、`file`、`sha256sum`（脚本会自动下载并缓存 Windows x64 版 Eclipse Temurin JRE 17 到 `packaging/cache/`）
+- **Linux 打包依赖**：`dpkg-deb`（构建 `.deb`）、`squashfs-tools`（`mksquashfs`，构建 `.AppImage`），构建 AppImage 另需 `packaging/cache/runtime-x86_64`
+
+### 编译与本地运行
+
+```bash
+# 编译桌面端
+./gradlew :desktop:compileKotlin -Pdsh.iosOnly=true
+
+# 本地直接运行（开发调试）
+./gradlew :desktop:run -Pdsh.iosOnly=true
+
+# 无头渲染冒烟测试（输出 /tmp/dsh-desktop-smoke.png）
+./gradlew :desktop:renderSmoke -Pdsh.iosOnly=true
+
+# 重新生成桌面端资源表与多语言字符串（修改过 res 后执行）
+python3 desktop/tools/gen_desktop_res.py
+```
+
+### 打包产物
+
+#### Windows x86_64 单文件安装程序（`.exe`）
+
+```bash
+./gradlew :desktop:stageWindowsApp -Pdsh.iosOnly=true
+cd packaging
+APP_SRC=../desktop/build/windows/app \
+OUT_FILE=out/DSH-Connect-Setup-<version>.exe \
+PRODUCT_VERSION=<version> \
+VI_VERSION=<major.minor.patch.0> \
+LAUNCHER='app\runtime\bin\javaw.exe' \
+LAUNCHER_ARGS='-cp $\"$INSTDIR\app\lib\*$\" com.labteto.dshmobile.desktop.MainKt' \
+LAUNCHER_ICON='app\DSH-Connect-0.19.2.ico' \
+SMOKE_TEST=0 ./build-installer.sh
+```
+
+更多 Windows 打包细节与缓存说明见 [`packaging/README.md`](packaging/README.md)。
+
+#### Linux amd64（`.deb`）
+
+```bash
+./gradlew :desktop:stageLinuxApp -Pdsh.iosOnly=true
+VERSION=<version> OUT=packaging/out/DSH-Connect-<version>-amd64.deb \
+  bash packaging/linux/build-deb.sh
+```
+
+#### Linux x86_64（`.AppImage`）
+
+```bash
+./gradlew :desktop:stageLinuxApp -Pdsh.iosOnly=true
+VERSION=<version> OUT=packaging/out/DSH-Connect-<version>-x86_64.AppImage \
+  bash packaging/linux/build-appimage.sh
+```
+
 以下为原项目README / Origin README：
 
 ---
