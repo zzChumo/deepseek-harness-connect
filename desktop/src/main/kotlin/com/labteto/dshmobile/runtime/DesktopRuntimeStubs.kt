@@ -19,7 +19,7 @@ class RuntimeUpdates @Inject constructor() {
     fun onAppOpen() = Unit
 }
 
-fun nextPort(current: Int): Int = if (current == 3080) 3081 else 3080
+fun nextPort(current: Int): Int = if (current >= 65535) 3080 else current + 1
 fun termuxSectionStartsOpen(installed: Boolean): Boolean = false
 
 object sandboxNoticeTarget {
