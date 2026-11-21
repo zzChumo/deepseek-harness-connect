@@ -27,6 +27,7 @@ class UpdateChecker {
 
     private val _available = MutableStateFlow<AvailableUpdate?>(null)
     val available: StateFlow<AvailableUpdate?> = _available.asStateFlow()
+    val latest: StateFlow<AvailableUpdate?> = _available.asStateFlow()
 
     suspend fun checkOnce(currentVersion: String) = Unit
 

@@ -20,10 +20,12 @@ class Configuration {
     var screenHeightDp: Int = 800
     var densityDpi: Int = 96
     var orientation: Int = ORIENTATION_LANDSCAPE
+    var keyboard: Int = 2
     var locales: LocaleList = LocaleList(Locale.getDefault())
 
     companion object {
         const val ORIENTATION_PORTRAIT: Int = 1
         const val ORIENTATION_LANDSCAPE: Int = 2
+        const val KEYBOARD_NOKEYS: Int = 1
     }
 }

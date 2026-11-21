@@ -50,6 +50,10 @@ fun <I, O> rememberLauncherForActivityResult(
                 @Suppress("UNCHECKED_CAST")
                 (onResult as (Uri?) -> Unit)(files.firstOrNull()?.let(Uri::fromFile))
             }
+            is ActivityResultContracts.StartActivityForResult -> {
+                @Suppress("UNCHECKED_CAST")
+                (onResult as (Any?) -> Unit)(null)
+            }
             else -> Unit
         }
     }
