@@ -330,19 +330,16 @@ class DesktopHarnessRuntime(
             return null
         }
 
-        val npm = NodeDownloader.resolveNpm(runtimeDir, node)
-        val env = NodeDownloader.envWithNode(node)
+        val nodeExe = NodeDownloader.nodeExecPath(node)
+        val env = NodeDownloader.envWithNode(nodeExe)
 
         if (findDshEntryJs() == null) {
             appendLog("local harness: installing @deepseek-ai/dsh under ${runtimeDir.absolutePath}")
             _runtime.value = RuntimeState.Unpacking(
                 UnpackProgress(layer = "harness", layerIndex = 1, layerCount = 2, entriesDone = 0, entriesTotal = 0, bytesDone = 0),
             )
-            val npmCmd = if (isWindows && npm.endsWith(".cmd", ignoreCase = true)) {
-                listOf("cmd", "/c", npm, "install", "--prefix", runtimeDir.absolutePath, "@deepseek-ai/dsh")
-            } else {
-                listOf(npm, "install", "--prefix", runtimeDir.absolutePath, "@deepseek-ai/dsh")
-            }
+            val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh")
+            appendLog("local harness: npm install -> ${npmCmd.joinToString(" ")}")
             val (code, tail) = runStreaming(npmCmd, "npm", extraEnv = env)
             if (code != 0 || findDshEntryJs() == null) {
                 appendLog("local harness: npm install failed (exit $code)")
@@ -433,7 +430,7 @@ class DesktopHarnessRuntime(
         _runtime.value = RuntimeState.Downloading(p)
 
         val (uid, gid) = currentUidGid()
-        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", rootfsScript(rootfs, uid, gid)), "rootfs")
+        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", ChrootProvisioning.script(rootfs, uid, gid, NodeDownloader.NODE_VERSION)), "rootfs")
         if (code != 0 || chrootRootfs() == null) {
             appendLog("local harness: rootfs provisioning failed (exit $code)")
             _runtime.value = RuntimeState.Failed(
@@ -454,46 +451,6 @@ class DesktopHarnessRuntime(
         baseId = "chroot",
         harnessId = "chroot",
     )
-
-    private fun rootfsScript(rootfs: File, uid: Int, gid: Int): String {
-        val path = rootfs.absolutePath
-        val node = NodeDownloader.NODE_VERSION
-        return buildString {
-            appendLine("set -eu")
-            appendLine("export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-            appendLine("export DEBIAN_FRONTEND=noninteractive")
-            appendLine("if ! command -v debootstrap >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1 || ! command -v xz >/dev/null 2>&1; then")
-            appendLine("  apt-get update -qq")
-            appendLine("  apt-get install -y -qq debootstrap ca-certificates curl xz-utils")
-            appendLine("fi")
-            // Pick a suite whose debootstrap script actually exists on this host (works on both Debian & Ubuntu).
-            appendLine("SUITE=''; MIRROR=''")
-            appendLine("for s in trixie bookworm stable; do")
-            appendLine("  if [ -f \"/usr/share/debootstrap/scripts/\$s\" ]; then SUITE=\"\$s\"; MIRROR='http://deb.debian.org/debian'; break; fi")
-            appendLine("done")
-            appendLine("if [ -z \"\$SUITE\" ]; then")
-            appendLine("  for s in noble jammy focal; do")
-            appendLine("    if [ -f \"/usr/share/debootstrap/scripts/\$s\" ]; then SUITE=\"\$s\"; MIRROR='http://archive.ubuntu.com/ubuntu'; break; fi")
-            appendLine("  done")
-            appendLine("fi")
-            appendLine("if [ -z \"\$SUITE\" ]; then echo 'No supported debootstrap suite script found' >&2; exit 1; fi")
-            appendLine("echo \"Using debootstrap suite=\$SUITE mirror=\$MIRROR\"")
-            appendLine("rm -rf '$path'")
-            appendLine("mkdir -p '$path'")
-            appendLine("debootstrap --variant=minbase --include=ca-certificates,xz-utils,curl \"\$SUITE\" '$path' \"\$MIRROR\"")
-            appendLine("cp -L /etc/resolv.conf '$path/etc/resolv.conf'")
-            appendLine("tmp=\$(mktemp -d)")
-            appendLine("curl -fsSL 'https://nodejs.org/dist/v$node/node-v$node-linux-x64.tar.xz' -o \"\$tmp/node.tar.xz\"")
-            appendLine("tar -xJf \"\$tmp/node.tar.xz\" -C \"\$tmp\"")
-            appendLine("mkdir -p '$path/opt/node'")
-            appendLine("cp -a \"\$tmp/node-v$node-linux-x64/.\" '$path/opt/node/'")
-            appendLine("rm -rf \"\$tmp\"")
-            appendLine("chroot '$path' /usr/bin/env -i HOME=/root PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/sh -c 'npm install -g --prefix /usr/local @deepseek-ai/dsh'")
-            appendLine("if [ ! -e '$path/usr/local/bin/dsh' ] && [ -e '$path/opt/node/bin/dsh' ]; then ln -sf /opt/node/bin/dsh '$path/usr/local/bin/dsh'; fi")
-            appendLine("mkdir -p '$path/root' '$path/workspaces'")
-            appendLine("chown -R $uid:$gid '$path/root' '$path/workspaces'")
-        }
-    }
 
     private fun chrootCommand(port: Int): List<String>? {
         val rootfs = chrootRootfs() ?: return null

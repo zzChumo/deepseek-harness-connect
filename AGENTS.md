@@ -47,6 +47,19 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
 - Version scheme for the current train: `0.20.0-Alpha-BuildYYYYMMDD-HHMM`; artifacts are
   published to `/home/dsh/shared/dsh-connect/` on this device.
 
+### Packaging requires explicit permission
+
+- **Never build installers/packages on your own initiative.** Do not run
+  `packaging/build-installer.sh`, `packaging/linux/build-deb.sh`, or
+  `packaging/linux/build-appimage.sh` — and do not publish artifacts to
+  `/home/dsh/shared/dsh-connect/` — unless the owner has asked for a package in this turn.
+- Fixes, commits, and pushes to `dev` do **not** imply a rebuild: finish the code change, verify
+  with `:desktop:compileKotlin` + `:desktop:renderSmoke`, report, and wait for an explicit
+  "打包 / package" instruction (the owner usually names the version too).
+- When the owner asks to wait until another platform is verified first, hold the packaging step
+  for all platforms and package them together once told.
+
+
 ## Credentials
 
 GitLab push credentials live in a GPG-encrypted file (`~/.config/dsh/gitlab.pat.gpg`) behind

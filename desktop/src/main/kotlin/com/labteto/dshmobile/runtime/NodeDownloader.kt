@@ -52,10 +52,11 @@ object NodeDownloader {
 
     /** The npm command to pair with [node], preferring an npm next to a downloaded/bundled node. */
     fun resolveNpm(runtimeDir: File, node: String): String {
-        val base = when (node) {
-            "node" -> "npm"
-            "node.exe" -> "npm.cmd"
-            else -> if (isWindows) "npm.cmd" else "npm"
+        val base = when {
+            node == "node" -> if (isWindows) "npm.cmd" else "npm"
+            node == "node.exe" -> "npm.cmd"
+            isWindows -> "npm.cmd"
+            else -> "npm"
         }
         if (node != "node" && node != "node.exe") {
             val sibling = File(File(node).parentFile, base)
@@ -81,6 +82,39 @@ object NodeDownloader {
         val libDir = if (jarOrDir.isFile) jarOrDir.parentFile else jarOrDir
         if (libDir?.name == "lib") libDir.parentFile else libDir
     }.getOrNull()
+
+    /**
+     * The absolute node executable. A bare `node` is resolved through `process.execPath`, which is
+     * the only reliable way to find the real install (nvm/fnm/Program Files alike).
+     */
+    fun nodeExecPath(node: String): String {
+        if (node != "node" && node != "node.exe") return node
+        val reported = runSilently(listOf(node, "-e", "process.stdout.write(process.execPath)"))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && File(it).isFile }
+        return reported ?: node
+    }
+
+    /** npm's CLI entry next to [nodeExe]. Running it with node avoids `npm.cmd` + cmd.exe entirely. */
+    fun npmCliJs(nodeExe: String): File? {
+        val dir = File(nodeExe).parentFile ?: return null
+        val candidates = listOf(
+            File(dir, "node_modules/npm/bin/npm-cli.js"),
+            File(dir, "../lib/node_modules/npm/bin/npm-cli.js"),
+            File(dir, "../node_modules/npm/bin/npm-cli.js"),
+        )
+        return candidates.map { it.canonicalFile }.firstOrNull { it.isFile }
+    }
+
+    /**
+     * `npm install --prefix <runtimeDir> <pkg>`, expressed so that it runs on Windows without a
+     * shell: `node npm-cli.js …` when the CLI ships next to node, `cmd /c npm.cmd …` as fallback.
+     */
+    fun npmInstallCommand(nodeExe: String, runtimeDir: File, pkg: String): List<String> {
+        val args = listOf("install", "--prefix", runtimeDir.absolutePath, pkg)
+        npmCliJs(nodeExe)?.let { cli -> return listOf(nodeExe, cli.absolutePath) + args }
+        return if (isWindows) listOf("cmd", "/c", "npm.cmd") + args else listOf("npm") + args
+    }
 
     private fun systemNode(): String? {
         if (runSilently(listOf("node", "--version")) != null) return "node"
