@@ -386,7 +386,7 @@ private fun CaptionBar(
                     Modifier
                 }
             )
-            .padding(start = 10.dp),
+            .padding(start = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

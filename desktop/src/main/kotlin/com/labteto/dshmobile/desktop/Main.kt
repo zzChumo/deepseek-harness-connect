@@ -127,7 +127,7 @@ fun main() {
     val windowState = rememberWindowState(size = initialWindowSize())
     Window(
         onCloseRequest = ::exitApplication,
-        title = "DSH-Connect",
+        title = "DSH Connect",
         state = windowState,
         icon = painterResource("dsh-res/icon.png"),
         // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
@@ -137,7 +137,7 @@ fun main() {
     ) {
         WindowChrome(
             window = window,
-            title = "DSH-Connect",
+            title = "DSH Connect",
             onClose = ::exitApplication,
         ) {
             DesktopRoot(windowState.size)
