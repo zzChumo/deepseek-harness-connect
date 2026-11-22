@@ -32,6 +32,7 @@ class BuiltInHarnessHost @Inject constructor(
     override fun start(port: Int) = engine.start(port)
     override fun stop() = engine.stop()
     override fun restart() = engine.restart()
+    fun stopBlocking() = engine.stopBlocking()
 
     fun cancelSetUp() = engine.cancelSetUp()
     fun refreshRelease(force: Boolean = false) = Unit

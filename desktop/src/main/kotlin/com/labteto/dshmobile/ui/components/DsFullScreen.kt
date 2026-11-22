@@ -111,18 +111,21 @@ fun DsFullScreenDialog(
     if (overlayHost != null) {
         val currentDismiss by rememberUpdatedState(onDismissRequest)
         val currentReady by rememberUpdatedState(onWindowReady)
+        val currentColor by rememberUpdatedState(containerColor)
+        val currentContent by rememberUpdatedState(content)
         val entry = remember(overlayHost) {
-            DesktopOverlayHost.Entry(onDismiss = { currentDismiss() }, content = {})
-        }
-        SideEffect {
-            entry.content = {
-                if (currentReady != null) {
-                    LaunchedEffect(entry) { currentReady?.invoke() }
-                }
-                Surface(Modifier.fillMaxSize(), color = containerColor) {
-                    Column(Modifier.fillMaxSize(), content = content)
-                }
-            }
+            DesktopOverlayHost.Entry(
+                onDismiss = { currentDismiss() },
+                content = {
+                    val ready = currentReady
+                    if (ready != null) {
+                        LaunchedEffect(Unit) { ready() }
+                    }
+                    Surface(Modifier.fillMaxSize(), color = currentColor) {
+                        Column(Modifier.fillMaxSize(), content = currentContent)
+                    }
+                },
+            )
         }
         DisposableEffect(overlayHost, entry) {
             overlayHost.entries.add(entry)

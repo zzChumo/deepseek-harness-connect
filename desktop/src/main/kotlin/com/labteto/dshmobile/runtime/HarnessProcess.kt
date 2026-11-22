@@ -31,7 +31,12 @@ class HarnessProcess(
     private val stopped = AtomicBoolean(false)
     private val tail = StringBuilder()
 
-    fun start(onExitAfterReady: (code: Int?, tail: String) -> Unit = { _, _ -> }): Outcome {
+    val pid: Long? get() = processRef.get()?.let { runCatching { it.pid() }.getOrNull() }
+
+    fun start(
+        onStarted: (pid: Long) -> Unit = {},
+        onExitAfterReady: (code: Int?, tail: String) -> Unit = { _, _ -> },
+    ): Outcome {
         workDir.mkdirs()
         val process = try {
             val pb = ProcessBuilder(command)
@@ -45,6 +50,11 @@ class HarnessProcess(
             return Outcome.LaunchFailed(e.message ?: e.javaClass.simpleName)
         }
         processRef.set(process)
+        runCatching {
+            val childPid = process.pid()
+            WindowsJobObject.assign(childPid)
+            onStarted(childPid)
+        }
 
         val ready = AtomicReference<Outcome.Ready?>(null)
         val exit = AtomicReference<Outcome.Exited?>(null)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The desktop local harness: a `BuiltInHarness` that provisions and runs `@deepseek-ai/dsh`
@@ -61,12 +62,22 @@ class DesktopHarnessRuntime(
     private val logLock = Any()
     private val logBuffer = ArrayDeque<String>(600)
     private val logFile: File get() = File(runtimeDir, "harness.log")
+    private val pidFile: File get() = File(runtimeDir, "dsh.pid")
+
+    @Volatile private var cachedStorage: RuntimeStorageUsage? = null
+    @Volatile private var cachedStorageAtMs: Long = 0L
 
     init {
-        runtimeDir.mkdirs()
-        detectExistingInstall()?.let { record ->
-            installed = record
-            _runtime.value = RuntimeState.Stopped(record)
+        Runtime.getRuntime().addShutdownHook(Thread({ stopBlocking() }, "dsh-harness-shutdown"))
+        scope.launch(Dispatchers.IO) {
+            runtimeDir.mkdirs()
+            cleanupStale()
+            detectExistingInstall()?.let { record ->
+                installed = record
+                if (_runtime.value is RuntimeState.NotInstalled) {
+                    _runtime.value = RuntimeState.Stopped(record)
+                }
+            }
         }
     }
 
@@ -83,6 +94,7 @@ class DesktopHarnessRuntime(
             try {
                 runtimeDir.mkdirs()
                 val record = ensureInstalled() ?: return@launch
+                cachedStorage = null
                 installed = record
                 _runtime.value = RuntimeState.Stopped(record)
                 startInternal(port, record)
@@ -123,6 +135,7 @@ class DesktopHarnessRuntime(
     }
 
     private suspend fun startInternal(port: Int, record: InstalledRuntime) {
+        withContext(Dispatchers.IO) { cleanupStale(port) }
         if (!PortGuard.isPortFree(port)) {
             appendLog("local harness: port $port is already in use")
             _runtime.value = RuntimeState.Failed(RuntimeFailure.PortInUse(port), record)
@@ -146,13 +159,17 @@ class DesktopHarnessRuntime(
         appendLog("---- starting local harness on port $port")
         DesktopRuntime.logEvent("local harness: launching ${command.joinToString(" ")}")
 
-        when (val outcome = runner.start(onExitAfterReady = { code, tail ->
-            servedPort = null
-            if (_runtime.value is RuntimeState.Running) {
-                appendLog("---- harness exited unexpectedly (code=$code)")
-                _runtime.value = RuntimeState.Failed(RuntimeFailure.Crashed(code, tail.takeLast(4000)), record)
-            }
-        })) {
+        when (val outcome = runner.start(
+            onStarted = { pid -> writePidFile(pid) },
+            onExitAfterReady = { code, tail ->
+                servedPort = null
+                runCatching { pidFile.delete() }
+                if (_runtime.value is RuntimeState.Running) {
+                    appendLog("---- harness exited unexpectedly (code=$code)")
+                    _runtime.value = RuntimeState.Failed(RuntimeFailure.Crashed(code, tail.takeLast(4000)), record)
+                }
+            },
+        )) {
             is HarnessProcess.Outcome.Ready -> {
                 val actualPort = if (outcome.port in 1..65535) outcome.port else port
                 appendLog("---- harness ready on 127.0.0.1:$actualPort; signing in")
@@ -193,9 +210,15 @@ class DesktopHarnessRuntime(
 
     override fun stop() {
         activeJob?.cancel()
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             stopInternal()
         }
+    }
+
+    /** Synchronous shutdown used when the main window closes or the JVM shuts down. */
+    fun stopBlocking() {
+        activeJob?.cancel()
+        stopInternal()
     }
 
     private fun stopInternal() {
@@ -210,8 +233,62 @@ class DesktopHarnessRuntime(
             runCatching { p.destroyForcibly() }
         }
         provisioningProcess = null
+        runCatching { pidFile.delete() }
         _settingUp.value = false
         _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
+    }
+
+    private fun writePidFile(pid: Long) {
+        runCatching {
+            runtimeDir.mkdirs()
+            pidFile.writeText(pid.toString())
+        }
+    }
+
+    /**
+     * Stops a stale local harness left behind by a previous run (matching upstream's
+     * `HarnessSupervisor.cleanupStale`), guarding against PID reuse by checking its command line.
+     */
+    private fun cleanupStale(portToFree: Int? = null) {
+        val activePid = process?.pid
+        val candidates = buildList {
+            if (pidFile.isFile) add(pidFile)
+            if (isLinux) chrootPidFile()?.takeIf { it.isFile }?.let { add(it) }
+        }
+        var stoppedAny = false
+        for (file in candidates) {
+            val pid = runCatching { file.readText().trim().toLongOrNull() }.getOrNull()
+            if (pid != null && pid > 0L && pid != activePid) {
+                val handle = ProcessHandle.of(pid).orElse(null)
+                if (handle != null && handle.isAlive) {
+                    val cmdLine = handle.info().command().orElse("") + " " +
+                        handle.info().arguments().orElse(emptyArray()).joinToString(" ")
+                    val looksLikeHarness = cmdLine.contains("dsh", ignoreCase = true) ||
+                        cmdLine.contains("node", ignoreCase = true)
+                    if (looksLikeHarness) {
+                        appendLog("local harness: stopping stale process from previous run (pid=$pid)")
+                        runCatching { handle.descendants().forEach { it.destroy() } }
+                        runCatching { handle.destroy() }
+                        val deadline = System.currentTimeMillis() + 1_500L
+                        while (handle.isAlive && System.currentTimeMillis() < deadline) {
+                            Thread.sleep(50)
+                        }
+                        if (handle.isAlive) {
+                            runCatching { handle.descendants().forEach { it.destroyForcibly() } }
+                            runCatching { handle.destroyForcibly() }
+                        }
+                        stoppedAny = true
+                    }
+                }
+            }
+            runCatching { file.delete() }
+        }
+        if (stoppedAny && portToFree != null) {
+            val deadline = System.currentTimeMillis() + 1_500L
+            while (!PortGuard.isPortFree(portToFree) && System.currentTimeMillis() < deadline) {
+                Thread.sleep(50)
+            }
+        }
     }
 
     override fun restart() {
@@ -239,9 +316,10 @@ class DesktopHarnessRuntime(
 
     fun uninstall(keepUserData: Boolean): Boolean {
         activeJob?.cancel()
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             stopInternal()
             installed = null
+            cachedStorage = null
             if (keepUserData) {
                 File(runtimeDir, "node_modules").deleteRecursively()
                 File(runtimeDir, "bin").deleteRecursively()
@@ -266,21 +344,41 @@ class DesktopHarnessRuntime(
         }
         if (!fromMem.isNullOrBlank()) return fromMem
         return runCatching {
-            if (logFile.isFile) logFile.readLines().takeLast(lines).joinToString("\n") else ""
+            if (!logFile.isFile) return@runCatching ""
+            val maxBytes = 64 * 1024L
+            java.io.RandomAccessFile(logFile, "r").use { raf ->
+                val len = raf.length()
+                val start = (len - maxBytes).coerceAtLeast(0L)
+                raf.seek(start)
+                val buf = ByteArray((len - start).toInt())
+                raf.readFully(buf)
+                val text = String(buf, Charsets.UTF_8)
+                val trimmed = if (start > 0L) text.substringAfter('\n', text) else text
+                trimmed.lines().takeLast(lines).joinToString("\n")
+            }
         }.getOrDefault("")
     }
 
-    fun storageUsage(): RuntimeStorageUsage {
+    /** Computed on [Dispatchers.IO] with a 10s cache so walking `node_modules` never freezes the UI. */
+    suspend fun storageUsage(): RuntimeStorageUsage = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val existing = cachedStorage
+        if (existing != null && now - cachedStorageAtMs < 10_000L) {
+            return@withContext existing
+        }
         val layers = dirSize(File(runtimeDir, "node_modules")) +
             dirSize(File(runtimeDir, "node")) +
             dirSize(File(runtimeDir, "rootfs"))
         val logs = if (logFile.isFile) logFile.length() else 0L
-        return RuntimeStorageUsage(
+        RuntimeStorageUsage(
             layersBytes = layers,
             userDataBytes = 0L,
             cacheBytes = 0L,
             logBytes = logs,
-        )
+        ).also {
+            cachedStorage = it
+            cachedStorageAtMs = System.currentTimeMillis()
+        }
     }
 
     // ---- detection & provisioning -----------------------------------------------------------

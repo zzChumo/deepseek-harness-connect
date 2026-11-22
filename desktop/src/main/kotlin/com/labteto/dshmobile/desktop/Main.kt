@@ -125,8 +125,14 @@ fun main() {
         .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
         .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
     val windowState = rememberWindowState(size = initialWindowSize())
+    val shutdownAndExit: () -> Unit = {
+        runCatching {
+            DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
+        }
+        exitApplication()
+    }
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = shutdownAndExit,
         title = "DSH Connect",
         state = windowState,
         icon = painterResource("dsh-res/icon.png"),
@@ -139,7 +145,7 @@ fun main() {
             WindowChrome(
                 window = window,
                 title = "DSH Connect",
-                onClose = ::exitApplication,
+                onClose = shutdownAndExit,
             ) {
                 DesktopRoot(windowState.size)
             }
