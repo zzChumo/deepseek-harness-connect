@@ -44,14 +44,15 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
   `OUT_FILE`, `PRODUCT_VERSION`, `VI_VERSION`, `LAUNCHER*`).
 - Linux: `:desktop:stageLinuxApp` then `packaging/linux/build-deb.sh` and
   `packaging/linux/build-appimage.sh` (env `VERSION`, `OUT`).
-- Version scheme for the current train: `0.20.0-Alpha-BuildYYYYMMDD-HHMM`; artifacts are
-  published to `/home/dsh/shared/dsh-connect/` on this device.
+- Version scheme for the current train: `0.20.0-Alpha-BuildYYYYMMDD-HHMM`; keep all build
+  artifacts exclusively in `packaging/out/`. **Never copy or place build artifacts into
+  `/home/dsh/shared/dsh-connect/` anymore.**
 
 ### Packaging requires explicit permission
 
 - **Never build installers/packages on your own initiative.** Do not run
   `packaging/build-installer.sh`, `packaging/linux/build-deb.sh`, or
-  `packaging/linux/build-appimage.sh` — and do not publish artifacts to
+  `packaging/linux/build-appimage.sh` — and never copy/publish artifacts to
   `/home/dsh/shared/dsh-connect/` — unless the owner has asked for a package in this turn.
 - Fixes, commits, and pushes to `dev` do **not** imply a rebuild: finish the code change, verify
   with `:desktop:compileKotlin` + `:desktop:renderSmoke`, report, and wait for an explicit

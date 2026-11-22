@@ -338,7 +338,7 @@ class DesktopHarnessRuntime(
             _runtime.value = RuntimeState.Unpacking(
                 UnpackProgress(layer = "harness", layerIndex = 1, layerCount = 2, entriesDone = 0, entriesTotal = 0, bytesDone = 0),
             )
-            val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh")
+            val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh@latest")
             appendLog("local harness: npm install -> ${npmCmd.joinToString(" ")}")
             val (code, tail) = runStreaming(npmCmd, "npm", extraEnv = env)
             if (code != 0 || findDshEntryJs() == null) {

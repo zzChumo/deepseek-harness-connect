@@ -237,7 +237,9 @@ internal fun WindowChrome(
                     onClose = onClose,
                 )
                 Box(Modifier.weight(1f)) {
-                    content()
+                    com.labteto.dshmobile.ui.components.DesktopOverlayHostScope {
+                        content()
+                    }
                 }
             }
             if (!nativeChromeInstalled) {

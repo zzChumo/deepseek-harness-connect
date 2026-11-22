@@ -47,7 +47,7 @@ object ChrootProvisioning {
             appendLine("mkdir -p '$path/opt/node'")
             appendLine("cp -a \"\$tmp/node-v$nodeVersion-linux-x64/.\" '$path/opt/node/'")
             appendLine("rm -rf \"\$tmp\"")
-            appendLine("chroot '$path' /usr/bin/env -i HOME=/root PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/sh -c 'npm install -g --prefix /usr/local @deepseek-ai/dsh'")
+            appendLine("chroot '$path' /usr/bin/env -i HOME=/root PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/sh -c 'npm install -g --prefix /usr/local @deepseek-ai/dsh@latest'")
             appendLine("if [ ! -e '$path/usr/local/bin/dsh' ] && [ -e '$path/opt/node/bin/dsh' ]; then ln -sf /opt/node/bin/dsh '$path/usr/local/bin/dsh'; fi")
             appendLine("mkdir -p '$path/root' '$path/workspaces'")
             appendLine("chown -R $uid:$gid '$path/root' '$path/workspaces'")
