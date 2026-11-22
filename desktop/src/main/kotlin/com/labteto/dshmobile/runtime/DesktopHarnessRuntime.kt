@@ -67,12 +67,13 @@ class DesktopHarnessRuntime(
     private val instanceFile: File get() = File(runtimeDir, "instance.json")
     @Volatile private var adoptedHandle: ProcessHandle? = null
 
+    @Volatile private var adoptionJob: Job? = null
     @Volatile private var cachedStorage: RuntimeStorageUsage? = null
     @Volatile private var cachedStorageAtMs: Long = 0L
 
     init {
         Runtime.getRuntime().addShutdownHook(Thread({ stopBlocking() }, "dsh-harness-shutdown"))
-        scope.launch(Dispatchers.IO) {
+        adoptionJob = scope.launch(Dispatchers.IO) {
             runtimeDir.mkdirs()
             if (adoptRunningHarness()) {
                 // A running local harness was already there; it is now under this app's control.
@@ -99,6 +100,11 @@ class DesktopHarnessRuntime(
         _settingUp.value = true
         activeJob = scope.launch {
             try {
+                adoptionJob?.join()
+                if (_runtime.value is RuntimeState.Running) {
+                    appendLog("local harness: already running; set-up not needed")
+                    return@launch
+                }
                 runtimeDir.mkdirs()
                 val record = ensureInstalled() ?: return@launch
                 cachedStorage = null
@@ -120,6 +126,11 @@ class DesktopHarnessRuntime(
         lastPort = port
         activeJob = scope.launch {
             try {
+                adoptionJob?.join()
+                if (_runtime.value is RuntimeState.Running) {
+                    appendLog("local harness: already running; start ignored")
+                    return@launch
+                }
                 runtimeDir.mkdirs()
                 val record = installed ?: detectExistingInstall()?.also { installed = it }
                 if (record == null) {
@@ -410,6 +421,7 @@ class DesktopHarnessRuntime(
      */
     private fun cleanupStale(portToFree: Int? = null) {
         val activePid = process?.pid
+        val adoptedPid = adoptedHandle?.pid()
         val candidates = buildList {
             if (pidFile.isFile) add(pidFile)
             if (isLinux) chrootPidFile()?.takeIf { it.isFile }?.let { add(it) }
@@ -417,7 +429,7 @@ class DesktopHarnessRuntime(
         var stoppedAny = false
         for (file in candidates) {
             val pid = runCatching { file.readText().trim().toLongOrNull() }.getOrNull()
-            if (pid != null && pid > 0L && pid != activePid) {
+            if (pid != null && pid > 0L && pid != activePid && pid != adoptedPid) {
                 val handle = ProcessHandle.of(pid).orElse(null)
                 if (handle != null && handle.isAlive) {
                     val cmdLine = handle.info().command().orElse("") + " " +
@@ -453,6 +465,7 @@ class DesktopHarnessRuntime(
     override fun restart() {
         activeJob?.cancel()
         activeJob = scope.launch {
+            adoptionJob?.join()
             stopInternal()
             val record = installed ?: detectExistingInstall()?.also { installed = it }
             if (record != null) startInternal(lastPort, record)
