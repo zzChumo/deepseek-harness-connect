@@ -10,31 +10,44 @@ import java.util.zip.ZipFile
 /**
  * Node provisioning for the desktop local harness.
  *
- * Priority (owner's decision): the system's `node` first, then a bundled copy under the runtime
- * directory (filled by the installer), then a download of the pinned Node version. On Linux the
- * harness runs inside a chroot rootfs which carries its own Node, so the download leg is
- * Windows-only; Linux falls back to the system Node and reports clearly when there is none.
+ * Priority: system `node` -> bundled copy (install dir or runtime dir) -> downloaded Node 24 zip
+ * (Windows). On Linux the harness runs inside a chroot rootfs which carries its own Node.
  */
 object NodeDownloader {
 
-    /** The Node version the harness runtime is validated against (from the signed manifest). */
     const val NODE_VERSION = "24.22.3"
 
     private val isWindows: Boolean
         get() = System.getProperty("os.name", "").lowercase().contains("win")
 
-    /** The official dist URL for the pinned Node archive on this platform. */
     fun nodeArchiveUrl(version: String = NODE_VERSION): String {
         val os = if (isWindows) "win" else "linux"
         val ext = if (isWindows) "zip" else "tar.xz"
         return "https://nodejs.org/dist/v$version/node-v$version-$os-x64.$ext"
     }
 
-    /** A command-usable node: system name, bundled path, or a freshly downloaded path; null when none. */
-    fun resolveNode(runtimeDir: File): String? {
+    /** Locate an already-available node (system or bundled) without downloading anything. */
+    fun findExistingNode(runtimeDir: File): String? {
         systemNode()?.let { return it }
         bundledNode(runtimeDir)?.let { return it }
-        return downloadNode(runtimeDir)
+        return null
+    }
+
+    /** System node first, then bundled copy, then download (Windows). */
+    fun resolveNode(
+        runtimeDir: File,
+        onLog: (String) -> Unit = { DesktopRuntime.logEvent(it) },
+        onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit = { _, _ -> },
+    ): String? {
+        systemNode()?.let {
+            onLog("local harness: using system node ($it)")
+            return it
+        }
+        bundledNode(runtimeDir)?.let {
+            onLog("local harness: using bundled node ($it)")
+            return it
+        }
+        return downloadNode(runtimeDir, onLog, onProgress)
     }
 
     /** The npm command to pair with [node], preferring an npm next to a downloaded/bundled node. */
@@ -51,42 +64,95 @@ object NodeDownloader {
         return base
     }
 
+    /** Environment overrides ensuring [node]'s directory is at the front of PATH. */
+    fun envWithNode(node: String): Map<String, String> {
+        if (node == "node" || node == "node.exe") return emptyMap()
+        val parent = File(node).parentFile?.absolutePath ?: return emptyMap()
+        val currentPath = System.getenv("PATH") ?: System.getenv("Path") ?: ""
+        val sep = File.pathSeparator
+        val merged = if (currentPath.isBlank()) parent else "$parent$sep$currentPath"
+        return if (isWindows) mapOf("PATH" to merged, "Path" to merged) else mapOf("PATH" to merged)
+    }
+
+    /** Best-effort app installation directory (parent of `lib/` containing desktop.jar). */
+    fun appInstallDir(): File? = runCatching {
+        val loc = NodeDownloader::class.java.protectionDomain?.codeSource?.location?.toURI() ?: return@runCatching null
+        val jarOrDir = File(loc)
+        val libDir = if (jarOrDir.isFile) jarOrDir.parentFile else jarOrDir
+        if (libDir?.name == "lib") libDir.parentFile else libDir
+    }.getOrNull()
+
     private fun systemNode(): String? {
         if (runSilently(listOf("node", "--version")) != null) return "node"
         if (isWindows && runSilently(listOf("node.exe", "--version")) != null) return "node.exe"
         return null
     }
 
-    private fun bundledNode(runtimeDir: File): String? = listOf(
-        File(runtimeDir, "bin/node"), File(runtimeDir, "bin/node.exe"),
-        File(runtimeDir, "node/node"), File(runtimeDir, "node/node.exe"),
-    ).firstOrNull { it.isFile }?.absolutePath
+    private fun bundledNode(runtimeDir: File): String? {
+        val dirs = buildList {
+            add(runtimeDir)
+            appInstallDir()?.let {
+                add(it)
+                it.parentFile?.let { parent -> add(parent) }
+            }
+        }
+        val relPaths = listOf("node/node.exe", "bin/node.exe", "runtime/node/node.exe", "node/node", "bin/node")
+        for (dir in dirs) {
+            for (rel in relPaths) {
+                val f = File(dir, rel)
+                if (f.isFile) return f.absolutePath
+            }
+        }
+        return null
+    }
 
-    private fun downloadNode(runtimeDir: File): String? {
+    private fun downloadNode(
+        runtimeDir: File,
+        onLog: (String) -> Unit,
+        onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit,
+    ): String? {
         if (!isWindows) return null
+        runtimeDir.mkdirs()
         val url = nodeArchiveUrl()
         val dest = File(runtimeDir, "node-v$NODE_VERSION-win-x64.zip")
-        DesktopRuntime.logEvent("local harness: downloading node from $url")
+        onLog("local harness: downloading Node.js $NODE_VERSION from $url")
         return try {
-            download(url, dest)
+            download(url, dest, onProgress)
+            onLog("local harness: extracting Node.js archive")
             val target = File(runtimeDir, "node").apply { mkdirs() }
             extractZip(dest, target)
             dest.delete()
             File(target, "node.exe").takeIf { it.isFile }?.absolutePath
         } catch (e: Exception) {
-            DesktopRuntime.logEvent("local harness: node download failed: ${e.message}")
+            onLog("local harness: node download failed: ${e.message}")
             null
         }
     }
 
-    private fun download(url: String, dest: File) {
+    private fun download(url: String, dest: File, onProgress: (Long, Long) -> Unit) {
         dest.parentFile?.mkdirs()
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = true
         conn.connectTimeout = 30_000
         conn.readTimeout = 300_000
+        val total = conn.contentLengthLong.coerceAtLeast(0L)
+        var done = 0L
+        var lastEmit = 0L
         conn.inputStream.use { input ->
-            FileOutputStream(dest).use { output -> input.copyTo(output) }
+            FileOutputStream(dest).use { output ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    output.write(buf, 0, n)
+                    done += n
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 200L || done == total) {
+                        lastEmit = now
+                        onProgress(done, total)
+                    }
+                }
+            }
         }
     }
 

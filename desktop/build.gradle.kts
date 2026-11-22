@@ -103,7 +103,12 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/pair/QrPhotoDecoder.kt",
             "com/labteto/dshmobile/ui/screens/pair/QrScanSheet.kt",
             "com/labteto/dshmobile/ui/screens/pair/QrImageDecoder.kt",
-            "com/labteto/dshmobile/ui/screens/runtime/**",
+            // Only the Android-DocumentsContract / Android-Settings parts of ui/screens/runtime are
+            // excluded; the cards, settings entry, setup page, control page, overlay, widgets,
+            // command choice, and sandbox notice are pure Compose and reused directly from :app.
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectDialogs.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectsPage.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/RuntimeSystem.kt",
             "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
             // (PDF via PDFBox, HTML/terminal via JCEF, images via Skia) landed separately.

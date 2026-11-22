@@ -10,20 +10,18 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Runs one `dsh web` child process and watches its stdout for the startup line
  * (`dsh web: http://127.0.0.1:<port>?token=…`), which is both the readiness signal and the
- * credential the app signs in with. The line is parsed with the shared `HarnessLaunchLine`, so the
- * ANSI-stripping and URL tolerance are exactly the ones the phone's supervisor uses.
- *
- * Stopping is a plain `Process.destroy()` (SIGTERM) then `destroyForcibly()`; unlike proot, a
- * normal Node child terminates on SIGTERM, so no guest-process dance is needed here.
+ * credential the app signs in with via `LoopbackSignIn`.
  */
 class HarnessProcess(
     private val command: List<String>,
     private val workDir: File,
+    private val extraEnv: Map<String, String> = emptyMap(),
     private val readyTimeoutMs: Long = 240_000,
+    private val onOutputLine: (String) -> Unit = {},
 ) {
 
     sealed interface Outcome {
-        data class Ready(val port: Int, val token: String?) : Outcome
+        data class Ready(val port: Int, val launchLine: String, val token: String?) : Outcome
         data class Exited(val code: Int?, val tail: String) : Outcome
         data class TimedOut(val tail: String) : Outcome
         data class LaunchFailed(val detail: String) : Outcome
@@ -34,8 +32,15 @@ class HarnessProcess(
     private val tail = StringBuilder()
 
     fun start(onExitAfterReady: (code: Int?, tail: String) -> Unit = { _, _ -> }): Outcome {
+        workDir.mkdirs()
         val process = try {
-            ProcessBuilder(command).directory(workDir).redirectErrorStream(true).start()
+            val pb = ProcessBuilder(command)
+                .directory(workDir)
+                .redirectErrorStream(true)
+            if (extraEnv.isNotEmpty()) {
+                pb.environment().putAll(extraEnv)
+            }
+            pb.start()
         } catch (e: Exception) {
             return Outcome.LaunchFailed(e.message ?: e.javaClass.simpleName)
         }
@@ -49,12 +54,18 @@ class HarnessProcess(
                 BufferedReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { br ->
                     var line: String? = br.readLine()
                     while (line != null) {
-                        synchronized(tail) { tail.append(line).append('\n') }
-                        if (ready.get() == null) {
-                            HarnessLaunchLine.parse(line)?.let { parsed ->
-                                val port = parsed.baseUrl.substringAfterLast(':').toIntOrNull() ?: 0
-                                ready.set(Outcome.Ready(port, parsed.token))
-                            }
+                        val l = line
+                        synchronized(tail) {
+                            tail.append(l).append('\n')
+                            if (tail.length > 16_000) tail.delete(0, tail.length - 12_000)
+                        }
+                        val parsed = HarnessLaunchLine.parse(l)
+                        // Never write the launch token to the visible log.
+                        val safeLine = if (parsed?.token != null) l.replace(parsed.token!!, "<token>") else l
+                        runCatching { onOutputLine(safeLine) }
+                        if (ready.get() == null && parsed != null) {
+                            val port = parsed.baseUrl.substringAfterLast(':').toIntOrNull() ?: 0
+                            ready.set(Outcome.Ready(port, l, parsed.token))
                         }
                         line = br.readLine()
                     }
@@ -66,29 +77,48 @@ class HarnessProcess(
         reader.start()
 
         val deadline = System.currentTimeMillis() + readyTimeoutMs
-        while (ready.get() == null && exit.get() == null && System.currentTimeMillis() < deadline) {
+        while (ready.get() == null && exit.get() == null && !stopped.get() && System.currentTimeMillis() < deadline) {
             if (!process.isAlive) {
-                exit.set(Outcome.Exited(runCatching { process.exitValue() }.getOrNull(), tail.toString()))
+                runCatching { reader.join(500) }
+                val code = runCatching { process.exitValue() }.getOrNull()
+                exit.set(Outcome.Exited(code, synchronized(tail) { tail.toString() }))
                 break
             }
             Thread.sleep(50)
         }
 
+        if (stopped.get() && ready.get() == null) {
+            return Outcome.Exited(runCatching { process.exitValue() }.getOrNull(), synchronized(tail) { tail.toString() })
+        }
+
         Thread {
             runCatching { process.waitFor() }
+            runCatching { reader.join(1000) }
             if (ready.get() != null && !stopped.get()) {
-                onExitAfterReady(runCatching { process.exitValue() }.getOrNull(), tail.toString())
+                onExitAfterReady(runCatching { process.exitValue() }.getOrNull(), synchronized(tail) { tail.toString() })
             }
         }.also { it.isDaemon = true }.start()
 
-        return ready.get() ?: exit.get() ?: Outcome.TimedOut(tail.toString())
+        return ready.get() ?: exit.get() ?: Outcome.TimedOut(synchronized(tail) { tail.toString() })
     }
 
     fun stop() {
         stopped.set(true)
         val process = processRef.get() ?: return
+        // Terminate child processes too (Java 9+ ProcessHandle) so no orphan node.exe lingers.
+        runCatching {
+            process.descendants().forEach { child -> runCatching { child.destroy() } }
+        }
         runCatching { process.destroy() }
-        Thread.sleep(300)
-        if (process.isAlive) runCatching { process.destroyForcibly() }
+        val deadline = System.currentTimeMillis() + 1500
+        while (process.isAlive && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50)
+        }
+        if (process.isAlive) {
+            runCatching {
+                process.descendants().forEach { child -> runCatching { child.destroyForcibly() } }
+            }
+            runCatching { process.destroyForcibly() }
+        }
     }
 }

@@ -13,6 +13,9 @@ sealed interface ProjectJob {
 class ProjectOperations @Inject constructor() {
     val onBuiltInState: StateFlow<Boolean> = MutableStateFlow(false)
     val job: StateFlow<ProjectJob?> = MutableStateFlow(null)
+    val projects: StateFlow<List<Any>> = MutableStateFlow(emptyList())
+    fun refresh() = Unit
+    fun totalBytes(): Long? = 0L
     fun dismiss() = Unit
 }
 
