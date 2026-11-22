@@ -86,7 +86,7 @@ VERSION=<version> OUT=packaging/out/DSH-Connect-<version>-x86_64.AppImage \
   bash packaging/linux/build-appimage.sh
 ```
 
-以下为原项目README / Origin README：
+以下为原项目README / Original README：
 
 ---
 
