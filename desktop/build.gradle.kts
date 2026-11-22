@@ -26,6 +26,7 @@ kotlin {
 dependencies {
     implementation(project(":core"))
     implementation(project(":sharedUi"))
+    implementation(libs.androidx.window.core)
 
     implementation(compose.desktop.currentOs)
     implementation(compose.animation)
@@ -78,21 +79,37 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/connection/MdnsDiscovery.kt",
             "com/labteto/dshmobile/connection/RelayCredentialStore.kt",
             "com/labteto/dshmobile/connection/KeepAliveWorker.kt",
+            "com/labteto/dshmobile/connection/StartedActivities.kt",
             "com/labteto/dshmobile/notify/**",
+            "com/labteto/dshmobile/runtime/**",
             "com/labteto/dshmobile/termux/TermuxBridge.kt",
             "com/labteto/dshmobile/termux/TermuxHarnessController.kt",
             "com/labteto/dshmobile/termux/TermuxResultReceiver.kt",
-            "com/labteto/dshmobile/update/UpdateChecker.kt",
+            "com/labteto/dshmobile/update/**",
+            "com/labteto/dshmobile/ui/adaptive/CaptionBar.kt",
+            "com/labteto/dshmobile/ui/adaptive/WindowFold.kt",
             "com/labteto/dshmobile/ui/components/DsFullScreen.kt",
             "com/labteto/dshmobile/ui/components/AndroidHaptics.kt",
             "com/labteto/dshmobile/ui/components/HapticEngine.kt",
             "com/labteto/dshmobile/ui/components/HapticPlanner.kt",
             "com/labteto/dshmobile/ui/components/HapticTicker.kt",
             "com/labteto/dshmobile/ui/components/Haptics.kt",
+            "com/labteto/dshmobile/ui/components/SecureContent.kt",
+            "com/labteto/dshmobile/ui/input/ClipContent.kt",
+            "com/labteto/dshmobile/ui/input/DropTarget.kt",
+            "com/labteto/dshmobile/ui/input/KeyEvents.kt",
             "com/labteto/dshmobile/ui/media/AttachmentImages.kt",
+            "com/labteto/dshmobile/ui/screens/harnesssettings/AccountText.kt",
             "com/labteto/dshmobile/ui/screens/pair/QrPhotoDecoder.kt",
             "com/labteto/dshmobile/ui/screens/pair/QrScanSheet.kt",
             "com/labteto/dshmobile/ui/screens/pair/QrImageDecoder.kt",
+            // Only the Android-DocumentsContract / Android-Settings parts of ui/screens/runtime are
+            // excluded; the cards, settings entry, setup page, control page, overlay, widgets,
+            // command choice, and sandbox notice are pure Compose and reused directly from :app.
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectDialogs.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectsPage.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/RuntimeSystem.kt",
+            "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
             // (PDF via PDFBox, HTML/terminal via JCEF, images via Skia) landed separately.
             "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",

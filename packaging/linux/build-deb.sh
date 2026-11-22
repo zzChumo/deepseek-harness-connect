@@ -128,7 +128,7 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   fi
 fi
 
-exec "$JAVA_BIN" -XX:+UseG1GC -Djava.awt.headless=false $UI_SCALE_ARG -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false $UI_SCALE_ARG -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$ROOT/opt/dsh-connect/bin/dsh-connect"
 ln -s /opt/dsh-connect/bin/dsh-connect "$ROOT/usr/bin/dsh-connect"
@@ -136,7 +136,7 @@ ln -s /opt/dsh-connect/bin/dsh-connect "$ROOT/usr/bin/dsh-connect"
 cat > "$ROOT/usr/share/applications/dsh-connect.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=DSH Connect
+Name=DSH-Connect
 GenericName=DeepSeek Harness Client
 Comment=Drive a DeepSeek Harness from your desktop
 Exec=dsh-connect
@@ -144,6 +144,7 @@ Icon=dsh-connect
 Terminal=false
 Categories=Development;Network;Utility;
 StartupNotify=true
+StartupWMClass=DSH-Connect
 DESKTOP
 cp "$REPO/desktop/src/main/resources/dsh-res/icon.png" \
    "$ROOT/usr/share/icons/hicolor/256x256/apps/dsh-connect.png" 2>/dev/null || true

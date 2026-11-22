@@ -237,7 +237,9 @@ internal fun WindowChrome(
                     onClose = onClose,
                 )
                 Box(Modifier.weight(1f)) {
-                    content()
+                    com.labteto.dshmobile.ui.components.DesktopOverlayHostScope {
+                        content()
+                    }
                 }
             }
             if (!nativeChromeInstalled) {
@@ -384,7 +386,7 @@ private fun CaptionBar(
                     Modifier
                 }
             )
-            .padding(start = 10.dp),
+            .padding(start = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

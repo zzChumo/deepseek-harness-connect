@@ -109,6 +109,10 @@ fun main() {
     // HiDPI: `sun.java2d.uiScale` has to exist before AWT's graphics environment initialises, so
     // the scale is computed here rather than inside the composition (no launcher arguments needed).
     applyComputedUiScale()
+    // GNOME Shell and X11/XWayland window managers match windows and display their name in the
+    // top panel using WM_CLASS. Set AWT's app class name before any window is created so GNOME
+    // displays "DSH-Connect" instead of "com-labteto-dshmobile-desktop-MainKt".
+    applyX11AppClassName("DSH-Connect")
     application {
     DesktopRuntime.installExceptionHandlers()
     // The Android app constructs the SessionStore at process start (Hilt injects it into
@@ -121,9 +125,15 @@ fun main() {
         .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
         .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
     val windowState = rememberWindowState(size = initialWindowSize())
+    val shutdownAndExit: () -> Unit = {
+        runCatching {
+            DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
+        }
+        exitApplication()
+    }
     Window(
-        onCloseRequest = ::exitApplication,
-        title = "DSH Mobile",
+        onCloseRequest = shutdownAndExit,
+        title = "DSH Connect",
         state = windowState,
         icon = painterResource("dsh-res/icon.png"),
         // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
@@ -131,32 +141,71 @@ fun main() {
         undecorated = true,
         resizable = true,
     ) {
-        WindowChrome(
-            window = window,
-            title = "DSH Mobile",
-            onClose = ::exitApplication,
-        ) {
-            DesktopRoot(windowState.size)
+        DesktopProviders(windowState.size.width.value.toInt(), windowState.size.height.value.toInt()) {
+            WindowChrome(
+                window = window,
+                title = "DSH Connect",
+                onClose = shutdownAndExit,
+            ) {
+                DesktopRoot(windowState.size)
+            }
         }
     }
     }
 }
 
+/**
+ * X11 / XWayland application class name: GNOME Shell, KDE, and other desktop environments match
+ * windows to their `.desktop` launcher and display the application name in the top panel using
+ * `WM_CLASS`.
+ *
+ * OpenJDK's `XToolkit` defaults `awtAppClassName` to the main class name with dots replaced by
+ * hyphens (`com-labteto-dshmobile-desktop-MainKt`). Here we set it to `DSH-Connect` so GNOME
+ * Shell's top bar displays `DSH-Connect` instead of the ugly class name.
+ */
+private fun applyX11AppClassName(name: String = "DSH-Connect") {
+    if (!System.getProperty("os.name", "").lowercase().contains("linux")) return
+    runCatching {
+        val toolkit = java.awt.Toolkit.getDefaultToolkit()
+        val xToolkitClass = Class.forName("sun.awt.X11.XToolkit")
+        if (xToolkitClass.isInstance(toolkit)) {
+            val field = xToolkitClass.getDeclaredField("awtAppClassName")
+            runCatching {
+                field.isAccessible = true
+                field.set(null, name)
+            }.onFailure {
+                // If module boundary blocks setAccessible, fall back to Unsafe
+                val unsafeClass = Class.forName("sun.misc.Unsafe")
+                val theUnsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
+                val unsafe = theUnsafeField.get(null)
+                val staticFieldBase = unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field::class.java)
+                val staticFieldOffset = unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java)
+                val putObject = unsafeClass.getMethod("putObject", Any::class.java, Long::class.javaPrimitiveType, Any::class.java)
+
+                val base = staticFieldBase.invoke(unsafe, field)
+                val offset = staticFieldOffset.invoke(unsafe, field) as Long
+                putObject.invoke(unsafe, base, offset, name)
+            }
+            DesktopRuntime.logEvent("x11 wm_class: set to $name")
+        }
+    }.onFailure {
+        DesktopRuntime.logEvent("x11 wm_class failed: ${it.javaClass.simpleName}: ${it.message}")
+    }
+}
+
 @Composable
 private fun DesktopRoot(windowSize: DpSize) {
-    DesktopProviders(windowSize.width.value.toInt(), windowSize.height.value.toInt()) {
-        if (System.getProperty("dsh.probe") == "7") { ProbeDrawer(); return@DesktopProviders }
-        val density = androidx.compose.ui.platform.LocalDensity.current.density
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            DesktopRuntime.logStartup(
-                "pid=" + ProcessHandle.current().pid() +
-                    " window=${windowSize.width}x${windowSize.height} density=$density " +
-                    "os=${System.getProperty("os.name")} scale=" +
-                    (java.awt.GraphicsEnvironment.isHeadless() || true)
-            )
-        }
-        AppRoot()
+    if (System.getProperty("dsh.probe") == "7") { ProbeDrawer(); return }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        DesktopRuntime.logStartup(
+            "pid=" + ProcessHandle.current().pid() +
+                " window=${windowSize.width}x${windowSize.height} density=$density " +
+                "os=${System.getProperty("os.name")} scale=" +
+                (java.awt.GraphicsEnvironment.isHeadless() || true)
+        )
     }
+    AppRoot()
 }
 
 /**

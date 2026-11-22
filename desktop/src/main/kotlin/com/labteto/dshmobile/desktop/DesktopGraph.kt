@@ -61,6 +61,9 @@ object DesktopGraph {
         return type.cast(singletons[type])
     }
 
+    /** Returns an already-created singleton without lazily instantiating it (for shutdown hooks). */
+    fun <T : Any> getIfCreated(type: Class<T>): T? = singletons[type]?.let(type::cast)
+
     /** Serves the app's `@EntryPoint` interfaces: each method returns its declared singleton type. */
     fun <T : Any> entryPoint(entryPoint: Class<T>): T {
         @Suppress("UNCHECKED_CAST")

@@ -89,6 +89,7 @@ class Intent {
     fun getStringExtra(name: String): String? = extras[name] as? String
     fun getBooleanExtra(name: String, defaultValue: Boolean): Boolean = extras[name] as? Boolean ?: defaultValue
     fun getIntExtra(name: String, defaultValue: Int): Int = extras[name] as? Int ?: defaultValue
+    fun removeExtra(name: String) { extras.remove(name) }
     fun setType(type: String?): Intent = this
     fun setData(data: android.net.Uri): Intent { this.data = data; return this }
     fun setPackage(packageName: String?): Intent { this.packageName = packageName; return this }

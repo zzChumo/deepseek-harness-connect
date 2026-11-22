@@ -113,18 +113,21 @@ object DesktopRuntime {
 
     fun reportCrash(threadName: String, error: Throwable) {
         val logDir = File(appDataDir, "logs").apply { mkdirs() }
+        val trace = error.stackTraceToString()
         runCatching {
             File(logDir, "crash.log").appendText(
-                "\n==== ${java.time.Instant.now()} thread=$threadName ====\n" +
-                    error.stackTraceToString() + "\n"
+                "\n==== ${java.time.Instant.now()} thread=$threadName ====\n$trace\n"
+            )
+            File(logDir, "app.log").appendText(
+                "${java.time.Instant.now()} crash in thread $threadName: ${error.message}\n$trace\n"
             )
         }
         if (!java.awt.GraphicsEnvironment.isHeadless()) {
             runCatching {
                 javax.swing.JOptionPane.showMessageDialog(
                     null,
-                    error.stackTraceToString().take(2400),
-                    "DSH Mobile crashed",
+                    trace.take(2400),
+                    "DSH Connect crashed",
                     javax.swing.JOptionPane.ERROR_MESSAGE,
                 )
             }
