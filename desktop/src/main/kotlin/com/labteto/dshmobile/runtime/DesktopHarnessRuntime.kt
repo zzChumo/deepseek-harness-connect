@@ -144,7 +144,10 @@ class DesktopHarnessRuntime(
     private suspend fun startInternal(port: Int, record: InstalledRuntime) {
         withContext(Dispatchers.IO) { cleanupStale(port) }
         if (!PortGuard.isPortFree(port)) {
-            appendLog("local harness: port $port is already in use")
+            // A harness left behind by an earlier run (or started outside the app) holds the port:
+            // take it over instead of failing, so Stop / Restart work again.
+            if (withContext(Dispatchers.IO) { tryAdoptOnPort(port) }) return
+            appendLog("local harness: port $port is already in use by another program")
             _runtime.value = RuntimeState.Failed(RuntimeFailure.PortInUse(port), record)
             return
         }
@@ -299,19 +302,21 @@ class DesktopHarnessRuntime(
         }.getOrNull()
     }
 
-    /** The pid that actually serves the harness: the chroot dsh on Linux, the node child elsewhere. */
-    private fun persistedHarnessPid(): Long? {
-        val chroot = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-        if (chroot != null && chroot > 0L) return chroot
-        return readInstanceInfo()?.pid
-    }
+    /** Every pid we have recorded for a harness we started: chroot dsh, instance.json, dsh.pid. */
+    private fun recordedHarnessPids(): List<Long> = buildList {
+        chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+            ?.takeIf { it > 0L }?.let { add(it) }
+        readInstanceInfo()?.pid?.takeIf { it > 0L }?.let { add(it) }
+        pidFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+            ?.takeIf { it > 0L }?.let { add(it) }
+    }.distinct()
 
     /**
-     * Adopts a local harness that is already running (e.g. left by an abnormal exit or started
-     * externally) so the app regains Stop / Restart control instead of reporting the port as taken.
+     * Adopts the harness process [pid] (already listening on [port]) so this app can Stop and
+     * Restart it. Refuses to adopt a pid whose command line is not a node/dsh process, so a
+     * recycled pid is never touched.
      */
-    private fun adoptRunningHarness(): Boolean {
-        val pid = persistedHarnessPid() ?: return false
+    private fun adoptProcess(pid: Long, port: Int, info: InstanceInfo?): Boolean {
         if (pid <= 0L) return false
         val handle = ProcessHandle.of(pid).orElse(null) ?: return false
         if (!handle.isAlive) return false
@@ -319,10 +324,11 @@ class DesktopHarnessRuntime(
             handle.info().arguments().orElse(emptyArray()).joinToString(" ")
         val looksLikeHarness = cmdLine.contains("dsh", ignoreCase = true) ||
             cmdLine.contains("node", ignoreCase = true)
-        if (!looksLikeHarness) return false
-        val info = readInstanceInfo()
-        val port = info?.port?.takeIf { it in 1..65535 } ?: lastPort
-        if (port in 1..65535 && PortGuard.isPortFree(port)) return false
+        if (!looksLikeHarness) {
+            appendLog("local harness: pid $pid is not a harness process; not adopting it")
+            return false
+        }
+        val effectivePort = if (port in 1..65535) port else lastPort
         val record = detectExistingInstall() ?: InstalledRuntime(
             releaseId = if (isLinux) "desktop-chroot" else "desktop",
             sequence = 0,
@@ -333,16 +339,69 @@ class DesktopHarnessRuntime(
         )
         adoptedHandle = handle
         installed = record
-        servedPort = port
-        appendLog("local harness: adopted running harness pid=$pid port=$port (v${record.harnessVersion})")
+        servedPort = effectivePort
+        lastPort = effectivePort
+        writePidFile(pid)
+        writeInstanceFile(pid, effectivePort, record.harnessVersion)
+        appendLog("local harness: adopted running harness pid=$pid port=$effectivePort (v${record.harnessVersion})")
         _runtime.value = RuntimeState.Running(
-            port = port,
+            port = effectivePort,
             harnessVersion = record.harnessVersion,
             sinceEpochMs = System.currentTimeMillis(),
             signIn = StartSignIn.NO_TOKEN,
             installed = record,
         )
         return true
+    }
+
+    /**
+     * Adopts a local harness that is already running (e.g. left by an abnormal exit or started
+     * externally) so the app regains Stop / Restart control instead of reporting the port as taken.
+     *
+     * Tries every pid we recorded first, then falls back to whatever process is listening on the
+     * harness port (which is how a harness left by an older build is recovered).
+     */
+    private fun adoptRunningHarness(): Boolean {
+        val info = readInstanceInfo()
+        val port = info?.port?.takeIf { it in 1..65535 } ?: lastPort
+        for (pid in recordedHarnessPids()) {
+            if (adoptProcess(pid, port, info)) return true
+        }
+        return tryAdoptOnPort(port)
+    }
+
+    /** Finds the process listening on [port] and adopts it when it is a harness. */
+    private fun tryAdoptOnPort(port: Int): Boolean {
+        if (port !in 1..65535) return false
+        if (PortGuard.isPortFree(port)) return false
+        val pid = findPidListeningOnPort(port) ?: return false
+        return adoptProcess(pid, port, readInstanceInfo())
+    }
+
+    /** The pid listening on 127.0.0.1:[port], via netstat on Windows and ss/lsof on Linux. */
+    private fun findPidListeningOnPort(port: Int): Long? {
+        if (isWindows) {
+            val out = runSilently(listOf("netstat", "-ano", "-p", "TCP")) ?: return null
+            for (line in out.lineSequence()) {
+                val trimmed = line.trim()
+                if (!trimmed.startsWith("TCP", ignoreCase = true)) continue
+                if (!trimmed.contains(":$port ")) continue
+                if (!trimmed.contains("LISTENING", ignoreCase = true)) continue
+                val pid = trimmed.split(Regex("\\s+")).lastOrNull()?.toLongOrNull()
+                if (pid != null && pid > 0L) return pid
+            }
+            return null
+        }
+        val ss = runSilently(listOf("ss", "-ltnp")) ?: ""
+        if (ss.isNotEmpty()) {
+            for (line in ss.lineSequence()) {
+                if (!line.contains(":$port ")) continue
+                Regex("pid=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
+                    ?.takeIf { it > 0L }?.let { return it }
+            }
+        }
+        val lsof = runSilently(listOf("lsof", "-t", "-iTCP:$port", "-sTCP:LISTEN")) ?: return null
+        return lsof.lineSequence().mapNotNull { it.trim().toLongOrNull() }.firstOrNull { it > 0L }
     }
 
     /**
