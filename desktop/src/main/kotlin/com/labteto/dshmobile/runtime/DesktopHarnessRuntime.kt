@@ -334,17 +334,31 @@ class DesktopHarnessRuntime(
         val env = NodeDownloader.envWithNode(nodeExe)
 
         if (findDshEntryJs() == null) {
-            appendLog("local harness: installing @deepseek-ai/dsh under ${runtimeDir.absolutePath}")
+            appendLog("local harness: installing @deepseek-ai/dsh@latest under ${runtimeDir.absolutePath}")
             _runtime.value = RuntimeState.Unpacking(
                 UnpackProgress(layer = "harness", layerIndex = 1, layerCount = 2, entriesDone = 0, entriesTotal = 0, bytesDone = 0),
             )
-            val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh@latest")
-            appendLog("local harness: npm install -> ${npmCmd.joinToString(" ")}")
-            val (code, tail) = runStreaming(npmCmd, "npm", extraEnv = env)
-            if (code != 0 || findDshEntryJs() == null) {
-                appendLog("local harness: npm install failed (exit $code)")
+            val registries = listOf<String?>(null, NodeDownloader.NPM_MIRROR_REGISTRY)
+            var lastCode = -1
+            var lastTail = ""
+            for ((attempt, registry) in registries.withIndex()) {
+                if (attempt > 0) {
+                    appendLog("local harness: retrying npm install via mirror $registry")
+                    // Give Windows file handles a moment to release, then clear partial node_modules.
+                    runCatching { Thread.sleep(800) }
+                    runCatching { File(runtimeDir, "node_modules").deleteRecursively() }
+                }
+                val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh@latest", registry = registry)
+                appendLog("local harness: npm install -> ${npmCmd.joinToString(" ")}")
+                val (code, tail) = runStreaming(npmCmd, "npm", extraEnv = env)
+                lastCode = code
+                lastTail = tail
+                if (code == 0 && findDshEntryJs() != null) break
+            }
+            if (lastCode != 0 || findDshEntryJs() == null) {
+                appendLog("local harness: npm install failed (exit $lastCode)")
                 _runtime.value = RuntimeState.Failed(
-                    RuntimeFailure.LaunchFailed("npm install failed (exit $code)\n${tail.takeLast(2000)}"),
+                    RuntimeFailure.LaunchFailed("npm install failed (exit $lastCode)\n${lastTail.takeLast(2000)}"),
                     null,
                 )
                 return null

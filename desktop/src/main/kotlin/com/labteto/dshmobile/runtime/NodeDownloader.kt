@@ -16,30 +16,44 @@ import java.util.zip.ZipFile
 object NodeDownloader {
 
     const val NODE_VERSION = "24.22.3"
+    const val MIN_NODE_MAJOR = 24
+    const val MIN_NODE_MINOR = 9
+    const val NPM_MIRROR_REGISTRY = "https://registry.npmmirror.com"
 
     private val isWindows: Boolean
         get() = System.getProperty("os.name", "").lowercase().contains("win")
 
-    fun nodeArchiveUrl(version: String = NODE_VERSION): String {
+    fun nodeArchiveUrls(version: String = NODE_VERSION): List<String> {
         val os = if (isWindows) "win" else "linux"
         val ext = if (isWindows) "zip" else "tar.xz"
-        return "https://nodejs.org/dist/v$version/node-v$version-$os-x64.$ext"
+        val file = "node-v$version-$os-x64.$ext"
+        return listOf(
+            "https://nodejs.org/dist/v$version/$file",
+            "https://npmmirror.com/mirrors/node/v$version/$file",
+        )
     }
 
-    /** Locate an already-available node (system or bundled) without downloading anything. */
+    fun isNodeVersionSupported(versionOutput: String?): Boolean {
+        val m = Regex("""v?(\d+)\.(\d+)\.(\d+)""").find(versionOutput.orEmpty()) ?: return false
+        val major = m.groupValues[1].toIntOrNull() ?: return false
+        val minor = m.groupValues[2].toIntOrNull() ?: return false
+        return major > MIN_NODE_MAJOR || (major == MIN_NODE_MAJOR && minor >= MIN_NODE_MINOR)
+    }
+
+    /** Locate an already-available node (system >= 24.9.0 or bundled) without downloading anything. */
     fun findExistingNode(runtimeDir: File): String? {
         systemNode()?.let { return it }
         bundledNode(runtimeDir)?.let { return it }
         return null
     }
 
-    /** System node first, then bundled copy, then download (Windows). */
+    /** System node (>= 24.9.0) first, then bundled copy, then download (Windows). */
     fun resolveNode(
         runtimeDir: File,
         onLog: (String) -> Unit = { DesktopRuntime.logEvent(it) },
         onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit = { _, _ -> },
     ): String? {
-        systemNode()?.let {
+        systemNode(onLog)?.let {
             onLog("local harness: using system node ($it)")
             return it
         }
@@ -110,15 +124,36 @@ object NodeDownloader {
      * `npm install --prefix <runtimeDir> <pkg>`, expressed so that it runs on Windows without a
      * shell: `node npm-cli.js …` when the CLI ships next to node, `cmd /c npm.cmd …` as fallback.
      */
-    fun npmInstallCommand(nodeExe: String, runtimeDir: File, pkg: String): List<String> {
-        val args = listOf("install", "--prefix", runtimeDir.absolutePath, pkg)
+    fun npmInstallCommand(
+        nodeExe: String,
+        runtimeDir: File,
+        pkg: String,
+        registry: String? = null,
+    ): List<String> {
+        val args = buildList {
+            add("install")
+            add("--prefix")
+            add(runtimeDir.absolutePath)
+            add("--no-audit")
+            add("--no-fund")
+            add("--fetch-retries=5")
+            add("--fetch-retry-mintimeout=2000")
+            add("--fetch-retry-maxtimeout=20000")
+            if (registry != null) add("--registry=$registry")
+            add(pkg)
+        }
         npmCliJs(nodeExe)?.let { cli -> return listOf(nodeExe, cli.absolutePath) + args }
         return if (isWindows) listOf("cmd", "/c", "npm.cmd") + args else listOf("npm") + args
     }
 
-    private fun systemNode(): String? {
-        if (runSilently(listOf("node", "--version")) != null) return "node"
-        if (isWindows && runSilently(listOf("node.exe", "--version")) != null) return "node.exe"
+    private fun systemNode(onLog: ((String) -> Unit)? = null): String? {
+        val candidates = if (isWindows) listOf("node", "node.exe") else listOf("node")
+        for (cmd in candidates) {
+            val ver = runSilently(listOf(cmd, "--version")) ?: continue
+            if (isNodeVersionSupported(ver)) return cmd
+            onLog?.invoke("local harness: system $cmd ($ver) is older than required >=$MIN_NODE_MAJOR.$MIN_NODE_MINOR.0; falling back to Node $NODE_VERSION")
+            return null
+        }
         return null
     }
 
@@ -147,20 +182,23 @@ object NodeDownloader {
     ): String? {
         if (!isWindows) return null
         runtimeDir.mkdirs()
-        val url = nodeArchiveUrl()
         val dest = File(runtimeDir, "node-v$NODE_VERSION-win-x64.zip")
-        onLog("local harness: downloading Node.js $NODE_VERSION from $url")
-        return try {
-            download(url, dest, onProgress)
-            onLog("local harness: extracting Node.js archive")
-            val target = File(runtimeDir, "node").apply { mkdirs() }
-            extractZip(dest, target)
-            dest.delete()
-            File(target, "node.exe").takeIf { it.isFile }?.absolutePath
-        } catch (e: Exception) {
-            onLog("local harness: node download failed: ${e.message}")
-            null
+        for (url in nodeArchiveUrls()) {
+            onLog("local harness: downloading Node.js $NODE_VERSION from $url")
+            try {
+                dest.delete()
+                download(url, dest, onProgress)
+                onLog("local harness: extracting Node.js archive")
+                val target = File(runtimeDir, "node").apply { mkdirs() }
+                extractZip(dest, target)
+                dest.delete()
+                val exe = File(target, "node.exe").takeIf { it.isFile }?.absolutePath
+                if (exe != null) return exe
+            } catch (e: Exception) {
+                onLog("local harness: node download failed from $url: ${e.message}")
+            }
         }
+        return null
     }
 
     private fun download(url: String, dest: File, onProgress: (Long, Long) -> Unit) {
