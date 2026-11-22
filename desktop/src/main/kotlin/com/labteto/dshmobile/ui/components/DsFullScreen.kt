@@ -12,6 +12,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.labteto.dshmobile.ui.theme.DsTheme
 
@@ -21,6 +23,11 @@ import com.labteto.dshmobile.ui.theme.DsTheme
  * Android had to hand-build a dialog window to draw edge-to-edge under the system bars. A desktop
  * window has no system bars to dodge, so the same API is a plain Compose Desktop dialog: full-size
  * content, themed surface, dismissed by Escape or the close gesture.
+ *
+ * [visibleState] is deliberately not used as a gate. Every page that passes one also passes
+ * [onWindowReady], and [onWindowReady] is what tells the page it may show itself — so skipping the
+ * dialog while the state still reads "hidden" would deadlock it forever (that is exactly why the
+ * Models and API keys page never opened). The page's own request state removes this composable.
  */
 @Composable
 fun DsFullScreenDialog(
@@ -30,7 +37,6 @@ fun DsFullScreenDialog(
     onWindowReady: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (visibleState != null && !visibleState.currentState && !visibleState.targetState) return
     Dialog(onDismissRequest = onDismissRequest) {
         if (onWindowReady != null) {
             val ready by rememberUpdatedState(onWindowReady)
