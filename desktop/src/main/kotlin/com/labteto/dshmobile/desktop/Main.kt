@@ -135,12 +135,14 @@ fun main() {
         undecorated = true,
         resizable = true,
     ) {
-        WindowChrome(
-            window = window,
-            title = "DSH Connect",
-            onClose = ::exitApplication,
-        ) {
-            DesktopRoot(windowState.size)
+        DesktopProviders(windowState.size.width.value.toInt(), windowState.size.height.value.toInt()) {
+            WindowChrome(
+                window = window,
+                title = "DSH Connect",
+                onClose = ::exitApplication,
+            ) {
+                DesktopRoot(windowState.size)
+            }
         }
     }
     }
@@ -187,19 +189,17 @@ private fun applyX11AppClassName(name: String = "DSH-Connect") {
 
 @Composable
 private fun DesktopRoot(windowSize: DpSize) {
-    DesktopProviders(windowSize.width.value.toInt(), windowSize.height.value.toInt()) {
-        if (System.getProperty("dsh.probe") == "7") { ProbeDrawer(); return@DesktopProviders }
-        val density = androidx.compose.ui.platform.LocalDensity.current.density
-        androidx.compose.runtime.LaunchedEffect(Unit) {
-            DesktopRuntime.logStartup(
-                "pid=" + ProcessHandle.current().pid() +
-                    " window=${windowSize.width}x${windowSize.height} density=$density " +
-                    "os=${System.getProperty("os.name")} scale=" +
-                    (java.awt.GraphicsEnvironment.isHeadless() || true)
-            )
-        }
-        AppRoot()
+    if (System.getProperty("dsh.probe") == "7") { ProbeDrawer(); return }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        DesktopRuntime.logStartup(
+            "pid=" + ProcessHandle.current().pid() +
+                " window=${windowSize.width}x${windowSize.height} density=$density " +
+                "os=${System.getProperty("os.name")} scale=" +
+                (java.awt.GraphicsEnvironment.isHeadless() || true)
+        )
     }
+    AppRoot()
 }
 
 /**
