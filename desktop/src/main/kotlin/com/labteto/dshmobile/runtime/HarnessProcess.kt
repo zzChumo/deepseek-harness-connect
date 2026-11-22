@@ -65,13 +65,14 @@ class HarnessProcess(
                     var line: String? = br.readLine()
                     while (line != null) {
                         val l = line
+                        val parsed = HarnessLaunchLine.parse(l)
+                        // The launch token is a credential: keep it out of every log and failure
+                        // tail we surface. The raw line still goes to the sign-in exchange only.
+                        val safeLine = if (parsed?.token != null) l.replace(parsed.token!!, "<token>") else l
                         synchronized(tail) {
-                            tail.append(l).append('\n')
+                            tail.append(safeLine).append('\n')
                             if (tail.length > 16_000) tail.delete(0, tail.length - 12_000)
                         }
-                        val parsed = HarnessLaunchLine.parse(l)
-                        // Never write the launch token to the visible log.
-                        val safeLine = if (parsed?.token != null) l.replace(parsed.token!!, "<token>") else l
                         runCatching { onOutputLine(safeLine) }
                         if (ready.get() == null && parsed != null) {
                             val port = parsed.baseUrl.substringAfterLast(':').toIntOrNull() ?: 0
