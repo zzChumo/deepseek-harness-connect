@@ -2,6 +2,7 @@ package com.labteto.dshmobile.runtime
 
 import com.labteto.dshmobile.connection.LoopbackSignIn
 import com.labteto.dshmobile.desktop.DesktopRuntime
+import com.labteto.dshmobile.termux.StartSignIn
 import com.labteto.dshmobile.ui.screens.connect.BuiltInHarness
 import java.io.File
 import java.util.ArrayDeque
@@ -63,6 +64,8 @@ class DesktopHarnessRuntime(
     private val logBuffer = ArrayDeque<String>(600)
     private val logFile: File get() = File(runtimeDir, "harness.log")
     private val pidFile: File get() = File(runtimeDir, "dsh.pid")
+    private val instanceFile: File get() = File(runtimeDir, "instance.json")
+    @Volatile private var adoptedHandle: ProcessHandle? = null
 
     @Volatile private var cachedStorage: RuntimeStorageUsage? = null
     @Volatile private var cachedStorageAtMs: Long = 0L
@@ -71,11 +74,15 @@ class DesktopHarnessRuntime(
         Runtime.getRuntime().addShutdownHook(Thread({ stopBlocking() }, "dsh-harness-shutdown"))
         scope.launch(Dispatchers.IO) {
             runtimeDir.mkdirs()
-            cleanupStale()
-            detectExistingInstall()?.let { record ->
-                installed = record
-                if (_runtime.value is RuntimeState.NotInstalled) {
-                    _runtime.value = RuntimeState.Stopped(record)
+            if (adoptRunningHarness()) {
+                // A running local harness was already there; it is now under this app's control.
+            } else {
+                cleanupStale()
+                detectExistingInstall()?.let { record ->
+                    installed = record
+                    if (_runtime.value is RuntimeState.NotInstalled) {
+                        _runtime.value = RuntimeState.Stopped(record)
+                    }
                 }
             }
         }
@@ -176,6 +183,17 @@ class DesktopHarnessRuntime(
                 val signIn = loopbackSignIn.signIn(outcome.launchLine, actualPort)
                 appendLog("---- sign-in result: $signIn")
                 servedPort = actualPort
+                val childPid = runner.pid
+                if (isLinux) {
+                    val chrootPid = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+                    if (chrootPid != null && chrootPid > 0L) {
+                        writePidFile(chrootPid)
+                        writeInstanceFile(chrootPid, actualPort, record.harnessVersion)
+                    }
+                } else if (childPid != null && childPid > 0L) {
+                    writePidFile(childPid)
+                    writeInstanceFile(childPid, actualPort, record.harnessVersion)
+                }
                 _runtime.value = RuntimeState.Running(
                     port = actualPort,
                     harnessVersion = record.harnessVersion,
@@ -233,7 +251,21 @@ class DesktopHarnessRuntime(
             runCatching { p.destroyForcibly() }
         }
         provisioningProcess = null
+        adoptedHandle?.let { h ->
+            if (h.isAlive) {
+                runCatching { h.descendants().forEach { it.destroy() } }
+                runCatching { h.destroy() }
+                val deadline = System.currentTimeMillis() + 1_500L
+                while (h.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(50)
+                if (h.isAlive) {
+                    runCatching { h.descendants().forEach { it.destroyForcibly() } }
+                    runCatching { h.destroyForcibly() }
+                }
+            }
+        }
+        adoptedHandle = null
         runCatching { pidFile.delete() }
+        runCatching { instanceFile.delete() }
         _settingUp.value = false
         _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
     }
@@ -243,6 +275,74 @@ class DesktopHarnessRuntime(
             runtimeDir.mkdirs()
             pidFile.writeText(pid.toString())
         }
+    }
+
+    private fun writeInstanceFile(pid: Long, port: Int, harnessVersion: String) {
+        runCatching {
+            runtimeDir.mkdirs()
+            instanceFile.writeText("""{"pid":$pid,"port":$port,"harnessVersion":"$harnessVersion"}""")
+        }
+    }
+
+    private data class InstanceInfo(val pid: Long, val port: Int, val harnessVersion: String)
+
+    private fun readInstanceInfo(): InstanceInfo? {
+        if (!instanceFile.isFile) return null
+        return runCatching {
+            val text = instanceFile.readText()
+            val pid = Regex(""""pid"\s*:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toLongOrNull()
+                ?: return@runCatching null
+            val port = Regex(""""port"\s*:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+                ?: PortGuard.DEFAULT_PORT
+            val ver = Regex(""""harnessVersion"\s*:\s*"([^"]*)"""").find(text)?.groupValues?.get(1) ?: "unknown"
+            InstanceInfo(pid, port, ver)
+        }.getOrNull()
+    }
+
+    /** The pid that actually serves the harness: the chroot dsh on Linux, the node child elsewhere. */
+    private fun persistedHarnessPid(): Long? {
+        val chroot = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+        if (chroot != null && chroot > 0L) return chroot
+        return readInstanceInfo()?.pid
+    }
+
+    /**
+     * Adopts a local harness that is already running (e.g. left by an abnormal exit or started
+     * externally) so the app regains Stop / Restart control instead of reporting the port as taken.
+     */
+    private fun adoptRunningHarness(): Boolean {
+        val pid = persistedHarnessPid() ?: return false
+        if (pid <= 0L) return false
+        val handle = ProcessHandle.of(pid).orElse(null) ?: return false
+        if (!handle.isAlive) return false
+        val cmdLine = handle.info().command().orElse("") + " " +
+            handle.info().arguments().orElse(emptyArray()).joinToString(" ")
+        val looksLikeHarness = cmdLine.contains("dsh", ignoreCase = true) ||
+            cmdLine.contains("node", ignoreCase = true)
+        if (!looksLikeHarness) return false
+        val info = readInstanceInfo()
+        val port = info?.port?.takeIf { it in 1..65535 } ?: lastPort
+        if (port in 1..65535 && PortGuard.isPortFree(port)) return false
+        val record = detectExistingInstall() ?: InstalledRuntime(
+            releaseId = if (isLinux) "desktop-chroot" else "desktop",
+            sequence = 0,
+            harnessVersion = info?.harnessVersion ?: "unknown",
+            nodeVersion = NodeDownloader.NODE_VERSION,
+            baseId = if (isLinux) "chroot" else "desktop",
+            harnessId = if (isLinux) "chroot" else "desktop",
+        )
+        adoptedHandle = handle
+        installed = record
+        servedPort = port
+        appendLog("local harness: adopted running harness pid=$pid port=$port (v${record.harnessVersion})")
+        _runtime.value = RuntimeState.Running(
+            port = port,
+            harnessVersion = record.harnessVersion,
+            sinceEpochMs = System.currentTimeMillis(),
+            signIn = StartSignIn.NO_TOKEN,
+            installed = record,
+        )
+        return true
     }
 
     /**
