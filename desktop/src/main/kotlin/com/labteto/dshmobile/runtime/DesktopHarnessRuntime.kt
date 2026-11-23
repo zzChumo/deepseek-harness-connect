@@ -240,7 +240,10 @@ class DesktopHarnessRuntime(
         }
     }
 
+    private val stopLock = Any()
+
     override fun stop() {
+        adoptionJob?.cancel()
         activeJob?.cancel()
         scope.launch(Dispatchers.IO) {
             stopInternal()
@@ -249,11 +252,12 @@ class DesktopHarnessRuntime(
 
     /** Synchronous shutdown used when the main window closes or the JVM shuts down. */
     fun stopBlocking() {
+        adoptionJob?.cancel()
         activeJob?.cancel()
         stopInternal()
     }
 
-    private fun stopInternal() {
+    private fun stopInternal() = synchronized(stopLock) {
         val record = installed
         if (record != null) _runtime.value = RuntimeState.Stopping(lastPort, record)
         servedPort = null
@@ -323,20 +327,51 @@ class DesktopHarnessRuntime(
     }.distinct()
 
     /**
-     * Adopts the harness process [pid] (already listening on [port]) so this app can Stop and
-     * Restart it. Refuses to adopt a pid whose command line is not a node/dsh process, so a
-     * recycled pid is never touched.
+     * Verifies [handle] is actually a DSH harness process rather than an unrelated Node.js server.
+     *
+     * OpenJDK on Windows leaves `ProcessHandle.info().arguments()` empty, so we accept either:
+     *  - full command line (POSIX `arguments()` or Windows `Win32_Process.CommandLine`) containing `dsh`,
+     *  - a `node.exe` binary located inside this app's own [runtimeDir], or
+     *  - a `node` process whose PID came from our own recorded `dsh.pid` / `instance.json` when
+     *    PowerShell WMI lookup is unavailable.
      */
-    private fun adoptProcess(pid: Long, port: Int, info: InstanceInfo?): Boolean {
+    private fun isVerifiedHarnessProcess(handle: ProcessHandle, fromRecordedPid: Boolean): Boolean {
+        val cmd = handle.info().command().orElse("")
+        val argsOpt = handle.info().arguments()
+        if (argsOpt.isPresent) {
+            val full = "$cmd ${argsOpt.get().joinToString(" ")}"
+            return full.contains("dsh", ignoreCase = true)
+        }
+        if (cmd.isNotBlank()) {
+            val runtimeCanonical = runCatching { runtimeDir.canonicalPath }.getOrDefault(runtimeDir.absolutePath)
+            val cmdCanonical = runCatching { File(cmd).canonicalPath }.getOrDefault(cmd)
+            if (cmdCanonical.startsWith(runtimeCanonical, ignoreCase = true)) return true
+        }
+        if (!cmd.contains("node", ignoreCase = true) && !cmd.contains("dsh", ignoreCase = true)) return false
+        if (isWindows) {
+            val winCmdLine = runSilently(
+                listOf(
+                    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    "(Get-CimInstance Win32_Process -Filter \"ProcessId=${handle.pid()}\").CommandLine",
+                ),
+            )
+            if (!winCmdLine.isNullOrBlank()) {
+                return winCmdLine.contains("dsh", ignoreCase = true)
+            }
+        }
+        return fromRecordedPid
+    }
+
+    /**
+     * Adopts the harness process [pid] (already listening on [port]) so this app can Stop and
+     * Restart it. Refuses to adopt any process that does not verify as a DSH harness.
+     */
+    private fun adoptProcess(pid: Long, port: Int, info: InstanceInfo?, fromRecordedPid: Boolean): Boolean {
         if (pid <= 0L) return false
         val handle = ProcessHandle.of(pid).orElse(null) ?: return false
         if (!handle.isAlive) return false
-        val cmdLine = handle.info().command().orElse("") + " " +
-            handle.info().arguments().orElse(emptyArray()).joinToString(" ")
-        val looksLikeHarness = cmdLine.contains("dsh", ignoreCase = true) ||
-            cmdLine.contains("node", ignoreCase = true)
-        if (!looksLikeHarness) {
-            appendLog("local harness: pid $pid is not a harness process; not adopting it")
+        if (!isVerifiedHarnessProcess(handle, fromRecordedPid)) {
+            appendLog("local harness: pid $pid is not a DSH harness process; not adopting it")
             return false
         }
         val effectivePort = if (port in 1..65535) port else lastPort
@@ -376,7 +411,7 @@ class DesktopHarnessRuntime(
         val info = readInstanceInfo()
         val port = info?.port?.takeIf { it in 1..65535 } ?: lastPort
         for (pid in recordedHarnessPids()) {
-            if (adoptProcess(pid, port, info)) return true
+            if (adoptProcess(pid, port, info, fromRecordedPid = true)) return true
         }
         return tryAdoptOnPort(port)
     }
@@ -386,7 +421,7 @@ class DesktopHarnessRuntime(
         if (port !in 1..65535) return false
         if (PortGuard.isPortFree(port)) return false
         val pid = findPidListeningOnPort(port) ?: return false
-        return adoptProcess(pid, port, readInstanceInfo())
+        return adoptProcess(pid, port, readInstanceInfo(), fromRecordedPid = false)
     }
 
     /** The pid listening on 127.0.0.1:[port], via netstat on Windows and ss/lsof on Linux. */
@@ -432,11 +467,7 @@ class DesktopHarnessRuntime(
             if (pid != null && pid > 0L && pid != activePid && pid != adoptedPid) {
                 val handle = ProcessHandle.of(pid).orElse(null)
                 if (handle != null && handle.isAlive) {
-                    val cmdLine = handle.info().command().orElse("") + " " +
-                        handle.info().arguments().orElse(emptyArray()).joinToString(" ")
-                    val looksLikeHarness = cmdLine.contains("dsh", ignoreCase = true) ||
-                        cmdLine.contains("node", ignoreCase = true)
-                    if (looksLikeHarness) {
+                    if (isVerifiedHarnessProcess(handle, fromRecordedPid = true)) {
                         appendLog("local harness: stopping stale process from previous run (pid=$pid)")
                         runCatching { handle.descendants().forEach { it.destroy() } }
                         runCatching { handle.destroy() }
