@@ -48,6 +48,7 @@ object DesktopGraph {
     private val json: Json get() = WireJson
 
     private val singletons = ConcurrentHashMap<Class<*>, Any>()
+    private val graphLock = Any()
 
     /** The graph's Application context, also what `@ApplicationContext` parameters receive. */
     fun appContext(): Context = context
@@ -56,9 +57,12 @@ object DesktopGraph {
 
     fun <T : Any> get(type: Class<T>): T {
         singletons[type]?.let { return type.cast(it) }
-        val created = instantiate(type)
-        singletons.putIfAbsent(type, created)
-        return type.cast(singletons[type])
+        return synchronized(graphLock) {
+            singletons[type]?.let { return@synchronized type.cast(it) }
+            val created = instantiate(type)
+            singletons[type] = created
+            type.cast(created)
+        }
     }
 
     /** Returns an already-created singleton without lazily instantiating it (for shutdown hooks). */

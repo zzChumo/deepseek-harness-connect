@@ -429,11 +429,12 @@ class DesktopHarnessRuntime(
         if (isWindows) {
             val out = runSilently(listOf("netstat", "-ano", "-p", "TCP")) ?: return null
             for (line in out.lineSequence()) {
-                val trimmed = line.trim()
-                if (!trimmed.startsWith("TCP", ignoreCase = true)) continue
-                if (!trimmed.contains(":$port ")) continue
-                if (!trimmed.contains("LISTENING", ignoreCase = true)) continue
-                val pid = trimmed.split(Regex("\\s+")).lastOrNull()?.toLongOrNull()
+                val cols = line.trim().split(Regex("\\s+"))
+                if (cols.size < 5) continue
+                if (!cols[0].equals("TCP", ignoreCase = true)) continue
+                if (!cols[1].endsWith(":$port")) continue
+                if (!cols[3].equals("LISTENING", ignoreCase = true)) continue
+                val pid = cols[4].toLongOrNull()
                 if (pid != null && pid > 0L) return pid
             }
             return null
@@ -784,9 +785,30 @@ class DesktopHarnessRuntime(
     private fun chrootPidFile(): File? = chrootRootfs()?.let { File(it, "root/dsh.pid") }
 
     private fun killChrootHarness() {
-        val pid = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: return
-        appendLog("local harness: stopping chroot harness pid $pid")
-        runCatching { ProcessBuilder("kill", pid.toString()).start().waitFor() }
+        val file = chrootPidFile()?.takeIf { it.isFile } ?: return
+        val pid = runCatching { file.readText().trim().toLongOrNull() }.getOrNull()
+        if (pid != null && pid > 0L) {
+            appendLog("local harness: stopping chroot harness pid $pid")
+            val handle = ProcessHandle.of(pid).orElse(null)
+            runCatching { ProcessBuilder("kill", pid.toString()).start().waitFor() }
+            if (handle != null && handle.isAlive) {
+                val deadline = System.currentTimeMillis() + 1_500L
+                while (handle.isAlive && System.currentTimeMillis() < deadline) {
+                    try {
+                        Thread.sleep(50)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        break
+                    }
+                }
+                if (handle.isAlive) {
+                    runCatching { handle.descendants().forEach { it.destroyForcibly() } }
+                    runCatching { handle.destroyForcibly() }
+                    runCatching { ProcessBuilder("kill", "-9", pid.toString()).start().waitFor() }
+                }
+            }
+        }
+        runCatching { file.delete() }
     }
 
     private fun currentUidGid(): Pair<Int, Int> {

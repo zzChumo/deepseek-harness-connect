@@ -183,18 +183,32 @@ object NodeDownloader {
         if (!isWindows) return null
         runtimeDir.mkdirs()
         val dest = File(runtimeDir, "node-v$NODE_VERSION-win-x64.zip")
+        val target = File(runtimeDir, "node")
+        val staging = File(runtimeDir, "node.tmp")
         for (url in nodeArchiveUrls()) {
             onLog("local harness: downloading Node.js $NODE_VERSION from $url")
             try {
                 dest.delete()
+                staging.deleteRecursively()
                 download(url, dest, onProgress)
                 onLog("local harness: extracting Node.js archive")
-                val target = File(runtimeDir, "node").apply { mkdirs() }
-                extractZip(dest, target)
+                staging.mkdirs()
+                extractZip(dest, staging)
                 dest.delete()
+                if (!File(staging, "node.exe").isFile) {
+                    staging.deleteRecursively()
+                    throw IllegalStateException("node.exe missing after archive extraction")
+                }
+                if (target.exists()) target.deleteRecursively()
+                if (!staging.renameTo(target)) {
+                    staging.copyRecursively(target, overwrite = true)
+                    staging.deleteRecursively()
+                }
                 val exe = File(target, "node.exe").takeIf { it.isFile }?.absolutePath
                 if (exe != null) return exe
             } catch (e: Exception) {
+                runCatching { dest.delete() }
+                runCatching { staging.deleteRecursively() }
                 onLog("local harness: node download failed from $url: ${e.message}")
             }
         }
@@ -204,31 +218,40 @@ object NodeDownloader {
     private fun download(url: String, dest: File, onProgress: (Long, Long) -> Unit) {
         dest.parentFile?.mkdirs()
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = true
-        conn.connectTimeout = 30_000
-        conn.readTimeout = 300_000
-        val total = conn.contentLengthLong.coerceAtLeast(0L)
-        var done = 0L
-        var lastEmit = 0L
-        conn.inputStream.use { input ->
-            FileOutputStream(dest).use { output ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    output.write(buf, 0, n)
-                    done += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmit >= 200L || done == total) {
-                        lastEmit = now
-                        onProgress(done, total)
+        try {
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 30_000
+            conn.readTimeout = 300_000
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                throw java.io.IOException("HTTP $code from $url")
+            }
+            val total = conn.contentLengthLong.coerceAtLeast(0L)
+            var done = 0L
+            var lastEmit = 0L
+            conn.inputStream.use { input ->
+                FileOutputStream(dest).use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        done += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 200L || done == total) {
+                            lastEmit = now
+                            onProgress(done, total)
+                        }
                     }
                 }
             }
+        } finally {
+            conn.disconnect()
         }
     }
 
     private fun extractZip(zip: File, target: File) {
+        val targetCanonical = target.canonicalFile.toPath()
         ZipFile(zip).use { zf ->
             val prefix = zf.entries().asSequence().map { it.name }.firstOrNull()
                 ?.substringBefore('/')?.plus("/") ?: ""
@@ -236,6 +259,10 @@ object NodeDownloader {
                 val name = entry.name.removePrefix(prefix)
                 if (name.isEmpty()) continue
                 val out = File(target, name)
+                val outCanonical = out.canonicalFile.toPath()
+                if (!outCanonical.startsWith(targetCanonical)) {
+                    throw java.io.IOException("Blocked zip-slip entry: ${entry.name}")
+                }
                 if (entry.isDirectory) {
                     out.mkdirs()
                     continue

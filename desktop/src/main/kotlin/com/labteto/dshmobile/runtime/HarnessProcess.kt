@@ -138,7 +138,12 @@ class HarnessProcess(
         runCatching { process.destroy() }
         val deadline = System.currentTimeMillis() + 1500
         while (process.isAlive && System.currentTimeMillis() < deadline) {
-            Thread.sleep(50)
+            try {
+                Thread.sleep(50)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
         }
         if (process.isAlive) {
             runCatching {
