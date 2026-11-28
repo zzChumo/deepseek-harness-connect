@@ -2,6 +2,7 @@ package com.labteto.dshmobile.ui.screens.connect
 
 import com.labteto.dshmobile.connection.ConnectMode
 import com.labteto.dshmobile.connection.ConnectStage
+import com.labteto.dshmobile.connection.ConnectionPhase
 import com.labteto.dshmobile.connection.ConnectionUiState
 import com.labteto.dshmobile.connection.DiscoveredHost
 import com.labteto.dshmobile.connection.HostConfig
@@ -76,7 +77,12 @@ class ConnectControllerTest {
             return config
         }
 
-        override suspend fun cacheDescription(id: String, description: HostDescription) = Unit
+        /** Every `cacheDescription` call, as host id to home. */
+        val cached = mutableListOf<Pair<String, String>>()
+
+        override suspend fun cacheDescription(id: String, description: HostDescription) {
+            cached += id to description.home
+        }
 
         override suspend fun removeHost(id: String) {
             hostList.value = hostList.value.filterNot { it.id == id }
@@ -89,11 +95,11 @@ class ConnectControllerTest {
 
     private class FakeNetwork : ConnectNetwork {
         var outcome: ProbeOutcome = ProbeOutcome.Refused
+        /** Answers for the next probes, in order, before [outcome] answers the rest. */
+        val first = ArrayDeque<ProbeOutcome>()
         var gate: CompletableDeferred<Unit>? = null
         val probed = mutableListOf<String>()
-
-        override suspend fun probe(host: String, port: Int, timeouts: ProbeTimeouts, config: HostConfig?): HostDescription? =
-            (probeOutcome(host, port, timeouts, config = config) as? ProbeOutcome.Reachable)?.description
+        val budgets = mutableListOf<ProbeTimeouts>()
 
         override suspend fun probeOutcome(
             host: String,
@@ -105,8 +111,9 @@ class ConnectControllerTest {
             basePath: String,
         ): ProbeOutcome {
             probed += "$host:$port"
+            budgets += timeouts
             gate?.await()
-            return outcome
+            return first.removeFirstOrNull() ?: outcome
         }
 
         override suspend fun scan(ports: List<Int>, onProgress: (Int, Int) -> Unit, onFound: (DiscoveredHost) -> Unit) = emptyList<DiscoveredHost>()
@@ -127,6 +134,11 @@ class ConnectControllerTest {
         override val state: StateFlow<ConnectionUiState> = mutable.asStateFlow()
         val connected = mutableListOf<HostConfig>()
         var disconnects = 0
+
+        /** Publish a connection state, as the real link does when the ready frame arrives. */
+        fun emit(next: ConnectionUiState) {
+            mutable.value = next
+        }
 
         override suspend fun connect(config: HostConfig) {
             connected += config
@@ -282,6 +294,159 @@ class ConnectControllerTest {
         ConnectController(backgroundScope, store, network, link, FakeSignIn(), NoLoopbackHarness, true)
         runCurrent()
         assertEquals(listOf(last), link.connected)
+    }
+
+    // A connect's probe that timed out is asked once more (iOS CI, PR #162: the first connect on a freshly booted
+    // simulator timed out on 127.0.0.1 and the next launch connected). Nothing else is asked again.
+
+    @Test
+    fun `a probe that timed out is asked once more and an answer then connects`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.network.first += ProbeOutcome.Timeout
+        rig.network.outcome = ProbeOutcome.Reachable(HostDescription("/home/demo"))
+        rig.controller.connectManual("10.0.0.5", "3080")
+        runCurrent()
+        assertEquals(listOf("10.0.0.5:3080", "10.0.0.5:3080"), rig.network.probed)
+        assertEquals("each try has the whole budget", listOf(ProbeTimeouts.Manual, ProbeTimeouts.Manual), rig.network.budgets)
+        assertNull(rig.controller.state.value.failure)
+        assertEquals("10.0.0.5:3080", rig.link.connected.single().authority)
+    }
+
+    @Test
+    fun `an address that times out twice is reported as a timeout after two probes`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        rig.network.outcome = ProbeOutcome.Timeout
+        rig.controller.connectManual("10.0.0.5", "3080")
+        runCurrent()
+        assertEquals(2, rig.network.probed.size)
+        assertEquals(ConnectFailure.Timeout, rig.controller.state.value.failure)
+        assertEquals(ConnectStage.Idle, rig.controller.state.value.stage)
+        assertTrue(rig.link.connected.isEmpty())
+    }
+
+    @Test
+    fun `an answer that is not a timeout is not asked again`() = runTest {
+        val answers = listOf(
+            ProbeOutcome.Refused,
+            ProbeOutcome.Unauthenticated,
+            ProbeOutcome.TrustFence,
+            ProbeOutcome.Unreachable,
+            ProbeOutcome.DnsFailure,
+            ProbeOutcome.NotAHarness,
+            ProbeOutcome.TlsFailure,
+            ProbeOutcome.Other("upstream down"),
+        )
+        for (answer in answers) {
+            val rig = Rig(this)
+            runCurrent()
+            rig.network.outcome = answer
+            rig.controller.connectManual("10.0.0.5", "3080")
+            runCurrent()
+            assertEquals("$answer", 1, rig.network.probed.size)
+            assertEquals("$answer", ConnectFailure.from(answer), rig.controller.state.value.failure)
+        }
+    }
+
+    @Test
+    fun `a cancel while the first probe waits asks nothing more`() = runTest {
+        val rig = Rig(this)
+        runCurrent()
+        val gate = CompletableDeferred<Unit>()
+        rig.network.gate = gate
+        rig.network.outcome = ProbeOutcome.Timeout
+        rig.controller.connectManual("10.0.0.5", "3080")
+        runCurrent()
+        rig.controller.cancelConnect()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, rig.network.probed.size)
+        assertNull(rig.controller.state.value.failure)
+        assertFalse(rig.controller.state.value.connecting)
+    }
+
+    @Test
+    fun `the harness last used is reconnected to when it answers the second probe`() = runTest {
+        val store = FakeStore()
+        val last = store.rememberHost("home", "10.0.0.7", 3080, false, false, null, "")
+        val network = FakeNetwork().apply {
+            first += ProbeOutcome.Timeout
+            outcome = ProbeOutcome.Reachable(HostDescription("/home/demo"))
+        }
+        val link = FakeLink()
+        ConnectController(backgroundScope, store, network, link, FakeSignIn(), NoLoopbackHarness, true)
+        runCurrent()
+        // The reconnect runs first and asks twice; the Recent list's liveness pass asks once after it.
+        assertEquals(3, network.probed.size)
+        assertEquals(listOf(last), link.connected)
+    }
+
+    /** A relay this device paired with, which is all the controller needs to treat it as one. */
+    private val pairedRelay = HostConfig(
+        id = "relay-1",
+        name = "relay",
+        host = "relay.example",
+        port = 3443,
+        useTls = true,
+        relayFingerprint = "pin",
+        relayDeviceId = "device-1",
+    )
+
+    @Test
+    fun `a paired relay that answers without a home is reachable and reconnected to`() = runTest {
+        // The relay's directory listing is refused for a paired device under privilegedMethods: loopback-only,
+        // so the probe proves the harness is there and cannot read its home: Reachable(null). That used to be
+        // folded into "unreachable" for the row and for the launch-time reconnect alike.
+        val store = FakeStore()
+        store.hostList.value = listOf(pairedRelay)
+        store.current = ConnectSettings(connectMode = ConnectMode.RELAY)
+        val network = FakeNetwork().apply { outcome = ProbeOutcome.Reachable(null) }
+        val link = FakeLink()
+        val controller = ConnectController(backgroundScope, store, network, link, FakeSignIn(), NoLoopbackHarness, true)
+        runCurrent()
+        assertEquals(HostProbe.Reachable(null), controller.state.value.recentStatus[pairedRelay.authority])
+        assertEquals(listOf(pairedRelay), link.connected)
+        // There is no home to remember, so nothing is cached.
+        assertTrue(store.cached.isEmpty())
+    }
+
+    @Test
+    fun `a probe that reads the home caches it`() = runTest {
+        val store = FakeStore()
+        store.hostList.value = listOf(pairedRelay)
+        store.current = ConnectSettings(connectMode = ConnectMode.RELAY, autoConnectLast = false)
+        val network = FakeNetwork().apply { outcome = ProbeOutcome.Reachable(HostDescription("/home/demo")) }
+        val controller = ConnectController(backgroundScope, store, network, FakeLink(), FakeSignIn(), NoLoopbackHarness, true)
+        runCurrent()
+        assertEquals(HostProbe.Reachable(HostDescription("/home/demo")), controller.state.value.recentStatus[pairedRelay.authority])
+        assertEquals(listOf(pairedRelay.id to "/home/demo"), store.cached)
+    }
+
+    @Test
+    fun `a refused probe reads unreachable and a later connection turns the row reachable`() = runTest {
+        val store = FakeStore()
+        store.hostList.value = listOf(pairedRelay)
+        store.current = ConnectSettings(connectMode = ConnectMode.RELAY, autoConnectLast = false)
+        val network = FakeNetwork().apply { outcome = ProbeOutcome.Refused }
+        val link = FakeLink()
+        val controller = ConnectController(backgroundScope, store, network, link, FakeSignIn(), NoLoopbackHarness, true)
+        runCurrent()
+        assertEquals(HostProbe.Unreachable, controller.state.value.recentStatus[pairedRelay.authority])
+
+        // A tap connects through the mux without probing, and the ready frame names the home.
+        link.emit(
+            ConnectionUiState(
+                phase = ConnectionPhase.CONNECTED,
+                host = pairedRelay,
+                description = HostDescription("/home/demo"),
+                stage = ConnectStage.Connected,
+                hasConnected = true,
+            ),
+        )
+        runCurrent()
+        assertEquals(HostProbe.Reachable(HostDescription("/home/demo")), controller.state.value.recentStatus[pairedRelay.authority])
+        assertEquals(listOf(pairedRelay.id to "/home/demo"), store.cached)
     }
 
     @Test
