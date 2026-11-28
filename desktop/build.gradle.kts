@@ -144,7 +144,6 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/main/browser/**",
             "com/labteto/dshmobile/ui/voice/AndroidSpeechEngine.kt",
             "com/labteto/dshmobile/ui/screens/main/ComposerDictation.kt",
-            "com/labteto/dshmobile/ui/screens/settings/DictationSettingsRows.kt",
         )
     }
     into(reusedAppSources)
