@@ -29,47 +29,12 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** UI-facing connection state. */
-enum class ConnectionPhase { DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING }
-
-/**
- * How far the readiness handshake has got, so the connect screen can say what it is doing.
- *
- * `OpeningStreams` is now one socket rather than two, and `Verifying` is waiting for the
- * host's ready frame rather than a `host.describe` answer. The names are kept because what
- * they mean to someone watching the screen has not changed.
- */
-enum class ConnectStage { Idle, Validating, Reaching, OpeningStreams, Verifying, Connected }
-
-data class ConnectionUiState(
-    val phase: ConnectionPhase = ConnectionPhase.DISCONNECTED,
-    val host: HostConfig? = null,
-    val description: HostDescription? = null,
-    val stage: ConnectStage = ConnectStage.Idle,
-    /**
-     * Why the most recent generation failed, or null.
-     *
-     * Survives the backoff ticks between attempts on purpose: the loop keeps retrying, and wiping
-     * this on every state change would blank the only explanation the user gets.
-     */
-    val failure: ConnectFailure? = null,
-    /** Consecutive failed handshake attempts; 0 while none has failed. */
-    val attempts: Int = 0,
-    /** True once at least one generation completed the readiness handshake. */
-    val hasConnected: Boolean = false,
-)
-
-/**
- * Owns the live connection to one harness: the ConnectionLoop (readiness
- * handshake + reconnect/backoff), the foreground service binding for
- * background operation, and the UI state mirror. Single active host at a time.
- */
 @Singleton
 class ConnectionManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val clientFactory: HarnessClientFactory,
     private val hostsStore: HostsStore,
-) : ConnectionLink {
+) : HarnessConnection {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _state = MutableStateFlow(ConnectionUiState())
@@ -87,7 +52,7 @@ class ConnectionManager @Inject constructor(
      * carry. It is replaced wholesale on each reconnect, so nothing may cache the mux out of it.
      */
     @Volatile
-    var generation: HostGeneration? = null
+    override var generation: HostGeneration? = null
         private set
 
     /**
@@ -99,7 +64,7 @@ class ConnectionManager @Inject constructor(
      * Nothing here is replayed after a reconnect. State that must survive one has to come from
      * a query or a stream baseline instead — an `emit` that arrives while disconnected is gone.
      */
-    val eventFrames = kotlinx.coroutines.flow.MutableSharedFlow<RemoteEventFrame>(extraBufferCapacity = 256)
+    override val eventFrames = kotlinx.coroutines.flow.MutableSharedFlow<RemoteEventFrame>(extraBufferCapacity = 256)
 
     private val sinks = object : LoopSinks {
         override fun onEventFrame(frame: RemoteEventFrame) {
@@ -159,7 +124,7 @@ class ConnectionManager @Inject constructor(
         }
     }
 
-    val connectedApi: DshApiClient? get() = api
+    override val connectedApi: DshApiClient? get() = api
 
     /**
      * Start driving [config]. Progress and failure arrive through [state], not a callback.
@@ -200,7 +165,7 @@ class ConnectionManager @Inject constructor(
         _state.value = ConnectionUiState()
     }
 
-    fun reconnectIfNeeded() {
+    override fun reconnectIfNeeded() {
         val host = activeHost ?: return
         loop?.stop()
         scope.launch {

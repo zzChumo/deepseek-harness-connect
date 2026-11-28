@@ -105,6 +105,9 @@ object DesktopGraph {
         type == DataStore::class.java -> dataStore
         type == OkHttpClient::class.java -> okHttpClient
         type == Json::class.java -> json
+        type == com.labteto.dshmobile.data.StorePlatform::class.java -> com.labteto.dshmobile.di.AndroidStorePlatform(context)
+        type == com.labteto.dshmobile.connection.HarnessConnection::class.java -> get(com.labteto.dshmobile.connection.ConnectionManager::class.java)
+        type == com.labteto.dshmobile.data.LastSessionStore::class.java -> get(com.labteto.dshmobile.connection.HostsStore::class.java)
         else -> get(type)
     }
 }

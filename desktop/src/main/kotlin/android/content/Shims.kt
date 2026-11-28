@@ -18,6 +18,7 @@ open class Context {
     open val packageName: String get() = "com.labteto.dshmobile"
     open val resources: Resources get() = Resources()
     open val filesDir: File get() = DesktopRuntime.appDataDir
+    open val noBackupFilesDir: File get() = filesDir
     open val cacheDir: File get() = DesktopRuntime.cacheDir
     open val contentResolver: ContentResolver get() = DesktopRuntime.contentResolver()
 

@@ -134,6 +134,17 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/main/preview/TempFiles.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/WebViews.kt",
             "com/labteto/dshmobile/ui/screens/settings/HapticsPanel.kt",
+            // Android-specific WebView UI addons, in-app browser and speech recognition
+            "com/labteto/dshmobile/ui/addons/UiAddonsHost.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsWebView.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsInput.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsPolicy.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsRecovery.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsLayer.kt",
+            "com/labteto/dshmobile/ui/screens/main/browser/**",
+            "com/labteto/dshmobile/ui/voice/AndroidSpeechEngine.kt",
+            "com/labteto/dshmobile/ui/screens/main/ComposerDictation.kt",
+            "com/labteto/dshmobile/ui/screens/settings/DictationSettingsRows.kt",
         )
     }
     into(reusedAppSources)
