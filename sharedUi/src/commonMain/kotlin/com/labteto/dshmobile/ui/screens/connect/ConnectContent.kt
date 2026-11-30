@@ -154,6 +154,7 @@ import com.labteto.dshmobile.ui.components.MascotMark
 import com.labteto.dshmobile.ui.components.MascotState
 import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.onSecondaryClick
+import com.labteto.dshmobile.ui.components.trackPointerType
 import com.labteto.dshmobile.ui.components.PlatformBackHandler
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
@@ -745,6 +746,7 @@ private fun RecentHarnessCard(
         home?.let { basename(it) },
     ).joinToString(" · ")
     val interaction = remember { MutableInteractionSource() }
+    var lastPointerType by remember { mutableStateOf<androidx.compose.ui.input.pointer.PointerType?>(null) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -753,6 +755,7 @@ private fun RecentHarnessCard(
             .border(1.dp, colors.borderL2, DsShapes.block)
             // Right click opens the same menu a long press does, for a mouse.
             .onSecondaryClick { onMore() }
+            .trackPointerType { lastPointerType = it }
             .handCursor()
             .combinedClickable(
                 interactionSource = interaction,
@@ -760,8 +763,10 @@ private fun RecentHarnessCard(
                 role = Role.Button,
                 onLongClickLabel = stringResource(Res.string.connect_forget_harness),
                 onLongClick = {
-                    haptics.longPress()
-                    onMore()
+                    if (lastPointerType != androidx.compose.ui.input.pointer.PointerType.Mouse) {
+                        haptics.longPress()
+                        onMore()
+                    }
                 },
                 onClick = onConnect,
             )
