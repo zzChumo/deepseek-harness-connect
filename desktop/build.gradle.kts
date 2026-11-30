@@ -111,27 +111,16 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/runtime/RuntimeSystem.kt",
             "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
-            // (PDF via PDFBox, HTML/terminal via JCEF, images via Skia) landed separately.
+            // (PDF via PDFBox, images via Skia, etc.) under desktop/src/main/kotlin.
             "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",
             "com/labteto/dshmobile/ui/screens/main/TerminalPanel.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/BinaryViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/CodeViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/DocumentPreview.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/FullPreview.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/ImageViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/JsonViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/MarkdownPageView.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/MediaViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/NotebookViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/OffMain.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/PdfViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewBody.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewHeader.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewIcons.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/PreviewLoader.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewParts.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/TableViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/TempFiles.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/WebViews.kt",
             "com/labteto/dshmobile/ui/screens/settings/HapticsPanel.kt",
             // Android-specific WebView UI addons, in-app browser and speech recognition

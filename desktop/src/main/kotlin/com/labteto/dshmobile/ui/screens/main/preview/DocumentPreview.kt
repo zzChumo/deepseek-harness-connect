@@ -1,31 +1,37 @@
 package com.labteto.dshmobile.ui.screens.main.preview
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.loadImageBitmap
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.labteto.dshmobile.R
 import com.labteto.dshmobile.data.SessionStore
+import com.labteto.dshmobile.ui.components.rememberCopier
+import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.screens.main.ComposerKey
 import com.labteto.dshmobile.ui.screens.main.PreviewTab
-import com.labteto.dshmobile.ui.theme.DsTheme
-import com.labteto.dshmobile.ui.theme.DsType
+import com.labteto.dshmobile.ui.theme.DsSpacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
+import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
 
 /**
- * Desktop counterpart of the workspace file preview pane.
- *
- * Stage 2 draws what needs no new subsystem: images decode through Compose Desktop, text/code is
- * shown as text, and PDF/HTML/terminal land when PDFBox/JCEF are wired (both approved). The
- * signature matches the Android composable so `WorkspacePanels` is reused unchanged.
+ * Desktop counterpart of the workspace file preview pane, reusing upstream [PreviewLoader],
+ * [PreviewHeader], [PreviewBody], and [FullPreview].
  */
 @Composable
 internal fun DocumentPreview(
@@ -36,36 +42,93 @@ internal fun DocumentPreview(
     onClose: () -> Unit,
     onDirectory: () -> Unit,
 ) {
-    val colors = DsTheme.colors
-    val type = tab.type
-    Column(modifier.fillMaxSize().padding(16.dp)) {
-        Text(
-            tab.path,
-            style = DsType.caption11,
-            color = colors.labelTertiary,
-            modifier = Modifier.fillMaxWidth(),
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptics = rememberDsHaptics()
+    val copy = rememberCopier()
+    val directory by rememberUpdatedState(onDirectory)
+    val loader = remember(tab, store, key) {
+        PreviewLoader(store, key, tab, context, scope) { directory() }
+    }
+    LaunchedEffect(tab) { loader.load() }
+    LaunchedEffect(tab.stat) { if (tab.stat == null) loader.load() }
+
+    val saveTitle = stringResource(R.string.preview_save_copy)
+    val saved = stringResource(R.string.preview_saved)
+    val saveFailed = stringResource(R.string.preview_save_failed)
+    val actions = PreviewActions(
+        canSave = tab.stat != null,
+        saving = tab.saving,
+        onSave = {
+            val suggested = splitPath(tab.path).second.ifEmpty { "file" }
+            scope.launch {
+                val target = pickSaveFile(saveTitle, suggested) ?: return@launch
+                val ok = loader.saveTo(target)
+                if (ok) haptics.confirm() else haptics.reject()
+                Toast.makeText(context, if (ok) saved else saveFailed, Toast.LENGTH_SHORT).show()
+            }
+        },
+        onOpenFull = { tab.fullOpen = true },
+    )
+    val text = tab.text
+    val commands = FileCommands(
+        onCopy = if (tab.type?.isText == true) {
+            { text?.let(copy) }
+        } else null,
+        onCopyPath = { copy(tab.stat?.absolutePath ?: tab.path) },
+        onRefresh = loader::refresh,
+        onClose = onClose,
+    )
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+        PreviewHeader(tab, actions, commands)
+        PreviewBody(
+            store = store,
+            key = key,
+            tab = tab,
+            loader = loader,
+            surface = PreviewSurface.Inline,
+            actions = actions,
+            viewer = null,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            suspended = tab.fullOpen,
         )
-        val image = remember(tab.bytes) { tab.bytes?.let { runCatching { loadImageBitmap(it.inputStream()) }.getOrNull() } }
-        when {
-            image != null -> Image(
-                bitmap = image,
-                contentDescription = tab.path,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-            tab.text != null -> Text(tab.text.orEmpty(), style = DsType.std14, color = colors.labelSecondary)
-            type?.kind == PreviewKind.Pdf -> Text(
-                "PDF preview is not wired yet on Windows.",
-                style = DsType.std14,
-                color = colors.labelSecondary,
-            )
-            else -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(
-                    type?.label ?: "No preview",
-                    style = DsType.std14,
-                    color = colors.labelTertiary,
-                )
+    }
+    if (tab.fullOpen) {
+        FullPreview(
+            store = store,
+            key = key,
+            tab = tab,
+            loader = loader,
+            actions = actions,
+            commands = commands,
+            onDismiss = { tab.fullOpen = false },
+        )
+    }
+}
+
+private suspend fun pickSaveFile(title: String, suggestedName: String): File? = withContext(Dispatchers.IO) {
+    var chosen: File? = null
+    runCatching {
+        SwingUtilities.invokeAndWait {
+            val os = System.getProperty("os.name").orEmpty().lowercase()
+            if ("win" in os || "mac" in os) {
+                val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+                dialog.file = suggestedName
+                dialog.isVisible = true
+                val dir = dialog.directory
+                val file = dialog.file
+                if (dir != null && file != null) chosen = File(dir, file)
+            } else {
+                val chooser = JFileChooser().apply {
+                    dialogTitle = title
+                    selectedFile = File(suggestedName)
+                }
+                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    chosen = chooser.selectedFile
+                }
             }
         }
     }
+    chosen
 }
