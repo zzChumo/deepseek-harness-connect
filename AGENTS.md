@@ -6,12 +6,13 @@ the `desktop/` and `packaging/` trees, and `dev` is where new work lands.
 
 ## Branch policy
 
-- **All new changes go to `dev` first and are pushed to `origin` (GitLab) immediately.**
+- **All new changes go to `dev` first and are pushed to `origin` (GitHub) immediately.**
   Do not commit new work directly to `main`.
 - `main` only advances by merging `dev` after the desktop build is green
   (`:desktop:compileKotlin` and `:desktop:renderSmoke`), and the result is pushed to `origin`.
-- `old-origin` is the GitHub mirror (currently unreachable: the account is suspended). Do not
-  push there without the owner asking; it is a backup, not the primary.
+- `old-origin` is the previous GitLab remote. It still holds the release history and releases
+  that were published while GitLab was primary; keep it in sync when the owner asks, but do not
+  treat it as the primary any more.
 - `upstream` is the read-only source for `git fetch upstream`; never merge it into `dev`/`main`
   without the owner's instruction.
 
@@ -19,9 +20,14 @@ the `desktop/` and `packaging/` trees, and `dev` is where new work lands.
 
 | name | url | role |
 | --- | --- | --- |
-| `origin` | https://gitlab.com/gstchumo/dsh-connect | primary (push here) |
-| `old-origin` | https://github.com/zzChumo/deepseek-harness-connect | GitHub mirror, suspended |
+| `origin` | https://github.com/zzChumo/deepseek-harness-connect | primary (push here) |
+| `old-origin` | https://gitlab.com/gstchumo/dsh-connect | previous source (releases/history kept) |
 | `upstream` | https://github.com/sorsama/deepseek-harness-mobile | upstream, read-only |
+
+GitHub currently carries `main`, `dev`, and the release tags mirrored from GitLab
+(`v0.19.2`, `v0.20.0-Alpha`, `v0.20.1`, `v0.24.0`, `v0.25.0-Beta`). Note that the downstream
+`v0.24.0` tag points at the port's merge commit (`17853d4d`), not at upstream's `v0.24.0`
+(`8774f92f`), because GitLab re-tagged it for the desktop release.
 
 ## Build / verify
 
@@ -63,6 +69,11 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
 
 ## Credentials
 
-GitLab push credentials live in a GPG-encrypted file (`~/.config/dsh/gitlab.pat.gpg`) behind
-`~/.local/bin/git-credential-dsh`; the repository's local `credential.helper` points at it.
-Never write the token in plaintext into the repo, the credentials store, logs, or chat.
+- **GitHub (`origin`)**: the shared credential store (`/home/dsh/test/.git-credentials`, the
+  global `credential.helper = store --file=...`) supplies the account `zzChumo`.
+- **GitLab (`old-origin`)**: credentials live in a GPG-encrypted file
+  (`~/.config/dsh/gitlab.pat.gpg`) behind `~/.local/bin/git-credential-dsh`; the repository's
+  local `credential.helper` points at it and only answers for `gitlab.com`.
+
+Never write any token in plaintext into the repo, the credentials store, logs, or chat. Both
+remotes push over HTTPS; nothing here needs an SSH key.
