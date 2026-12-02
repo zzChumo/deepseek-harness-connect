@@ -1,4 +1,7 @@
 // Windows x86_64 port of DSH Mobile.
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 //
 // This module is the Compose Multiplatform desktop target. It reuses:
 //   * `:core` exactly as the Android app does — the protocol client, wire types and
@@ -212,6 +215,20 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     from(tasks.named("jar")) { into("lib") }
     from(layout.buildDirectory.dir("windows/jre")) { into("runtime") }
     from(rootProject.file("packaging/icon/DSH-Connect.ico")) { rename { "DSH-Connect-0.19.2.ico" } }
+    from(rootProject.file("packaging/icon/DSH-Connect.ico"))
+    doLast {
+        // Generate app.jar with Class-Path pointing to all jars in lib/
+        val appDir = destinationDir
+        val libDir = File(appDir, "lib")
+        val jars = libDir.listFiles { _, name -> name.endsWith(".jar") }?.map { "lib/${it.name}" }?.sorted() ?: emptyList()
+        val manifest = Manifest()
+        val attrs = manifest.mainAttributes
+        attrs[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        attrs[Attributes.Name.MAIN_CLASS] = "com.labteto.dshmobile.desktop.MainKt"
+        attrs[Attributes.Name.CLASS_PATH] = jars.joinToString(" ")
+        val targetJar = File(appDir, "app.jar")
+        JarOutputStream(targetJar.outputStream(), manifest).use { }
+    }
 }
 
 /** Unpacks the cached Temurin JRE and strips its versioned top directory. */

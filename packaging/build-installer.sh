@@ -328,8 +328,37 @@ if [[ -n $APP_SRC ]]; then
   [[ -d $APP_SRC ]] || die "APP_SRC is not a directory: $APP_SRC"
   log "staging real app-image from APP_SRC=$APP_SRC (JRE download skipped)"
   cp -a -- "$APP_SRC/." "$APP_STAGE/"
+  if [[ ! -f "$APP_STAGE/app.jar" && -d "$APP_STAGE/lib" ]]; then
+    log "generating bootstrap app.jar for staged app..."
+    python3 - "$APP_STAGE" <<'PY'
+import os, sys, zipfile
+app_stage = sys.argv[1]
+lib_dir = os.path.join(app_stage, 'lib')
+jars = sorted([f for f in os.listdir(lib_dir) if f.endswith('.jar')])
+cp_entries = ['lib/' + j for j in jars]
+manifest_lines = ['Manifest-Version: 1.0', 'Main-Class: com.labteto.dshmobile.desktop.MainKt']
+cp_line = 'Class-Path: ' + ' '.join(cp_entries)
+while len(cp_line) > 70:
+    manifest_lines.append(cp_line[:70])
+    cp_line = ' ' + cp_line[70:]
+manifest_lines.append(cp_line)
+content = '\r\n'.join(manifest_lines) + '\r\n'
+target = os.path.join(app_stage, 'app.jar')
+with zipfile.ZipFile(target, 'w') as zf:
+    zf.writestr('META-INF/MANIFEST.MF', content.encode('utf-8'))
+PY
+    log "bootstrap app.jar generated ($(stat -c%s "$APP_STAGE/app.jar") bytes)"
+  fi
   if [[ -z ${LAUNCHER_ICON+x} || $LAUNCHER_ICON == 'app\DSH Mobile.exe' ]]; then
-    LAUNCHER_ICON=$LAUNCHER
+    ico=$(find "$APP_STAGE" -maxdepth 1 -name "*.ico" -print -quit)
+    if [[ -n $ico ]]; then
+      LAUNCHER_ICON="app\\$(basename "$ico")"
+    else
+      LAUNCHER_ICON=$LAUNCHER
+    fi
+  fi
+  if [[ -f "$APP_STAGE/runtime/bin/javaw.exe" && ! -f "$APP_STAGE/$PLACEHOLDER_EXE" ]]; then
+    cp -- "$APP_STAGE/runtime/bin/javaw.exe" "$APP_STAGE/$PLACEHOLDER_EXE"
   fi
 else
   download_jre
