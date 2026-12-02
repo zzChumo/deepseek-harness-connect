@@ -75,8 +75,10 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
   whether that single operation may fall back to the GitHub API. Never make that call alone, and
   never switch to the API because it looks faster or more reliable.
 - GitHub release metadata (a release title/body on an existing tag) has no git equivalent, so it
-  is the only thing that may use the API — and only when the owner explicitly asks for a release
-  in that turn. Tags themselves are still pushed with git.
+  is the only thing that may use the API. **Asking for a release is itself the permission**: when
+  the owner says to publish a release, go ahead and use the API — do not stop to ask again.
+  Publishing releases nobody asked for is still off-limits, and the tags themselves are always
+  pushed with git.
 
 
 ## Credentials
