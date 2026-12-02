@@ -66,6 +66,18 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
 - When the owner asks to wait until another platform is verified first, hold the packaging step
   for all platforms and package them together once told.
 
+## Pushing code: git over HTTPS only, never the GitHub API
+
+- **Code never goes up through the GitHub API.** Commits, branches and tags are published with a
+  plain `git push` over HTTPS. API-driven submissions look like automation to GitHub and can get
+  the account flagged, so they are not an option to reach for.
+- **If a push fails for network reasons, stop and ask.** Report the failure and ask the owner
+  whether that single operation may fall back to the GitHub API. Never make that call alone, and
+  never switch to the API because it looks faster or more reliable.
+- GitHub release metadata (a release title/body on an existing tag) has no git equivalent, so it
+  is the only thing that may use the API — and only when the owner explicitly asks for a release
+  in that turn. Tags themselves are still pushed with git.
+
 
 ## Credentials
 
