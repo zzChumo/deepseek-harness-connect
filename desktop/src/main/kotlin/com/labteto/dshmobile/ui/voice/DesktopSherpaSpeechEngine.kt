@@ -31,6 +31,7 @@ class DesktopSherpaSpeechEngine(
     override val available: Boolean = true
 
     private val stopped = AtomicBoolean(false)
+    private val cancelled = AtomicBoolean(false)
     private val recordingLine = AtomicReference<TargetDataLine?>()
     private val recordingThread = AtomicReference<Thread?>()
     private val activeProcess = AtomicReference<Process?>()
@@ -38,6 +39,7 @@ class DesktopSherpaSpeechEngine(
     override fun start(language: String?, listener: SpeechListener) {
         cancel()
         stopped.set(false)
+        cancelled.set(false)
 
         val format = AudioFormat(16000.0f, 16, 1, true, false)
         val info = DataLine.Info(TargetDataLine::class.java, format)
@@ -77,7 +79,7 @@ class DesktopSherpaSpeechEngine(
             } finally {
                 runCatching { line.stop() }
                 runCatching { line.close() }
-                if (!stopped.get()) {
+                if (!cancelled.get()) {
                     val pcmBytes = pcmOut.toByteArray()
                     if (pcmBytes.isNotEmpty()) {
                         processAudioWithSherpa(pcmBytes, format, language, listener)
@@ -104,6 +106,7 @@ class DesktopSherpaSpeechEngine(
 
     override fun cancel() {
         stopped.set(true)
+        cancelled.set(true)
         recordingLine.getAndSet(null)?.let { line ->
             runCatching { line.stop() }
             runCatching { line.close() }
@@ -156,6 +159,12 @@ class DesktopSherpaSpeechEngine(
             val modelDir = findSherpaModelDir()
             val cmd = buildSherpaCommand(sherpaBin, modelDir, wavFile, language)
             val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+            File(sherpaBin).parentFile?.let { binDir ->
+                if (!Platform.isWindows()) {
+                    val prev = pb.environment()["LD_LIBRARY_PATH"].orEmpty()
+                    pb.environment()["LD_LIBRARY_PATH"] = if (prev.isEmpty()) binDir.absolutePath else "${binDir.absolutePath}:$prev"
+                }
+            }
             val proc = pb.start()
             activeProcess.set(proc)
 
@@ -182,19 +191,31 @@ class DesktopSherpaSpeechEngine(
     private fun findSherpaBinary(): String? {
         val isWin = Platform.isWindows()
         val ext = if (isWin) ".exe" else ""
-        val candidates = listOf(
-            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"),
-            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx$ext"),
-            File(DesktopRuntime.appDataDir, "runtime/bin/sherpa-onnx-offline$ext"),
-            File(DesktopRuntime.appDataDir, "sherpa-onnx-offline$ext"),
-            File(DesktopRuntime.appDataDir, "sherpa-onnx$ext"),
-            File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/sherpa-onnx-offline$ext"),
-            File(System.getProperty("user.dir", "."), "sherpa-onnx-offline$ext"),
-            File("/usr/local/bin/sherpa-onnx-offline"),
-            File("/usr/bin/sherpa-onnx-offline"),
-            File("/usr/local/bin/sherpa-onnx"),
-            File("/usr/bin/sherpa-onnx"),
-        )
+        val installDir = runCatching {
+            File(DesktopSherpaSpeechEngine::class.java.protectionDomain.codeSource.location.toURI()).parentFile?.parentFile
+        }.getOrNull()
+        val appDir = System.getenv("APPDIR")?.let(::File)
+        val candidates = buildList {
+            if (installDir != null) {
+                add(File(installDir, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"))
+                add(File(installDir, "sherpa-onnx/sherpa-onnx-offline$ext"))
+            }
+            if (appDir != null) {
+                add(File(appDir, "usr/lib/dsh-connect/sherpa-onnx/sherpa-onnx-offline"))
+            }
+            add(File("/opt/dsh-connect/sherpa-onnx/sherpa-onnx-offline"))
+            add(File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"))
+            add(File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx$ext"))
+            add(File(DesktopRuntime.appDataDir, "runtime/bin/sherpa-onnx-offline$ext"))
+            add(File(DesktopRuntime.appDataDir, "sherpa-onnx-offline$ext"))
+            add(File(DesktopRuntime.appDataDir, "sherpa-onnx$ext"))
+            add(File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/sherpa-onnx-offline$ext"))
+            add(File(System.getProperty("user.dir", "."), "sherpa-onnx-offline$ext"))
+            add(File("/usr/local/bin/sherpa-onnx-offline"))
+            add(File("/usr/bin/sherpa-onnx-offline"))
+            add(File("/usr/local/bin/sherpa-onnx"))
+            add(File("/usr/bin/sherpa-onnx"))
+        }
         for (c in candidates) {
             if (c.isFile && c.canExecute()) return c.absolutePath
         }
@@ -207,15 +228,27 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun findSherpaModelDir(): File? {
-        val rootDirs = listOf(
-            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/models"),
-            File(DesktopRuntime.appDataDir, "runtime/models"),
-            File(DesktopRuntime.appDataDir, "models"),
-            File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/models"),
-            File(System.getProperty("user.dir", "."), "models"),
-            File("/usr/share/sherpa-onnx/models"),
-            File("/usr/local/share/sherpa-onnx/models"),
-        )
+        val installDir = runCatching {
+            File(DesktopSherpaSpeechEngine::class.java.protectionDomain.codeSource.location.toURI()).parentFile?.parentFile
+        }.getOrNull()
+        val appDir = System.getenv("APPDIR")?.let(::File)
+        val rootDirs = buildList {
+            if (installDir != null) {
+                add(File(installDir, "runtime/sherpa-onnx/models"))
+                add(File(installDir, "sherpa-onnx/models"))
+            }
+            if (appDir != null) {
+                add(File(appDir, "usr/lib/dsh-connect/sherpa-onnx/models"))
+            }
+            add(File("/opt/dsh-connect/sherpa-onnx/models"))
+            add(File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/models"))
+            add(File(DesktopRuntime.appDataDir, "runtime/models"))
+            add(File(DesktopRuntime.appDataDir, "models"))
+            add(File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/models"))
+            add(File(System.getProperty("user.dir", "."), "models"))
+            add(File("/usr/share/sherpa-onnx/models"))
+            add(File("/usr/local/share/sherpa-onnx/models"))
+        }
         for (dir in rootDirs) {
             if (!dir.isDirectory) continue
             if (File(dir, "tokens.txt").isFile) return dir

@@ -216,6 +216,14 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     from(layout.buildDirectory.dir("windows/jre")) { into("runtime") }
     from(rootProject.file("packaging/icon/DSH-Connect.ico")) { rename { "DSH-Connect-0.19.2.ico" } }
     from(rootProject.file("packaging/icon/DSH-Connect.ico"))
+    from(rootProject.file("packaging/cache/sherpa-onnx/win-x64")) {
+        into("runtime/sherpa-onnx")
+        include("sherpa-onnx-offline.exe", "*.dll")
+    }
+    from(rootProject.file("packaging/cache/sherpa-onnx")) {
+        into("runtime/sherpa-onnx/models")
+        include("model.int8.onnx", "tokens.txt")
+    }
     doLast {
         // Generate app.jar with Class-Path pointing to all jars in lib/
         val appDir = destinationDir

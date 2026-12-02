@@ -10,8 +10,15 @@ WORK="$(mktemp -d)"
 ROOT="$WORK/pkg"
 
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/dsh-connect/lib" "$ROOT/opt/dsh-connect/bin" \
+         "$ROOT/opt/dsh-connect/sherpa-onnx/models" \
          "$ROOT/usr/bin" "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/256x256/apps"
 cp -a "$APP_SRC/lib/." "$ROOT/opt/dsh-connect/lib/"
+
+if [[ -d "$PKG_DIR/cache/sherpa-onnx/linux-x64" ]]; then
+  cp -a "$PKG_DIR/cache/sherpa-onnx/linux-x64/." "$ROOT/opt/dsh-connect/sherpa-onnx/"
+  [[ -f "$PKG_DIR/cache/sherpa-onnx/model.int8.onnx" ]] && cp "$PKG_DIR/cache/sherpa-onnx/model.int8.onnx" "$ROOT/opt/dsh-connect/sherpa-onnx/models/"
+  [[ -f "$PKG_DIR/cache/sherpa-onnx/tokens.txt" ]] && cp "$PKG_DIR/cache/sherpa-onnx/tokens.txt" "$ROOT/opt/dsh-connect/sherpa-onnx/models/"
+fi
 
 cat > "$ROOT/opt/dsh-connect/bin/dsh-connect" <<'LAUNCH'
 #!/bin/sh
