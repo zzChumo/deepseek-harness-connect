@@ -8,11 +8,7 @@ fun speechRecognitionAvailable(context: Context): Boolean =
 
 object DesktopSpeechEngineFactory {
     fun create(context: Context): SpeechEngine {
-        return if (Platform.isWindows()) {
-            WindowsSpeechEngine(context)
-        } else {
-            LinuxSherpaSpeechEngine(context)
-        }
+        return DesktopSherpaSpeechEngine(context)
     }
 }
 

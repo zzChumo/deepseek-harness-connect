@@ -2,6 +2,10 @@ package com.labteto.dshmobile.ui.voice
 
 import android.content.Context
 import com.labteto.dshmobile.desktop.DesktopRuntime
+import com.sun.jna.Native
+import com.sun.jna.Platform
+import com.sun.jna.Pointer
+import com.sun.jna.win32.StdCallLibrary
 import java.awt.EventQueue
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -14,13 +18,13 @@ import javax.sound.sampled.DataLine
 import javax.sound.sampled.TargetDataLine
 
 /**
- * Linux speech recognition engine powered by Sherpa-ONNX.
+ * Desktop speech recognition engine powered by Sherpa-ONNX with native fallback on Windows.
  *
- * Records audio using the standard Java Sound API (16 kHz, 16-bit mono PCM) while computing
- * real-time RMS volume levels for the UI. Invokes sherpa-onnx for offline or streaming
- * speech recognition.
+ * Records audio using standard Java Sound API (16 kHz, 16-bit mono PCM) while computing real-time
+ * RMS volume levels for UI pulsation and wave bars. Invokes sherpa-onnx for offline speech recognition.
+ * On Windows, if sherpa-onnx is not installed, it gracefully triggers native Windows Voice Typing (Win+H).
  */
-class LinuxSherpaSpeechEngine(
+class DesktopSherpaSpeechEngine(
     @Suppress("UNUSED_PARAMETER") private val context: Context,
 ) : SpeechEngine {
 
@@ -46,12 +50,13 @@ class LinuxSherpaSpeechEngine(
         }.getOrNull()
 
         if (line == null) {
-            DesktopRuntime.logEvent("linux sherpa speech engine: cannot open microphone target data line")
+            DesktopRuntime.logEvent("desktop speech engine: cannot open microphone target data line")
             EventQueue.invokeLater { listener.onProblem(DictationProblem.Audio) }
             return
         }
         recordingLine.set(line)
 
+        // Immediately notify listener that engine is ready and listening — eliminates the 10s "preparing" freeze
         EventQueue.invokeLater { listener.onReady() }
 
         val pcmOut = ByteArrayOutputStream()
@@ -81,7 +86,7 @@ class LinuxSherpaSpeechEngine(
                     }
                 }
             }
-        }, "dsh-linux-sherpa-recorder")
+        }, "dsh-desktop-sherpa-recorder")
 
         recordingThread.set(thread)
         thread.isDaemon = true
@@ -138,7 +143,13 @@ class LinuxSherpaSpeechEngine(
             writeWavFile(wavFile, pcmData, format)
             val sherpaBin = findSherpaBinary()
             if (sherpaBin == null) {
-                DesktopRuntime.logEvent("linux sherpa speech: sherpa-onnx binary not found; please install sherpa-onnx")
+                if (Platform.isWindows()) {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx not found on Windows; falling back to native Windows Voice Typing (Win+H)")
+                    triggerWindowsVoiceTyping()
+                    EventQueue.invokeLater { listener.onEndOfSpeech() }
+                    return
+                }
+                DesktopRuntime.logEvent("desktop speech: sherpa-onnx binary not found; please install sherpa-onnx")
                 EventQueue.invokeLater { listener.onProblem(DictationProblem.Service) }
                 return
             }
@@ -157,11 +168,11 @@ class LinuxSherpaSpeechEngine(
                 val text = lines.lastOrNull { !it.startsWith("[") } ?: output
                 EventQueue.invokeLater { listener.onResults(listOf(text.trim())) }
             } else {
-                DesktopRuntime.logEvent("linux sherpa speech failed (exit $code): $output")
+                DesktopRuntime.logEvent("desktop speech recognition failed (exit $code): $output")
                 EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
             }
         } catch (e: Exception) {
-            DesktopRuntime.logEvent("linux sherpa speech error: ${e.message}")
+            DesktopRuntime.logEvent("desktop speech error: ${e.message}")
             EventQueue.invokeLater { listener.onProblem(DictationProblem.Failed) }
         } finally {
             wavFile.delete()
@@ -169,30 +180,51 @@ class LinuxSherpaSpeechEngine(
     }
 
     private fun findSherpaBinary(): String? {
+        val isWin = Platform.isWindows()
+        val ext = if (isWin) ".exe" else ""
         val candidates = listOf(
-            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx-offline").absolutePath,
-            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx").absolutePath,
-            "/usr/local/bin/sherpa-onnx-offline",
-            "/usr/bin/sherpa-onnx-offline",
-            "sherpa-onnx-offline",
-            "sherpa-onnx",
+            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"),
+            File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/sherpa-onnx$ext"),
+            File(DesktopRuntime.appDataDir, "runtime/bin/sherpa-onnx-offline$ext"),
+            File(DesktopRuntime.appDataDir, "sherpa-onnx-offline$ext"),
+            File(DesktopRuntime.appDataDir, "sherpa-onnx$ext"),
+            File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/sherpa-onnx-offline$ext"),
+            File(System.getProperty("user.dir", "."), "sherpa-onnx-offline$ext"),
+            File("/usr/local/bin/sherpa-onnx-offline"),
+            File("/usr/bin/sherpa-onnx-offline"),
+            File("/usr/local/bin/sherpa-onnx"),
+            File("/usr/bin/sherpa-onnx"),
         )
         for (c in candidates) {
-            if (c.contains('/') && File(c).canExecute()) return c
-            if (!c.contains('/') && runCatching { ProcessBuilder(c, "--version").start().waitFor() == 0 }.getOrDefault(false)) {
-                return c
+            if (c.isFile && c.canExecute()) return c.absolutePath
+        }
+        for (cmd in listOf("sherpa-onnx-offline$ext", "sherpa-onnx$ext")) {
+            if (runCatching { ProcessBuilder(cmd, "--help").start().waitFor() == 0 }.getOrDefault(false)) {
+                return cmd
             }
         }
         return null
     }
 
     private fun findSherpaModelDir(): File? {
-        val dirs = listOf(
+        val rootDirs = listOf(
             File(DesktopRuntime.appDataDir, "runtime/sherpa-onnx/models"),
             File(DesktopRuntime.appDataDir, "runtime/models"),
+            File(DesktopRuntime.appDataDir, "models"),
+            File(System.getProperty("user.dir", "."), "runtime/sherpa-onnx/models"),
+            File(System.getProperty("user.dir", "."), "models"),
             File("/usr/share/sherpa-onnx/models"),
+            File("/usr/local/share/sherpa-onnx/models"),
         )
-        return dirs.firstOrNull { it.isDirectory }
+        for (dir in rootDirs) {
+            if (!dir.isDirectory) continue
+            if (File(dir, "tokens.txt").isFile) return dir
+            val sub = dir.listFiles { f -> f.isDirectory } ?: continue
+            for (s in sub) {
+                if (File(s, "tokens.txt").isFile) return s
+            }
+        }
+        return null
     }
 
     private fun buildSherpaCommand(bin: String, modelDir: File?, wavFile: File, language: String?): List<String> {
@@ -202,17 +234,61 @@ class LinuxSherpaSpeechEngine(
             val encoder = File(modelDir, "encoder.onnx")
             val decoder = File(modelDir, "decoder.onnx")
             val joiner = File(modelDir, "joiner.onnx")
-            if (tokens.isFile && encoder.isFile) {
-                args += listOf(
-                    "--tokens=${tokens.absolutePath}",
-                    "--encoder=${encoder.absolutePath}",
-                    "--decoder=${decoder.absolutePath}",
-                    "--joiner=${joiner.absolutePath}",
-                )
+            val model = File(modelDir, "model.onnx")
+            val modelInt8 = File(modelDir, "model.int8.onnx")
+            val effectiveModel = if (model.isFile) model else modelInt8
+
+            when {
+                tokens.isFile && encoder.isFile && decoder.isFile && joiner.isFile -> {
+                    args += listOf(
+                        "--tokens=${tokens.absolutePath}",
+                        "--encoder=${encoder.absolutePath}",
+                        "--decoder=${decoder.absolutePath}",
+                        "--joiner=${joiner.absolutePath}",
+                    )
+                }
+                tokens.isFile && effectiveModel.isFile -> {
+                    if (File(modelDir, "tokens.txt").readText(Charsets.UTF_8).contains("zh") ||
+                        modelDir.name.contains("sense-voice", ignoreCase = true)
+                    ) {
+                        args += listOf(
+                            "--tokens=${tokens.absolutePath}",
+                            "--sense-voice=${effectiveModel.absolutePath}",
+                        )
+                    } else {
+                        args += listOf(
+                            "--tokens=${tokens.absolutePath}",
+                            "--paraformer=${effectiveModel.absolutePath}",
+                        )
+                    }
+                }
             }
         }
         args += wavFile.absolutePath
         return args
+    }
+
+    private interface WinUser : StdCallLibrary {
+        fun keybd_event(bVk: Byte, bScan: Byte, dwFlags: Int, dwExtraInfo: Pointer?)
+    }
+
+    private val winUser: WinUser? by lazy {
+        if (Platform.isWindows()) {
+            runCatching { Native.load("user32", WinUser::class.java) }.getOrNull()
+        } else null
+    }
+
+    private fun triggerWindowsVoiceTyping() {
+        runCatching {
+            val user = winUser ?: return@runCatching
+            val VK_LWIN: Byte = 0x5B
+            val VK_H: Byte = 0x48
+            val KEYEVENTF_KEYUP = 2
+            user.keybd_event(VK_LWIN, 0.toByte(), 0, null)
+            user.keybd_event(VK_H, 0.toByte(), 0, null)
+            user.keybd_event(VK_H, 0.toByte(), KEYEVENTF_KEYUP, null)
+            user.keybd_event(VK_LWIN, 0.toByte(), KEYEVENTF_KEYUP, null)
+        }
     }
 
     private fun writeWavFile(file: File, pcmData: ByteArray, format: AudioFormat) {
@@ -247,3 +323,6 @@ class LinuxSherpaSpeechEngine(
         }
     }
 }
+
+typealias LinuxSherpaSpeechEngine = DesktopSherpaSpeechEngine
+typealias WindowsSpeechEngine = DesktopSherpaSpeechEngine
