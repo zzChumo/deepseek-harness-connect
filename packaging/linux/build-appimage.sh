@@ -43,7 +43,7 @@ chmod 755 "$APPDIR/AppRun"
 cat > "$APPDIR/dsh-connect.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=DSH-Connect
+Name=DSH Connect
 GenericName=DeepSeek Harness Client
 Comment=Drive a DeepSeek Harness from your desktop
 Exec=dsh-connect

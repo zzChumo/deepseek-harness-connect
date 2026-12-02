@@ -143,7 +143,7 @@ ln -s /opt/dsh-connect/bin/dsh-connect "$ROOT/usr/bin/dsh-connect"
 cat > "$ROOT/usr/share/applications/dsh-connect.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=DSH-Connect
+Name=DSH Connect
 GenericName=DeepSeek Harness Client
 Comment=Drive a DeepSeek Harness from your desktop
 Exec=dsh-connect
