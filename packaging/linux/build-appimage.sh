@@ -12,8 +12,14 @@ WORK="$(mktemp -d)"
 APPDIR="$WORK/DSH-Connect.AppDir"
 
 [[ -f "$RUNTIME" ]] || { echo "AppImage runtime missing: $RUNTIME" >&2; exit 1; }
-mkdir -p "$APPDIR/usr/lib/dsh-connect/lib"
+mkdir -p "$APPDIR/usr/lib/dsh-connect/lib" "$APPDIR/usr/lib/dsh-connect/sherpa-onnx/models"
 cp -a "$APP_SRC/lib/." "$APPDIR/usr/lib/dsh-connect/lib/"
+
+if [[ -d "$PKG_DIR/cache/sherpa-onnx/linux-x64" ]]; then
+  cp -a "$PKG_DIR/cache/sherpa-onnx/linux-x64/." "$APPDIR/usr/lib/dsh-connect/sherpa-onnx/"
+  [[ -f "$PKG_DIR/cache/sherpa-onnx/model.int8.onnx" ]] && cp "$PKG_DIR/cache/sherpa-onnx/model.int8.onnx" "$APPDIR/usr/lib/dsh-connect/sherpa-onnx/models/"
+  [[ -f "$PKG_DIR/cache/sherpa-onnx/tokens.txt" ]] && cp "$PKG_DIR/cache/sherpa-onnx/tokens.txt" "$APPDIR/usr/lib/dsh-connect/sherpa-onnx/models/"
+fi
 cp "$REPO/desktop/src/main/resources/dsh-res/icon.png" "$APPDIR/dsh-connect.png"
 
 cat > "$APPDIR/AppRun" <<'LAUNCH'
@@ -37,7 +43,7 @@ chmod 755 "$APPDIR/AppRun"
 cat > "$APPDIR/dsh-connect.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=DSH-Connect
+Name=DSH Connect
 GenericName=DeepSeek Harness Client
 Comment=Drive a DeepSeek Harness from your desktop
 Exec=dsh-connect

@@ -15,6 +15,7 @@ object KeyEvent {
     const val KEYCODE_N: Int = 42
     const val KEYCODE_F: Int = 34
     const val KEYCODE_B: Int = 30
+    const val KEYCODE_M: Int = 41
     const val KEYCODE_COMMA: Int = 55
     const val KEYCODE_ESCAPE: Int = 111
 }

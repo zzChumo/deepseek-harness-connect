@@ -12,6 +12,12 @@ class Resources {
         DshRes.plural(id, quantity, DshRes.deviceLocale, formatArgs)
     fun getText(id: Int): String = getString(id)
     val configuration: Configuration = Configuration()
+
+    companion object {
+        private val systemResources = Resources()
+        @JvmStatic
+        fun getSystem(): Resources = systemResources
+    }
 }
 
 /** What the app reads from Configuration: the window width and the chosen language. */

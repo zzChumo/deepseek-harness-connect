@@ -1,4 +1,7 @@
 // Windows x86_64 port of DSH Mobile.
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 //
 // This module is the Compose Multiplatform desktop target. It reuses:
 //   * `:core` exactly as the Android app does — the protocol client, wire types and
@@ -111,29 +114,28 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/runtime/RuntimeSystem.kt",
             "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
-            // (PDF via PDFBox, HTML/terminal via JCEF, images via Skia) landed separately.
+            // (PDF via PDFBox, images via Skia, etc.) under desktop/src/main/kotlin.
             "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",
             "com/labteto/dshmobile/ui/screens/main/TerminalPanel.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/BinaryViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/CodeViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/DocumentPreview.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/FullPreview.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/ImageViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/JsonViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/MarkdownPageView.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/MediaViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/NotebookViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/OffMain.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/PdfViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewBody.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewHeader.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewIcons.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/PreviewLoader.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/PreviewParts.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/TableViews.kt",
-            "com/labteto/dshmobile/ui/screens/main/preview/TempFiles.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/WebViews.kt",
             "com/labteto/dshmobile/ui/screens/settings/HapticsPanel.kt",
+            // Android-specific WebView UI addons, in-app browser and speech recognition
+            "com/labteto/dshmobile/ui/addons/UiAddonsHost.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsWebView.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsInput.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsPolicy.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsRecovery.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsLayer.kt",
+            "com/labteto/dshmobile/ui/screens/main/browser/**",
+            "com/labteto/dshmobile/ui/voice/AndroidSpeechEngine.kt",
+            "com/labteto/dshmobile/ui/screens/main/ComposerDictation.kt",
         )
     }
     into(reusedAppSources)
@@ -213,6 +215,28 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     from(tasks.named("jar")) { into("lib") }
     from(layout.buildDirectory.dir("windows/jre")) { into("runtime") }
     from(rootProject.file("packaging/icon/DSH-Connect.ico")) { rename { "DSH-Connect-0.19.2.ico" } }
+    from(rootProject.file("packaging/icon/DSH-Connect.ico"))
+    from(rootProject.file("packaging/cache/sherpa-onnx/win-x64")) {
+        into("runtime/sherpa-onnx")
+        include("sherpa-onnx-offline.exe", "*.dll")
+    }
+    from(rootProject.file("packaging/cache/sherpa-onnx")) {
+        into("runtime/sherpa-onnx/models")
+        include("model.int8.onnx", "tokens.txt")
+    }
+    doLast {
+        // Generate app.jar with Class-Path pointing to all jars in lib/
+        val appDir = destinationDir
+        val libDir = File(appDir, "lib")
+        val jars = libDir.listFiles { _, name -> name.endsWith(".jar") }?.map { "lib/${it.name}" }?.sorted() ?: emptyList()
+        val manifest = Manifest()
+        val attrs = manifest.mainAttributes
+        attrs[Attributes.Name.MANIFEST_VERSION] = "1.0"
+        attrs[Attributes.Name.MAIN_CLASS] = "com.labteto.dshmobile.desktop.MainKt"
+        attrs[Attributes.Name.CLASS_PATH] = jars.joinToString(" ")
+        val targetJar = File(appDir, "app.jar")
+        JarOutputStream(targetJar.outputStream(), manifest).use { }
+    }
 }
 
 /** Unpacks the cached Temurin JRE and strips its versioned top directory. */

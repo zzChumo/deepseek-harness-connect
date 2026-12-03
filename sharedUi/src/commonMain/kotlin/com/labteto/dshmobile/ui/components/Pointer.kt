@@ -116,6 +116,23 @@ fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: () -> Unit): Mod
         }
     }
 
+/**
+ * Records the [PointerType] of incoming pointer events on [PointerEventPass.Initial], so
+ * long-press handlers can distinguish touch holds from mouse left-button holds (where secondary
+ * click is the desktop gesture instead).
+ */
+fun Modifier.trackPointerType(onType: (PointerType) -> Unit): Modifier = composed {
+    val current by rememberUpdatedState(onType)
+    Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.firstOrNull()?.let { current(it.type) }
+            }
+        }
+    }
+}
+
 /** How long the pointer rests on a control before its name appears: Material's own hover delay. */
 private const val HoverTooltipDelayMs = 500L
 

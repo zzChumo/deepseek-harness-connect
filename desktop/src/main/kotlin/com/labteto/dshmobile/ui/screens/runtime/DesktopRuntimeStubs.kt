@@ -2,6 +2,7 @@ package com.labteto.dshmobile.ui.screens.runtime
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.lifecycle.ViewModel
 import com.labteto.dshmobile.runtime.workspace.ProjectJob
 import com.labteto.dshmobile.runtime.workspace.ProjectOperations
@@ -56,7 +57,7 @@ fun rememberProjectStarters(
     open: Boolean,
     onStarted: () -> Unit = {},
     onCreated: (String) -> Unit = {},
-): ProjectStarters? = null
+): ProjectStarters = remember { ProjectStarters() }
 
 @Composable
 fun ProjectJobDialog(

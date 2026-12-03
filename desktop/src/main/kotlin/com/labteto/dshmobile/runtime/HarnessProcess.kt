@@ -95,22 +95,37 @@ class HarnessProcess(
                 exit.set(Outcome.Exited(code, synchronized(tail) { tail.toString() }))
                 break
             }
-            Thread.sleep(50)
+            try {
+                Thread.sleep(50)
+            } catch (_: InterruptedException) {
+                stop()
+                Thread.currentThread().interrupt()
+                return Outcome.Exited(null, synchronized(tail) { tail.toString() })
+            }
         }
 
         if (stopped.get() && ready.get() == null) {
             return Outcome.Exited(runCatching { process.exitValue() }.getOrNull(), synchronized(tail) { tail.toString() })
         }
 
-        Thread {
-            runCatching { process.waitFor() }
-            runCatching { reader.join(1000) }
-            if (ready.get() != null && !stopped.get()) {
-                onExitAfterReady(runCatching { process.exitValue() }.getOrNull(), synchronized(tail) { tail.toString() })
-            }
-        }.also { it.isDaemon = true }.start()
+        val readyOutcome = ready.get()
+        if (readyOutcome != null) {
+            Thread {
+                runCatching { process.waitFor() }
+                runCatching { reader.join(1000) }
+                if (!stopped.get()) {
+                    onExitAfterReady(runCatching { process.exitValue() }.getOrNull(), synchronized(tail) { tail.toString() })
+                }
+            }.also { it.isDaemon = true }.start()
+            return readyOutcome
+        }
 
-        return ready.get() ?: exit.get() ?: Outcome.TimedOut(synchronized(tail) { tail.toString() })
+        exit.get()?.let { return it }
+
+        // Timed out before readiness: kill the child tree so it never leaks port 3080.
+        val timedOutTail = synchronized(tail) { tail.toString() }
+        stop()
+        return Outcome.TimedOut(timedOutTail)
     }
 
     fun stop() {
@@ -123,7 +138,12 @@ class HarnessProcess(
         runCatching { process.destroy() }
         val deadline = System.currentTimeMillis() + 1500
         while (process.isAlive && System.currentTimeMillis() < deadline) {
-            Thread.sleep(50)
+            try {
+                Thread.sleep(50)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
         }
         if (process.isAlive) {
             runCatching {

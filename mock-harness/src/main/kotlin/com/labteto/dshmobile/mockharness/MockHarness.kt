@@ -114,6 +114,13 @@ class MockHarness(
     private val streamHandlers = ConcurrentHashMap<String, (JsonObject) -> List<JsonElement>>()
     fun onStream(endpoint: String, handler: (JsonObject) -> List<JsonElement>) { streamHandlers[endpoint] = handler }
 
+    /**
+     * Told each `$events/result` answer this mock accepted, after it has answered the call: the request's `eventId`
+     * and the outcome (`{kind: result, value}`, `{kind: rejected, error}` or `{kind: next}`). How a fixture that
+     * pushed a waterfall goes on with the reader's answer, as the harness's waiting tool call does.
+     */
+    @Volatile var onEventResult: ((eventId: String, outcome: JsonObject) -> Unit)? = null
+
     private val okHandlers = ConcurrentHashMap<String, (JsonElement) -> JsonElement>()
     private val binaryHandlers = ConcurrentHashMap<String, (JsonElement) -> Pair<JsonElement, ByteArray>>()
     private val failHandlers = ConcurrentHashMap<String, (JsonElement) -> RpcErrorData>()
@@ -305,6 +312,15 @@ class MockHarness(
                     if (!path.startsWith("/relay/") && !authorized) {
                         inbound.respondText(
                             """{"error":"forbidden","message":"pair this device with the relay first"}""",
+                            ContentType.Application.Json,
+                            HttpStatusCode.Forbidden,
+                        )
+                        finish()
+                    } else if (relay.refusePrivileged && path.removePrefix("/api/") in RELAY_PRIVILEGED_METHODS) {
+                        // `privilegedMethods: loopback-only`: the relay's own answer, after the bearer has been
+                        // accepted and before the call is forwarded to the harness.
+                        inbound.respondText(
+                            RELAY_PRIVILEGED_BODY,
                             ContentType.Application.Json,
                             HttpStatusCode.Forbidden,
                         )
@@ -711,6 +727,14 @@ class MockHarness(
         pendingQuestions[eventId] = PendingQuestion(sessionId, questions)
     }
 
+    /** The `eventId` and `outcome` of a well-formed `$events/result` payload (`{args: {clientId, eventId, outcome}}`). */
+    private fun eventResultOf(payload: JsonElement): Pair<String, JsonObject>? {
+        val body = ((payload as? JsonObject)?.get("args") as? JsonObject) ?: return null
+        val eventId = (body["eventId"] as? JsonPrimitive)?.contentOrNull ?: return null
+        val outcome = body["outcome"] as? JsonObject ?: return null
+        return eventId to outcome
+    }
+
     /**
      * Judge one `$events/result` payload.
      *
@@ -893,6 +917,7 @@ class MockHarness(
         if (method == EVENT_RESULT_ENDPOINT) {
             try {
                 respondJson(okEnvelope(rpcId, judgeEventResult(payload)))
+                eventResultOf(payload)?.let { (eventId, outcome) -> onEventResult?.invoke(eventId, outcome) }
             } catch (refusal: MockRefusal) {
                 respondJson(errorEnvelope(rpcId, refusal.reason, refusal.detail))
             }
@@ -1300,7 +1325,27 @@ data class RelayMode(
      * relay as a missing one.
      */
     val refuseHost: Boolean = false,
+    /**
+     * Refuse the host's desktop and filesystem methods to a paired device, as a relay running
+     * `privilegedMethods: loopback-only` does (its README recommends that for a relay on the internet).
+     *
+     * The call is answered 403 with the relay's own body once the bearer has been accepted, so the harness
+     * behind it is reachable and the mux upgrade works, and the one call a client uses to read the host's
+     * home directory (`directoryPicker/list`) is the one that fails.
+     */
+    val refusePrivileged: Boolean = false,
 )
+
+/** The relay's privileged methods a client could meet on the Connect screen: the directory picker's three. */
+internal val RELAY_PRIVILEGED_METHODS: Set<String> = setOf(
+    "directoryPicker/pick",
+    "directoryPicker/list",
+    "directoryPicker/createDirectory",
+)
+
+/** What `dsh-relay` answers (HTTP 403) for a privileged method it refuses to serve to a paired device. */
+internal const val RELAY_PRIVILEGED_BODY: String =
+    """{"error":"forbidden","message":"this method is served only to the machine running the harness"}"""
 
 /** The raw-byte file-upload route harness 0.1.3 registers beside the RPC dispatcher. */
 internal const val FILE_UPLOAD_PATH = "/api/session/uploadFileBinary"

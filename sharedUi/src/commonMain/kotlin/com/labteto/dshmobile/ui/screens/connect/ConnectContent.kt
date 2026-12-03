@@ -54,6 +54,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -152,6 +154,7 @@ import com.labteto.dshmobile.ui.components.MascotMark
 import com.labteto.dshmobile.ui.components.MascotState
 import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.onSecondaryClick
+import com.labteto.dshmobile.ui.components.trackPointerType
 import com.labteto.dshmobile.ui.components.PlatformBackHandler
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
@@ -743,6 +746,7 @@ private fun RecentHarnessCard(
         home?.let { basename(it) },
     ).joinToString(" · ")
     val interaction = remember { MutableInteractionSource() }
+    var lastPointerType by remember { mutableStateOf<androidx.compose.ui.input.pointer.PointerType?>(null) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -751,6 +755,7 @@ private fun RecentHarnessCard(
             .border(1.dp, colors.borderL2, DsShapes.block)
             // Right click opens the same menu a long press does, for a mouse.
             .onSecondaryClick { onMore() }
+            .trackPointerType { lastPointerType = it }
             .handCursor()
             .combinedClickable(
                 interactionSource = interaction,
@@ -758,8 +763,10 @@ private fun RecentHarnessCard(
                 role = Role.Button,
                 onLongClickLabel = stringResource(Res.string.connect_forget_harness),
                 onLongClick = {
-                    haptics.longPress()
-                    onMore()
+                    if (lastPointerType != androidx.compose.ui.input.pointer.PointerType.Mouse) {
+                        haptics.longPress()
+                        onMore()
+                    }
                 },
                 onClick = onConnect,
             )
@@ -1073,6 +1080,7 @@ private fun ManualSection(
     connecting: Boolean,
 ) {
     val colors = DsTheme.colors
+    val probe = LocalAddressFieldProbe.current
     Column(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
         ConnectSectionLabel(stringResource(Res.string.connect_manual_title))
         Row(
@@ -1083,7 +1091,10 @@ private fun ManualSection(
             InkTextField(
                 value = host,
                 onValueChange = onHostChange,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(
+                    if (probe != null) Modifier.onGloballyPositioned { probe.onBounds(it.boundsInWindow()) } else Modifier,
+                ),
+                focusRequester = probe?.focusRequester,
                 placeholder = stringResource(Res.string.connect_host_hint),
                 contentDescription = stringResource(Res.string.connect_host_label),
                 mono = true,

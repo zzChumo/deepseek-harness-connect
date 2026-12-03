@@ -48,6 +48,7 @@ object DesktopGraph {
     private val json: Json get() = WireJson
 
     private val singletons = ConcurrentHashMap<Class<*>, Any>()
+    private val graphLock = Any()
 
     /** The graph's Application context, also what `@ApplicationContext` parameters receive. */
     fun appContext(): Context = context
@@ -56,9 +57,12 @@ object DesktopGraph {
 
     fun <T : Any> get(type: Class<T>): T {
         singletons[type]?.let { return type.cast(it) }
-        val created = instantiate(type)
-        singletons.putIfAbsent(type, created)
-        return type.cast(singletons[type])
+        return synchronized(graphLock) {
+            singletons[type]?.let { return@synchronized type.cast(it) }
+            val created = instantiate(type)
+            singletons[type] = created
+            type.cast(created)
+        }
     }
 
     /** Returns an already-created singleton without lazily instantiating it (for shutdown hooks). */
@@ -101,6 +105,9 @@ object DesktopGraph {
         type == DataStore::class.java -> dataStore
         type == OkHttpClient::class.java -> okHttpClient
         type == Json::class.java -> json
+        type == com.labteto.dshmobile.data.StorePlatform::class.java -> com.labteto.dshmobile.di.AndroidStorePlatform(context)
+        type == com.labteto.dshmobile.connection.HarnessConnection::class.java -> get(com.labteto.dshmobile.connection.ConnectionManager::class.java)
+        type == com.labteto.dshmobile.data.LastSessionStore::class.java -> get(com.labteto.dshmobile.connection.HostsStore::class.java)
         else -> get(type)
     }
 }

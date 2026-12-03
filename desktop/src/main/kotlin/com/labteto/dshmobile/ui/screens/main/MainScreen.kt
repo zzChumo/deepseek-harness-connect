@@ -87,7 +87,7 @@ fun MainScreen(onOpenSettings: () -> Unit) {
     // A subagent the Details panel asked to show. The transcript is the chat screen's sheet, so the
     // request travels from the panel to the chat through here and is cleared once the chat has it.
     var subagentRequest by remember { mutableStateOf<String?>(null) }
-    val store = com.labteto.dshmobile.ui.rememberSessionStore()
+    val store = com.labteto.dshmobile.ui.LocalSessionStore.current
     val automationAvailable by store.automationAvailable.collectAsStateWithLifecycle()
     val toast = rememberDsToast()
     val unsupportedAutomation = stringResource(R.string.ux_b_automation_unavailable)

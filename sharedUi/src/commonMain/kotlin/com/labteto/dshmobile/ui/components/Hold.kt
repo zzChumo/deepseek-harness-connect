@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -83,6 +84,7 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
     val haptics = rememberDsHaptics()
     val currentOnHold by rememberUpdatedState(onHold)
     var pressed by remember { mutableStateOf(false) }
+    var lastPointerType by remember { mutableStateOf<PointerType?>(null) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
         animationSpec = DsAnimations.pressScale,
@@ -92,6 +94,7 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
         // A mouse's secondary button opens what a touch hold opens. First in the chain, so its
         // press is looked at before the hold gesture below sees it.
         .onSecondaryClick { currentOnHold() }
+        .trackPointerType { lastPointerType = it }
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -99,6 +102,7 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
         .pointerInput(Unit) {
             detectTapGestures(
                 onPress = {
+                    if (lastPointerType == PointerType.Mouse) return@detectTapGestures
                     // Waits out the first moments of a touch, so a drag that is really the start of a
                     // scroll does not make every bubble it passes flinch.
                     val released = withTimeoutOrNull(HOLD_FEEDBACK_DELAY_MS) { tryAwaitRelease() }
@@ -112,6 +116,7 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
                     }
                 },
                 onLongPress = {
+                    if (lastPointerType == PointerType.Mouse) return@detectTapGestures
                     haptics.longPress()
                     currentOnHold()
                 },
@@ -141,10 +146,12 @@ fun Modifier.clickableWithHold(
 ): Modifier = composed {
     val haptics = rememberDsHaptics()
     val currentOnHold by rememberUpdatedState(onHold)
+    var lastPointerType by remember { mutableStateOf<PointerType?>(null) }
     // The secondary mouse button is the hold for a pointer: right click opens the same menu, and
-    // the hand cursor says the row is clickable. Neither exists for a finger.
+    // the hand cursor says the row is clickable. Left-button hold on a mouse is ignored.
     Modifier
         .onSecondaryClick(enabled) { currentOnHold() }
+        .trackPointerType { lastPointerType = it }
         .handCursor(enabled)
         .combinedClickable(
             interactionSource = interactionSource,
@@ -153,8 +160,10 @@ fun Modifier.clickableWithHold(
             role = role,
             onLongClickLabel = holdLabel,
             onLongClick = {
-                haptics.longPress()
-                onHold()
+                if (lastPointerType != PointerType.Mouse) {
+                    haptics.longPress()
+                    onHold()
+                }
             },
             onClick = onClick,
         )

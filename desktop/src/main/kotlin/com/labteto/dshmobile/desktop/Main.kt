@@ -125,11 +125,18 @@ fun main() {
         .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
         .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
     val windowState = rememberWindowState(size = initialWindowSize())
+    val closing = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val windowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
     val shutdownAndExit: () -> Unit = {
-        runCatching {
-            DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
+        if (closing.compareAndSet(false, true)) {
+            runCatching { windowRef.get()?.isVisible = false }
+            Thread({
+                runCatching {
+                    DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
+                }
+                exitApplication()
+            }, "dsh-window-close").start()
         }
-        exitApplication()
     }
     Window(
         onCloseRequest = shutdownAndExit,
@@ -141,6 +148,7 @@ fun main() {
         undecorated = true,
         resizable = true,
     ) {
+        windowRef.set(window)
         DesktopProviders(windowState.size.width.value.toInt(), windowState.size.height.value.toInt()) {
             WindowChrome(
                 window = window,
