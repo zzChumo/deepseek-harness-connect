@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,10 +72,7 @@ fun UserBubble(
 ) {
     val colors = DsTheme.colors
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        Text(
-            text,
-            style = DsType.bubbleText,
-            color = colors.labelPrimary,
+        SelectionContainer(
             modifier = Modifier
                 .widthIn(max = minOf(525.dp, maxWidth * 0.82f))
                 // Only the bubble holds, not the empty width beside it: a press in the gutter of a
@@ -82,7 +80,13 @@ fun UserBubble(
                 .then(if (onHold != null) Modifier.holdable(holdLabel, onHold = onHold) else Modifier)
                 .background(colors.userBubble, DsShapes.bubbleUser)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+        ) {
+            Text(
+                text,
+                style = DsType.bubbleText,
+                color = colors.labelPrimary,
+            )
+        }
     }
 }
 
