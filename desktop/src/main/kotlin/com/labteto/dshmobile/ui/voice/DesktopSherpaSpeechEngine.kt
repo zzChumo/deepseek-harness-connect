@@ -79,9 +79,11 @@ class DesktopSherpaSpeechEngine(
                 if (!cancelled.get()) {
                     val rawBytes = pcmOut.toByteArray()
                     val pcmBytes = resampleTo16kMono(rawBytes, captureFormat)
-                    if (pcmBytes.isNotEmpty()) {
-                        processAudioWithSherpa(pcmBytes, targetFormat, language, listener)
+                    if (pcmBytes.isNotEmpty() && isEffectiveSpeech(pcmBytes)) {
+                        val boosted = applyAutoGain(pcmBytes)
+                        processAudioWithSherpa(boosted, targetFormat, language, listener)
                     } else {
+                        DesktopRuntime.logEvent("desktop speech: audio was silent or below speech energy threshold (size=${rawBytes.size})")
                         EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
                     }
                 }
@@ -97,7 +99,6 @@ class DesktopSherpaSpeechEngine(
         if (stopped.compareAndSet(false, true)) {
             recordingLine.get()?.let { line ->
                 runCatching { line.stop() }
-                runCatching { line.close() }
             }
         }
     }
@@ -317,35 +318,55 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun mapSenseVoiceLanguage(language: String?): String {
-        val code = language?.trim()?.lowercase()?.split('-', '_')?.firstOrNull() ?: return "auto"
-        return when (code) {
-            "zh", "en", "ja", "ko", "yue" -> code
-            else -> "auto"
+        val code = language?.trim()?.lowercase()?.split('-', '_')?.firstOrNull()
+        if (code != null) {
+            when (code) {
+                "zh", "en", "ja", "ko", "yue" -> return code
+            }
+        }
+        val sysLang = java.util.Locale.getDefault().language.lowercase()
+        return when (sysLang) {
+            "zh", "en", "ja", "ko" -> sysLang
+            else -> "zh" // Default to Chinese in Chinese DSH Connect environment rather than "auto"
         }
     }
 
     private fun parseSherpaOutput(output: String, wavPath: String): String {
         val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        var resultText = ""
         for (line in lines) {
             if (line.startsWith("{") && line.endsWith("}")) {
                 val parsed = runCatching {
                     Json.parseToJsonElement(line).jsonObject["text"]?.jsonPrimitive?.contentOrNull
                 }.getOrNull()
                 if (parsed != null) {
-                    return parsed.replace(Regex("<\\|[^|]+\\|>"), "").trim()
+                    resultText = parsed.replace(Regex("<\\|[^|]+\\|>"), "").trim()
+                    break
                 }
             }
         }
-        val filtered = lines.filterNot { line ->
-            line == wavPath ||
-                line == "----" ||
-                line.startsWith("[") ||
-                line.startsWith("num threads:", ignoreCase = true) ||
-                line.startsWith("decoding method:", ignoreCase = true) ||
-                line.startsWith("Elapsed seconds:", ignoreCase = true) ||
-                line.startsWith("Real time factor", ignoreCase = true)
+        if (resultText.isEmpty()) {
+            val filtered = lines.filterNot { line ->
+                line == wavPath ||
+                    line == "----" ||
+                    line.startsWith("[") ||
+                    line.startsWith("num threads:", ignoreCase = true) ||
+                    line.startsWith("decoding method:", ignoreCase = true) ||
+                    line.startsWith("Elapsed seconds:", ignoreCase = true) ||
+                    line.startsWith("Real time factor", ignoreCase = true)
+            }
+            resultText = filtered.lastOrNull().orEmpty().replace(Regex("<\\|[^|]+\\|>"), "").trim()
         }
-        return filtered.lastOrNull().orEmpty().replace(Regex("<\\|[^|]+\\|>"), "").trim()
+
+        // Clean out known silence hallucinations (single punctuation mark, filler tokens)
+        val stripped = resultText.trim()
+        if (stripped in listOf(".", "。", ",", "，", "?", "？", "!", "！", "그.", "그", "어.", "어", "...")) {
+            return ""
+        }
+        if (stripped.all { it in ".,?!~`@#$%^&*()_+-=[]{}|;:'\"<>/\\ \t\r\n\u3002\uFF0C\uFF1F\uFF01\u3001" }) {
+            return ""
+        }
+        return stripped
     }
 
     private fun openMicrophoneLine(): Pair<TargetDataLine, AudioFormat>? {
@@ -356,36 +377,114 @@ class DesktopSherpaSpeechEngine(
             AudioFormat(48000.0f, 16, 2, true, false),
             AudioFormat(44100.0f, 16, 2, true, false),
         )
+        // 1. Try AudioSystem.getTargetDataLine(fmt) directly
         for (fmt in candidates) {
-            val info = DataLine.Info(TargetDataLine::class.java, fmt)
             val line = runCatching {
-                (AudioSystem.getLine(info) as? TargetDataLine)?.apply {
+                AudioSystem.getTargetDataLine(fmt).apply {
                     open(fmt)
                     start()
                 }
             }.getOrNull()
             if (line != null) return line to fmt
         }
+        // 2. Try iterating through all available input Mixers
+        for (mixerInfo in AudioSystem.getMixerInfo()) {
+            val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
+            for (fmt in candidates) {
+                val info = DataLine.Info(TargetDataLine::class.java, fmt)
+                if (!mixer.isLineSupported(info)) continue
+                val line = runCatching {
+                    (mixer.getLine(info) as? TargetDataLine)?.apply {
+                        open(fmt)
+                        start()
+                    }
+                }.getOrNull()
+                if (line != null) return line to fmt
+            }
+        }
         return null
+    }
+
+    private fun isEffectiveSpeech(pcmData: ByteArray): Boolean {
+        // Minimum duration: at least 0.3 seconds (4800 samples * 2 bytes = 9600 bytes)
+        if (pcmData.size < 9600) return false
+        var maxPeak = 0
+        var activeSamples = 0
+        for (i in 0 until pcmData.size step 2) {
+            val s = ((pcmData[i].toInt() and 0xFF) or (pcmData[i + 1].toInt() shl 8)).toShort()
+            val abs = Math.abs(s.toInt())
+            if (abs > maxPeak) maxPeak = abs
+            if (abs > 500) activeSamples++
+        }
+        return maxPeak >= 600 && activeSamples >= 150
+    }
+
+    private fun applyAutoGain(pcmData: ByteArray): ByteArray {
+        var maxPeak = 0
+        for (i in 0 until pcmData.size step 2) {
+            val s = ((pcmData[i].toInt() and 0xFF) or (pcmData[i + 1].toInt() shl 8)).toShort()
+            val abs = Math.abs(s.toInt())
+            if (abs > maxPeak) maxPeak = abs
+        }
+        if (maxPeak < 400) return pcmData
+        val targetPeak = 24000
+        val factor = (targetPeak.toDouble() / maxPeak.toDouble()).coerceIn(1.0, 5.0)
+        if (factor <= 1.05) return pcmData
+        val out = ByteArray(pcmData.size)
+        for (i in 0 until pcmData.size step 2) {
+            val s = ((pcmData[i].toInt() and 0xFF) or (pcmData[i + 1].toInt() shl 8)).toShort()
+            val amplified = (s * factor).toInt().coerceIn(-32768, 32767).toShort()
+            out[i] = (amplified.toInt() and 0xFF).toByte()
+            out[i + 1] = ((amplified.toInt() ushr 8) and 0xFF).toByte()
+        }
+        return out
     }
 
     private fun resampleTo16kMono(rawBytes: ByteArray, srcFormat: AudioFormat): ByteArray {
         val channels = srcFormat.channels.coerceAtLeast(1)
         val srcRate = srcFormat.sampleRate.toInt()
-        if (srcRate == 16000 && channels == 1) return rawBytes
         val frameSize = 2 * channels
         val frameCount = rawBytes.size / frameSize
         if (frameCount <= 0) return ByteArray(0)
+
+        // Downmix stereo to mono:
+        // Do NOT average (ch0+ch1)/2 on laptop array microphones because differential phase
+        // causes destructive phase cancellation. Take channel 0, or channel with higher peak.
         val mono = ShortArray(frameCount)
+        var ch0Peak = 0
+        var ch1Peak = 0
         for (i in 0 until frameCount) {
-            var sum = 0
-            for (ch in 0 until channels) {
-                val idx = i * frameSize + ch * 2
-                val s = (rawBytes[idx].toInt() and 0xFF) or (rawBytes[idx + 1].toInt() shl 8)
-                sum += s.toShort().toInt()
+            val idx0 = i * frameSize
+            val s0 = ((rawBytes[idx0].toInt() and 0xFF) or (rawBytes[idx0 + 1].toInt() shl 8)).toShort()
+            val abs0 = Math.abs(s0.toInt())
+            if (abs0 > ch0Peak) ch0Peak = abs0
+
+            if (channels > 1) {
+                val idx1 = i * frameSize + 2
+                val s1 = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort()
+                val abs1 = Math.abs(s1.toInt())
+                if (abs1 > ch1Peak) ch1Peak = abs1
             }
-            mono[i] = (sum / channels).toShort()
+            mono[i] = s0
         }
+
+        if (channels > 1 && ch0Peak < 300 && ch1Peak >= 300) {
+            for (i in 0 until frameCount) {
+                val idx1 = i * frameSize + 2
+                mono[i] = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort()
+            }
+        }
+
+        if (srcRate == 16000) {
+            val out = ByteArray(frameCount * 2)
+            for (i in 0 until frameCount) {
+                val sample = mono[i]
+                out[i * 2] = (sample.toInt() and 0xFF).toByte()
+                out[i * 2 + 1] = ((sample.toInt() ushr 8) and 0xFF).toByte()
+            }
+            return out
+        }
+
         val dstCount = ((frameCount.toLong() * 16000L) / srcRate).toInt().coerceAtLeast(1)
         val out = ByteArray(dstCount * 2)
         val ratio = srcRate.toDouble() / 16000.0
