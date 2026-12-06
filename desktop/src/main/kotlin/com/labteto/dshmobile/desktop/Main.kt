@@ -184,18 +184,22 @@ fun main() {
         undecorated = true,
         resizable = true,
         onPreviewKeyEvent = { event ->
-            val shortcut = matchAppShortcut(
-                key = event.key,
-                ctrl = event.isCtrlPressed,
-                shift = event.isShiftPressed,
-                alt = event.isAltPressed,
-                meta = event.isMetaPressed,
-            )
-            if (shortcut != null) {
-                if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
-                true
-            } else {
+            if (com.labteto.dshmobile.ui.screens.main.DesktopTerminalFocus.active) {
                 false
+            } else {
+                val shortcut = matchAppShortcut(
+                    key = event.key,
+                    ctrl = event.isCtrlPressed,
+                    shift = event.isShiftPressed,
+                    alt = event.isAltPressed,
+                    meta = event.isMetaPressed,
+                )
+                if (shortcut != null) {
+                    if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
+                    true
+                } else {
+                    false
+                }
             }
         },
     ) {
