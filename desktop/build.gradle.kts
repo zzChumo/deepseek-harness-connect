@@ -115,7 +115,6 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
             // (PDF via PDFBox, images via Skia, etc.) under desktop/src/main/kotlin.
-            "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",
             "com/labteto/dshmobile/ui/screens/main/TerminalPanel.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/BinaryViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/DocumentPreview.kt",
