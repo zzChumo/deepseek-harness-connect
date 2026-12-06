@@ -31,6 +31,7 @@ ICON_ICO=${ICON_ICO:-$PKG_DIR/icon/DSH-Connect.ico}
 # ------------------------------------------------------------------ defaults --
 PRODUCT_VERSION=${PRODUCT_VERSION:-0.0.0-test}
 VI_VERSION=${VI_VERSION:-0.0.0.0}
+COMPRESSOR=${COMPRESSOR:-zlib}
 JRE_URL=${JRE_URL:-https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse}
 JRE_ZIP=${JRE_ZIP:-$CACHE_DIR/temurin17-jre-win-x64.zip}
 JRE_SHA_FILE=${JRE_SHA_FILE:-$JRE_ZIP.sha256}
@@ -389,9 +390,10 @@ PAYLOAD_KB=$(du -sk "$APP_STAGE" | cut -f1)
 log "staged app/: $PAYLOAD_FILES files, ${PAYLOAD_KB} KiB"
 
 # 2) compile installer ----------------------------------------------------------
-log "compiling NSIS installer (64-bit stub, LZMA solid)..."
+log "compiling NSIS installer (64-bit stub, ${COMPRESSOR} solid)..."
 START=$SECONDS
 makensis -V3 \
+  -DCOMPRESSOR="$COMPRESSOR" \
   -DSTAGE_DIR="$STAGE_DIR" \
   -DOUTFILE="$OUT_FILE" \
   -DPRODUCT_VERSION="$PRODUCT_VERSION" \
