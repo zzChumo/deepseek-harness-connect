@@ -262,7 +262,6 @@ private fun applyX11AppClassName(name: String = "DSH-Connect") {
 
 @Composable
 private fun DesktopRoot(windowSize: DpSize) {
-    if (System.getProperty("dsh.probe") == "7") { ProbeDrawer(); return }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     androidx.compose.runtime.LaunchedEffect(Unit) {
         DesktopRuntime.logStartup(

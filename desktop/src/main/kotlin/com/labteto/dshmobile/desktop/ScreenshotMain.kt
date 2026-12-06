@@ -17,10 +17,9 @@ fun main(args: Array<String>) {
     // The lifecycle registry insists on being touched from the AWT main thread, exactly like the
     // real window; render inside the event thread so the smoke path matches the app path.
     javax.swing.SwingUtilities.invokeAndWait {
-        val drawerProbe = System.getProperty("probe.drawer") == "1"
         val scene = ImageComposeScene(width = 1280, height = 860, density = Density(1f)) {
             DesktopProviders(1280, 860) {
-                if (drawerProbe) ProbeDrawerAuto() else AppRoot()
+                AppRoot()
             }
         }
         try {
