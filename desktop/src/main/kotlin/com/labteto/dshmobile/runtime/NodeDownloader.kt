@@ -1,6 +1,7 @@
 package com.labteto.dshmobile.runtime
 
 import com.labteto.dshmobile.desktop.DesktopRuntime
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -52,7 +53,10 @@ object NodeDownloader {
         runtimeDir: File,
         onLog: (String) -> Unit = { DesktopRuntime.logEvent(it) },
         onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit = { _, _ -> },
+        isCancelled: () -> Boolean = { false },
+        onConnection: (HttpURLConnection?) -> Unit = {},
     ): String? {
+        if (isCancelled()) throw CancellationException("Node resolution cancelled")
         systemNode(onLog)?.let {
             onLog("local harness: using system node ($it)")
             return it
@@ -61,7 +65,7 @@ object NodeDownloader {
             onLog("local harness: using bundled node ($it)")
             return it
         }
-        return downloadNode(runtimeDir, onLog, onProgress)
+        return downloadNode(runtimeDir, onLog, onProgress, isCancelled, onConnection)
     }
 
     /** The npm command to pair with [node], preferring an npm next to a downloaded/bundled node. */
@@ -179,6 +183,8 @@ object NodeDownloader {
         runtimeDir: File,
         onLog: (String) -> Unit,
         onProgress: (bytesDone: Long, bytesTotal: Long) -> Unit,
+        isCancelled: () -> Boolean,
+        onConnection: (HttpURLConnection?) -> Unit,
     ): String? {
         if (!isWindows) return null
         runtimeDir.mkdirs()
@@ -186,14 +192,16 @@ object NodeDownloader {
         val target = File(runtimeDir, "node")
         val staging = File(runtimeDir, "node.tmp")
         for (url in nodeArchiveUrls()) {
+            if (isCancelled()) throw CancellationException("Node download cancelled")
             onLog("local harness: downloading Node.js $NODE_VERSION from $url")
             try {
                 dest.delete()
                 staging.deleteRecursively()
-                download(url, dest, onProgress)
+                download(url, dest, onProgress, isCancelled, onConnection)
+                if (isCancelled()) throw CancellationException("Node download cancelled")
                 onLog("local harness: extracting Node.js archive")
                 staging.mkdirs()
-                extractZip(dest, staging)
+                extractZip(dest, staging, isCancelled)
                 dest.delete()
                 if (!File(staging, "node.exe").isFile) {
                     staging.deleteRecursively()
@@ -206,19 +214,32 @@ object NodeDownloader {
                 }
                 val exe = File(target, "node.exe").takeIf { it.isFile }?.absolutePath
                 if (exe != null) return exe
+            } catch (e: CancellationException) {
+                runCatching { dest.delete() }
+                runCatching { staging.deleteRecursively() }
+                throw e
             } catch (e: Exception) {
                 runCatching { dest.delete() }
                 runCatching { staging.deleteRecursively() }
+                if (isCancelled()) throw CancellationException("Node download cancelled")
                 onLog("local harness: node download failed from $url: ${e.message}")
             }
         }
         return null
     }
 
-    private fun download(url: String, dest: File, onProgress: (Long, Long) -> Unit) {
+    private fun download(
+        url: String,
+        dest: File,
+        onProgress: (Long, Long) -> Unit,
+        isCancelled: () -> Boolean,
+        onConnection: (HttpURLConnection?) -> Unit,
+    ) {
         dest.parentFile?.mkdirs()
         val conn = URL(url).openConnection() as HttpURLConnection
+        onConnection(conn)
         try {
+            if (isCancelled()) throw CancellationException("Node download cancelled")
             conn.instanceFollowRedirects = true
             conn.connectTimeout = 30_000
             conn.readTimeout = 300_000
@@ -233,6 +254,7 @@ object NodeDownloader {
                 FileOutputStream(dest).use { output ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        if (isCancelled()) throw CancellationException("Node download cancelled")
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
@@ -246,16 +268,18 @@ object NodeDownloader {
                 }
             }
         } finally {
+            onConnection(null)
             conn.disconnect()
         }
     }
 
-    private fun extractZip(zip: File, target: File) {
+    private fun extractZip(zip: File, target: File, isCancelled: () -> Boolean) {
         val targetCanonical = target.canonicalFile.toPath()
         ZipFile(zip).use { zf ->
             val prefix = zf.entries().asSequence().map { it.name }.firstOrNull()
                 ?.substringBefore('/')?.plus("/") ?: ""
             for (entry in zf.entries()) {
+                if (isCancelled()) throw CancellationException("Node extract cancelled")
                 val name = entry.name.removePrefix(prefix)
                 if (name.isEmpty()) continue
                 val out = File(target, name)
@@ -269,7 +293,15 @@ object NodeDownloader {
                 }
                 out.parentFile?.mkdirs()
                 zf.getInputStream(entry).use { input ->
-                    FileOutputStream(out).use { output -> input.copyTo(output) }
+                    FileOutputStream(out).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            if (isCancelled()) throw CancellationException("Node extract cancelled")
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                        }
+                    }
                 }
             }
         }

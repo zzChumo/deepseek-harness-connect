@@ -30,11 +30,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -46,13 +56,20 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.ui.components.DsToastHost
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.components.rememberDsToast
+import com.labteto.dshmobile.ui.input.AppShortcut
+import com.labteto.dshmobile.ui.input.LocalShortcutRouter
+import com.labteto.dshmobile.ui.input.matchAppShortcut
 import com.labteto.dshmobile.ui.theme.DsTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -113,17 +130,67 @@ fun MainScreen(onOpenSettings: () -> Unit) {
         scope.launch { reveal.animateTo(if (open) 1f else 0f, PanelSpring, initialVelocity = velocity) }
     }
 
+    val router = LocalShortcutRouter.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOpenSettings = rememberUpdatedState(onOpenSettings)
+
+    LaunchedEffect(drawerOpen, lifecycleOwner) {
+        if (!drawerOpen) return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                store.refreshSessionsIfStale()
+                delay(DrawerSyncPeriodMs)
+            }
+        }
+    }
+
+    LaunchedEffect(router) {
+        router.events.collect { shortcut ->
+            when (shortcut) {
+                AppShortcut.NewSession, AppShortcut.SearchSessions -> drawerOpen = true
+                AppShortcut.ToggleSessionList -> drawerOpen = !drawerOpen
+                AppShortcut.FocusComposer -> drawerOpen = false
+                AppShortcut.OpenSettings -> currentOpenSettings.value()
+                AppShortcut.ToggleDictation -> Unit
+            }
+        }
+    }
+
     // Windows port: the Material3 drawer kept the sheet at a stale offset after a window resize
     // (the owner's half-open drawer, fixed only by a click). The desktop copy therefore draws the
     // drawer itself: an overlay panel whose width and offsets are recomputed on every layout, so a
-    // maximise/restore can never leave it stale. Same look: scrim, 90% sheet, slide-in from left.
-    Box(Modifier.fillMaxSize()) {
+    // maximise/restore can never leave it stale.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                val shortcut = matchAppShortcut(
+                    key = event.key,
+                    ctrl = event.isCtrlPressed,
+                    shift = event.isShiftPressed,
+                    alt = event.isAltPressed,
+                    meta = event.isMetaPressed,
+                )
+                when {
+                    shortcut != null -> {
+                        if (event.type == KeyEventType.KeyDown) router.post(shortcut)
+                        true
+                    }
+                    event.key == Key.Escape && event.type == KeyEventType.KeyDown && (drawerOpen || detailsOpen) -> {
+                        if (detailsOpen) settleDetails(false) else drawerOpen = false
+                        true
+                    }
+                    else -> false
+                }
+            },
+    ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             // Most of a phone's width, but never the whole of it: the strip of chat left showing is
             // what you tap to go back, and on a narrow phone a fixed 300dp left a 60dp sliver.
             val detailsWidth = min(maxWidth * 0.88f, 380.dp)
+            val drawerWidth = min(maxWidth * DrawerWidthFraction, MaxDrawerWidth)
             val panelPx = with(density) { detailsWidth.toPx() }
             // Desktop windows are far wider than the phone layout was drawn for: keep the chat at a
             // comfortable reading width instead of stretching it to both edges.
@@ -132,10 +199,10 @@ fun MainScreen(onOpenSettings: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(detailsOpen, panelPx) {
-                        val width = size.width.toFloat()
+                    .pointerInput(detailsOpen, panelPx, maxWidth, rtl) {
                         val edgeBandPx = 28.dp.toPx()
                         awaitEachGesture {
+                            val width = size.width.toFloat()
                             val down = awaitFirstDown(requireUnconsumed = false)
                             // Measured from the panel's own edge, so the same code serves RTL, where
                             // the panel and its edge band sit on the left.
@@ -265,33 +332,33 @@ fun MainScreen(onOpenSettings: () -> Unit) {
                 }
                 DsToastHost(toast, Modifier.align(Alignment.TopCenter))
             }
-        }
-        if (drawerOpen) {
-            Box(
-                Modifier.fillMaxSize().background(DsTheme.colors.overlayMask)
-                    .pointerInput(Unit) { detectTapGestures { drawerOpen = false } },
-            )
-        }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = drawerOpen,
-            enter = androidx.compose.animation.slideInHorizontally(initialOffsetX = { -it }),
-            exit = androidx.compose.animation.slideOutHorizontally(targetOffsetX = { -it }),
-            modifier = Modifier.align(Alignment.CenterStart),
-        ) {
-            androidx.compose.foundation.layout.Column(
-                Modifier.fillMaxHeight().fillMaxWidth(DrawerWidthFraction)
-                    .background(DsTheme.colors.sidebar)
-                    .pointerInput(Unit) { detectTapGestures { } },
-            ) {
-                ChatListDrawer(
-                    onClose = { drawerOpen = false },
-                    onOpenSettings = onOpenSettings,
-                    onOpenAutomations = {
-                        automationSession = null
-                        automationsOpen = true
-                        drawerOpen = false
-                    },
+            if (drawerOpen) {
+                Box(
+                    Modifier.fillMaxSize().background(DsTheme.colors.overlayMask)
+                        .pointerInput(Unit) { detectTapGestures { drawerOpen = false } },
                 )
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                visible = drawerOpen,
+                enter = androidx.compose.animation.slideInHorizontally(initialOffsetX = { -it }),
+                exit = androidx.compose.animation.slideOutHorizontally(targetOffsetX = { -it }),
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxHeight().width(drawerWidth)
+                        .background(DsTheme.colors.sidebar)
+                        .pointerInput(Unit) { detectTapGestures { } },
+                ) {
+                    ChatListDrawer(
+                        onClose = { drawerOpen = false },
+                        onOpenSettings = onOpenSettings,
+                        onOpenAutomations = {
+                            automationSession = null
+                            automationsOpen = true
+                            drawerOpen = false
+                        },
+                    )
+                }
             }
         }
     }
@@ -312,3 +379,9 @@ private const val BackPeek = 0.4f
 
 /** The chat list keeps a sliver of the conversation visible, so the scrim has somewhere to be tapped. */
 private const val DrawerWidthFraction = 0.9f
+
+/** Cap the session drawer on desktop monitors so it does not span the whole window. */
+private val MaxDrawerWidth = 360.dp
+
+/** How often to refresh stale session metadata while the session list stays open. */
+private const val DrawerSyncPeriodMs = 15_000L

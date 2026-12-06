@@ -11,8 +11,37 @@ import java.io.File
  */
 class ContentResolver {
 
-    fun getType(uri: Uri): String? =
-        runCatching { java.net.URLConnection.guessContentTypeFromName(uri.getPath()) }.getOrNull()
+    fun getType(uri: Uri): String? {
+        val path = uri.getPath() ?: return null
+        val ext = File(path).extension.lowercase()
+        val known = EXTENSION_MIME[ext]
+        if (known != null) return known
+        return runCatching { java.net.URLConnection.guessContentTypeFromName(path) }.getOrNull()
+    }
+
+    companion object {
+        private val EXTENSION_MIME = mapOf(
+            "webp" to "image/webp",
+            "avif" to "image/avif",
+            "heic" to "image/heic",
+            "heif" to "image/heif",
+            "png" to "image/png",
+            "jpg" to "image/jpeg",
+            "jpeg" to "image/jpeg",
+            "gif" to "image/gif",
+            "bmp" to "image/bmp",
+            "svg" to "image/svg+xml",
+            "ico" to "image/x-icon",
+            "pdf" to "application/pdf",
+            "md" to "text/markdown",
+            "json" to "application/json",
+            "yaml" to "application/yaml",
+            "yml" to "application/yaml",
+            "csv" to "text/csv",
+            "txt" to "text/plain",
+            "zip" to "application/zip",
+        )
+    }
 
     fun openInputStream(uri: Uri): java.io.InputStream? =
         runCatching { uri.getPath()?.let { path -> java.io.FileInputStream(path) } }.getOrNull()

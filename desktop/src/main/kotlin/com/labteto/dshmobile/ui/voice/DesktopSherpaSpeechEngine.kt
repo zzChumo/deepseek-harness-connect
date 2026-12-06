@@ -34,87 +34,133 @@ class DesktopSherpaSpeechEngine(
 
     override val available: Boolean = true
 
-    private val stopped = AtomicBoolean(false)
-    private val cancelled = AtomicBoolean(false)
-    private val recordingLine = AtomicReference<TargetDataLine?>()
-    private val recordingThread = AtomicReference<Thread?>()
-    private val activeProcess = AtomicReference<Process?>()
+    private class TakeSession {
+        val stopped = AtomicBoolean(false)
+        val cancelled = AtomicBoolean(false)
+        val recordingLine = AtomicReference<TargetDataLine?>()
+        val recordingThread = AtomicReference<Thread?>()
+        val activeProcess = AtomicReference<Process?>()
+
+        fun stopListening() {
+            if (stopped.compareAndSet(false, true)) {
+                recordingLine.get()?.let { line -> runCatching { line.stop() } }
+            }
+        }
+
+        fun cancel() {
+            stopped.set(true)
+            cancelled.set(true)
+            recordingLine.getAndSet(null)?.let { line ->
+                runCatching { line.stop() }
+                runCatching { line.close() }
+            }
+            recordingThread.getAndSet(null)?.interrupt()
+            activeProcess.getAndSet(null)?.let { p ->
+                runCatching { p.descendants().forEach { it.destroyForcibly() } }
+                runCatching { p.destroyForcibly() }
+            }
+        }
+    }
+
+    private val currentTake = AtomicReference<TakeSession?>()
 
     override fun start(language: String?, listener: SpeechListener) {
-        cancel()
-        stopped.set(false)
-        cancelled.set(false)
+        val take = TakeSession()
+        currentTake.getAndSet(take)?.cancel()
 
         val targetFormat = AudioFormat(16000.0f, 16, 1, true, false)
-        val opened = openMicrophoneLine()
-        if (opened == null) {
-            DesktopRuntime.logEvent("desktop speech engine: cannot open microphone target data line")
-            EventQueue.invokeLater { listener.onProblem(DictationProblem.Audio) }
-            return
-        }
-        val (line, captureFormat) = opened
-        recordingLine.set(line)
-
-        // Immediately notify listener that engine is ready and listening — eliminates the 10s "preparing" freeze
-        EventQueue.invokeLater { listener.onReady() }
-
-        val pcmOut = ByteArrayOutputStream()
         val thread = Thread({
+            if (take.cancelled.get()) return@Thread
+
+            // Resolve binary and model upfront so we never record audio only to discard it.
+            val sherpaBin = findSherpaBinary()
+            val modelDir = if (sherpaBin != null) findSherpaModelDir() else null
+            if (take.cancelled.get()) return@Thread
+
+            if (sherpaBin == null || modelDir == null) {
+                if (Platform.isWindows()) {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx unavailable on Windows (bin=$sherpaBin, model=$modelDir); triggering native Windows Voice Typing (Win+H)")
+                    triggerWindowsVoiceTyping()
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onResults(emptyList())
+                    }
+                } else {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx unavailable (bin=$sherpaBin, model=$modelDir)")
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onProblem(DictationProblem.Service)
+                    }
+                }
+                return@Thread
+            }
+
+            val opened = openMicrophoneLine()
+            if (opened == null) {
+                DesktopRuntime.logEvent("desktop speech engine: cannot open microphone target data line")
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.Audio)
+                }
+                return@Thread
+            }
+            val (line, captureFormat) = opened
+            if (take.cancelled.get()) {
+                runCatching { line.stop() }
+                runCatching { line.close() }
+                return@Thread
+            }
+            take.recordingLine.set(line)
+
+            // Notify listener that engine is ready and listening
+            EventQueue.invokeLater {
+                if (!take.cancelled.get()) listener.onReady()
+            }
+
+            val pcmOut = ByteArrayOutputStream()
             val buffer = ByteArray(4096)
             try {
-                while (!stopped.get() && line.isOpen) {
+                while (!take.stopped.get() && !take.cancelled.get() && line.isOpen) {
                     val read = line.read(buffer, 0, buffer.size)
                     if (read > 0) {
                         pcmOut.write(buffer, 0, read)
                         val fraction = calculateRmsLevel(buffer, read)
+                        // DictationController normalizes rmsDb in [-2f, 10f] via (rmsDb + 2f) / 12f
+                        val rmsDb = -2f + fraction * 12f
                         EventQueue.invokeLater {
-                            if (!stopped.get()) listener.onLevel(fraction)
+                            if (!take.stopped.get() && !take.cancelled.get()) listener.onLevel(rmsDb)
                         }
                     }
                 }
             } catch (_: Exception) {
             } finally {
+                take.recordingLine.compareAndSet(line, null)
                 runCatching { line.stop() }
                 runCatching { line.close() }
-                if (!cancelled.get()) {
+                if (!take.cancelled.get()) {
                     val rawBytes = pcmOut.toByteArray()
                     val pcmBytes = resampleTo16kMono(rawBytes, captureFormat)
                     if (pcmBytes.isNotEmpty() && isEffectiveSpeech(pcmBytes)) {
                         val boosted = applyAutoGain(pcmBytes)
-                        processAudioWithSherpa(boosted, targetFormat, language, listener)
+                        processAudioWithSherpa(take, sherpaBin, modelDir, boosted, targetFormat, language, listener)
                     } else {
                         DesktopRuntime.logEvent("desktop speech: audio was silent or below speech energy threshold (size=${rawBytes.size})")
-                        EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                        EventQueue.invokeLater {
+                            if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
+                        }
                     }
                 }
             }
         }, "dsh-desktop-sherpa-recorder")
 
-        recordingThread.set(thread)
+        take.recordingThread.set(thread)
         thread.isDaemon = true
         thread.start()
     }
 
     override fun stopListening() {
-        if (stopped.compareAndSet(false, true)) {
-            recordingLine.get()?.let { line ->
-                runCatching { line.stop() }
-            }
-        }
+        currentTake.get()?.stopListening()
     }
 
     override fun cancel() {
-        stopped.set(true)
-        cancelled.set(true)
-        recordingLine.getAndSet(null)?.let { line ->
-            runCatching { line.stop() }
-            runCatching { line.close() }
-        }
-        recordingThread.getAndSet(null)?.interrupt()
-        activeProcess.getAndSet(null)?.let { p ->
-            runCatching { p.descendants().forEach { it.destroyForcibly() } }
-            runCatching { p.destroyForcibly() }
-        }
+        currentTake.getAndSet(null)?.cancel()
     }
 
     override fun release() {
@@ -135,6 +181,9 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun processAudioWithSherpa(
+        take: TakeSession,
+        sherpaBin: String,
+        modelDir: File,
         pcmData: ByteArray,
         format: AudioFormat,
         language: String?,
@@ -142,25 +191,8 @@ class DesktopSherpaSpeechEngine(
     ) {
         val wavFile = File(DesktopRuntime.cacheDir, "dictation-${System.currentTimeMillis()}.wav")
         try {
+            if (take.cancelled.get()) return
             writeWavFile(wavFile, pcmData, format)
-            val sherpaBin = findSherpaBinary()
-            if (sherpaBin == null) {
-                if (Platform.isWindows()) {
-                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx not found on Windows; falling back to native Windows Voice Typing (Win+H)")
-                    triggerWindowsVoiceTyping()
-                    EventQueue.invokeLater { listener.onEndOfSpeech() }
-                    return
-                }
-                DesktopRuntime.logEvent("desktop speech: sherpa-onnx binary not found; please install sherpa-onnx")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.Service) }
-                return
-            }
-            val modelDir = findSherpaModelDir()
-            if (modelDir == null) {
-                DesktopRuntime.logEvent("desktop speech: sherpa-onnx model dir not found")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.Service) }
-                return
-            }
             val cmd = buildSherpaCommand(sherpaBin, modelDir, wavFile, language)
             DesktopRuntime.logEvent("desktop speech: running ${cmd.joinToString(" ")}")
             val pb = ProcessBuilder(cmd).redirectErrorStream(true)
@@ -171,29 +203,44 @@ class DesktopSherpaSpeechEngine(
                 }
             }
             val proc = pb.start()
-            activeProcess.set(proc)
+            take.activeProcess.set(proc)
+            if (take.cancelled.get()) {
+                runCatching { proc.destroyForcibly() }
+                return
+            }
 
             val output = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
             val code = proc.waitFor()
-            activeProcess.set(null)
+            take.activeProcess.compareAndSet(proc, null)
+            if (take.cancelled.get()) return
 
             if (code == 0 && output.isNotEmpty()) {
                 val text = parseSherpaOutput(output, wavFile.absolutePath)
                 if (text.isNotBlank()) {
-                    EventQueue.invokeLater { listener.onResults(listOf(text)) }
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onResults(listOf(text))
+                    }
                 } else {
                     DesktopRuntime.logEvent("desktop speech: empty recognition result; raw output: $output")
-                    EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
+                    }
                 }
             } else {
                 DesktopRuntime.logEvent("desktop speech recognition failed (exit $code): $output")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
+                }
             }
         } catch (e: Exception) {
-            DesktopRuntime.logEvent("desktop speech error: ${e.message}")
-            EventQueue.invokeLater { listener.onProblem(DictationProblem.Failed) }
+            if (!take.cancelled.get()) {
+                DesktopRuntime.logEvent("desktop speech error: ${e.message}")
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.Failed)
+                }
+            }
         } finally {
-            wavFile.delete()
+            runCatching { wavFile.delete() }
         }
     }
 
@@ -228,9 +275,12 @@ class DesktopSherpaSpeechEngine(
         for (c in candidates) {
             if (c.isFile && c.canExecute()) return c.absolutePath
         }
+        val pathEnv = System.getenv("PATH") ?: System.getenv("Path") ?: ""
+        val pathDirs = pathEnv.split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
         for (cmd in listOf("sherpa-onnx-offline$ext", "sherpa-onnx$ext")) {
-            if (runCatching { ProcessBuilder(cmd, "--help").start().waitFor() == 0 }.getOrDefault(false)) {
-                return cmd
+            for (dir in pathDirs) {
+                val f = File(dir, cmd)
+                if (f.isFile && f.canExecute()) return f.absolutePath
             }
         }
         return null
@@ -334,22 +384,26 @@ class DesktopSherpaSpeechEngine(
     private fun parseSherpaOutput(output: String, wavPath: String): String {
         val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
         var resultText = ""
+        var foundJson = false
         for (line in lines) {
             if (line.startsWith("{") && line.endsWith("}")) {
                 val parsed = runCatching {
-                    Json.parseToJsonElement(line).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                    val obj = Json.parseToJsonElement(line).jsonObject
+                    if ("text" in obj) obj["text"]?.jsonPrimitive?.contentOrNull ?: "" else null
                 }.getOrNull()
                 if (parsed != null) {
+                    foundJson = true
                     resultText = parsed.replace(Regex("<\\|[^|]+\\|>"), "").trim()
                     break
                 }
             }
         }
-        if (resultText.isEmpty()) {
+        if (!foundJson && resultText.isEmpty()) {
             val filtered = lines.filterNot { line ->
                 line == wavPath ||
                     line == "----" ||
                     line.startsWith("[") ||
+                    line.startsWith("{") ||
                     line.startsWith("num threads:", ignoreCase = true) ||
                     line.startsWith("decoding method:", ignoreCase = true) ||
                     line.startsWith("Elapsed seconds:", ignoreCase = true) ||

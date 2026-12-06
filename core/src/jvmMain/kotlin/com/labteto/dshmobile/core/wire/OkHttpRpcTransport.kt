@@ -104,15 +104,29 @@ class OkHttpRpcTransport(
                             val bytes = try {
                                 resp.body?.bytes() ?: ByteArray(0)
                             } catch (e: IOException) {
+                                if (continuation.isActive) {
+                                    continuation.resumeWithException(
+                                        RpcTransportException(0, "transport failure: ${e.message}", e),
+                                    )
+                                }
+                                return
+                            }
+                            if (continuation.isActive) {
+                                continuation.resume(RpcHttpResponse(resp.code, "", contentType, bytes))
+                            }
+                            return
+                        }
+                        val responseBody = try {
+                            resp.body?.string().orEmpty()
+                        } catch (e: IOException) {
+                            if (continuation.isActive) {
                                 continuation.resumeWithException(
                                     RpcTransportException(0, "transport failure: ${e.message}", e),
                                 )
-                                return
                             }
-                            continuation.resume(RpcHttpResponse(resp.code, "", contentType, bytes))
                             return
                         }
-                        val responseBody = resp.body?.string().orEmpty()
+                        if (!continuation.isActive) return
                         if (resp.isSuccessful) {
                             continuation.resume(RpcHttpResponse(resp.code, responseBody, contentType))
                         } else {
@@ -220,7 +234,11 @@ class OkHttpRpcTransport(
             throw RpcTransportException(0, "transport failure: ${e.message}", e)
         }
         response.use { resp ->
-            val responseBody = resp.body?.string().orEmpty()
+            val responseBody = try {
+                resp.body?.string().orEmpty()
+            } catch (e: IOException) {
+                throw RpcTransportException(0, "transport failure: ${e.message}", e)
+            }
             if (!resp.isSuccessful) throw RpcTransportException(resp.code, carrierMessage(resp.code))
             RpcHttpResponse(resp.code, responseBody)
         }

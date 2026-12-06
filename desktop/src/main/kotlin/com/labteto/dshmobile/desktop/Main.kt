@@ -4,10 +4,21 @@ import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -20,9 +31,14 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.res.painterResource
+import com.labteto.dshmobile.connection.AppSettings
+import com.labteto.dshmobile.connection.HostsStore
 import com.labteto.dshmobile.desktop.res.DshRes
 import com.labteto.dshmobile.desktop.res.LocalDshLocale
 import com.labteto.dshmobile.ui.AppRoot
+import com.labteto.dshmobile.ui.input.LocalShortcutRouter
+import com.labteto.dshmobile.ui.input.ShortcutRouter
+import com.labteto.dshmobile.ui.input.matchAppShortcut
 import java.util.Locale
 
 /**
@@ -49,35 +65,54 @@ import java.util.Locale
  * is logged after startup (`window=... density=...`), which is what calibrates the heuristic.
  */
 private fun applyComputedUiScale() {
-    val existing = System.getProperty("sun.java2d.uiScale")?.toDoubleOrNull()
-    if (existing != null && existing > 1.05) return
+    val existingProp = System.getProperty("sun.java2d.uiScale")
+    if (!existingProp.isNullOrBlank()) return
     val forced = (System.getenv("DSH_UI_SCALE") ?: System.getProperty("dsh.uiScale"))?.toDoubleOrNull()
+    if (forced != null && forced > 0.0) {
+        DesktopRuntime.logEvent("uiScale: forced=$forced")
+        if (forced > 1.01) System.setProperty("sun.java2d.uiScale", forced.toString())
+        return
+    }
+    val envScale = (System.getenv("GDK_SCALE") ?: System.getenv("QT_SCALE_FACTOR"))?.toDoubleOrNull()
+    if (envScale != null && envScale > 0.0) {
+        DesktopRuntime.logEvent("uiScale: env=$envScale")
+        if (envScale > 1.01) System.setProperty("sun.java2d.uiScale", envScale.toString())
+        return
+    }
     var width = 0
     var height = 0
     runCatching {
-        java.io.File("/sys/class/drm").listFiles()?.forEach { dir ->
+        java.io.File("/sys/class/drm").listFiles()?.sortedBy { it.name }?.forEach { dir ->
+            val statusFile = java.io.File(dir, "status")
+            if (!statusFile.isFile) return@forEach
+            val status = runCatching { statusFile.readText().trim() }.getOrNull()
+            if (status != "connected") return@forEach
             val modes = java.io.File(dir, "modes")
             if (modes.isFile) {
                 modes.bufferedReader().use { reader ->
                     val first = reader.readLine() ?: return@use
                     val parts = first.trim().split("x")
                     if (parts.size == 2) {
-                        width = parts[0].toIntOrNull() ?: width
-                        height = parts[1].toIntOrNull() ?: height
+                        val w = parts[0].toIntOrNull() ?: 0
+                        val h = parts[1].toIntOrNull() ?: 0
+                        if (w > width) {
+                            width = w
+                            height = h
+                        }
                     }
                 }
             }
         }
     }
+    // Only apply automatic HiDPI scaling on genuinely dense panels; do not upscale standard
+    // 1920x1080 (1080p) or 2560x1440 (1440p) 1x desktop monitors.
     val heuristic = when {
-        width >= 2100 && height >= 1300 -> 2.0
-        width >= 3840 -> 2.0
-        width >= 1600 -> 1.5
+        width >= 3200 -> 2.0
+        width >= 2500 && height >= 1500 -> 1.5
         else -> 1.0
     }
-    val scale = forced ?: heuristic
-    DesktopRuntime.logEvent("uiScale: nativeMode=${width}x$height heuristic=$heuristic forced=$forced -> $scale")
-    if (scale > 1.01) System.setProperty("sun.java2d.uiScale", scale.toString())
+    DesktopRuntime.logEvent("uiScale: connectedMode=${width}x$height heuristic=$heuristic -> $heuristic")
+    if (heuristic > 1.01) System.setProperty("sun.java2d.uiScale", heuristic.toString())
 }
 
 /**
@@ -138,6 +173,7 @@ fun main() {
             }, "dsh-window-close").start()
         }
     }
+    val shortcutRouter = remember { ShortcutRouter() }
     Window(
         onCloseRequest = shutdownAndExit,
         title = "DSH Connect",
@@ -147,9 +183,28 @@ fun main() {
         // slightly larger window buttons; an OS-drawn caption cannot do either.
         undecorated = true,
         resizable = true,
+        onPreviewKeyEvent = { event ->
+            val shortcut = matchAppShortcut(
+                key = event.key,
+                ctrl = event.isCtrlPressed,
+                shift = event.isShiftPressed,
+                alt = event.isAltPressed,
+                meta = event.isMetaPressed,
+            )
+            if (shortcut != null) {
+                if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
+                true
+            } else {
+                false
+            }
+        },
     ) {
         windowRef.set(window)
-        DesktopProviders(windowState.size.width.value.toInt(), windowState.size.height.value.toInt()) {
+        DesktopProviders(
+            widthDp = windowState.size.width.value.toInt(),
+            heightDp = windowState.size.height.value.toInt(),
+            shortcutRouter = shortcutRouter,
+        ) {
             WindowChrome(
                 window = window,
                 title = "DSH Connect",
@@ -225,21 +280,42 @@ private fun DesktopRoot(windowSize: DpSize) {
 internal fun DesktopProviders(
     widthDp: Int,
     heightDp: Int,
+    shortcutRouter: ShortcutRouter = remember { ShortcutRouter() },
     content: @Composable () -> Unit,
 ) {
     val owner = remember { DesktopWindowOwner() }
-    val configuration = remember(widthDp, heightDp) {
+    val hostsStore = remember { DesktopGraph.get(HostsStore::class.java) }
+    val settings by hostsStore.settings.collectAsState(initial = AppSettings())
+    val effectiveLocale = remember(settings.localeOverride) {
+        DshRes.applyLocaleOverride(settings.localeOverride)
+    }
+    val dshLocale = remember(settings.localeOverride) { DshRes.activeLocale }
+    val layoutDirection = remember(effectiveLocale) {
+        if (effectiveLocale.language.lowercase(Locale.ROOT) in setOf("ar", "ur", "he", "fa")) {
+            LayoutDirection.Rtl
+        } else {
+            LayoutDirection.Ltr
+        }
+    }
+    val configuration = remember(widthDp, heightDp, effectiveLocale) {
         Configuration().apply {
             screenWidthDp = widthDp
             screenHeightDp = heightDp
-            locales = LocaleList(Locale.getDefault())
+            orientation = if (heightDp > widthDp) {
+                Configuration.ORIENTATION_PORTRAIT
+            } else {
+                Configuration.ORIENTATION_LANDSCAPE
+            }
+            locales = LocaleList(effectiveLocale)
         }
     }
 
     CompositionLocalProvider(
         LocalContext provides DesktopGraph.appContext(),
         LocalConfiguration provides configuration,
-        LocalDshLocale provides DshRes.deviceLocale,
+        LocalDshLocale provides dshLocale,
+        LocalLayoutDirection provides layoutDirection,
+        LocalShortcutRouter provides shortcutRouter,
         LocalViewModelStoreOwner provides owner,
         LocalLifecycleOwner provides owner,
     ) {

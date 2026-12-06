@@ -1,6 +1,9 @@
 package com.labteto.dshmobile.connection
 
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
@@ -25,27 +28,67 @@ class MdnsDiscovery {
         onFound: (DiscoveredHost) -> Unit = {},
     ): List<DiscoveredHost> = withContext(Dispatchers.IO) {
         val found = CopyOnWriteArrayList<DiscoveredHost>()
-        val jmdns = runCatching { JmDNS.create() }.getOrNull() ?: return@withContext emptyList()
+        val seen = ConcurrentHashMap.newKeySet<String>()
+        val instances = openInstances()
+        if (instances.isEmpty()) return@withContext emptyList()
         val listener = object : ServiceListener {
-            override fun serviceAdded(event: ServiceEvent) = Unit
+            override fun serviceAdded(event: ServiceEvent) {
+                runCatching { event.dns.requestServiceInfo(event.type, event.name, false) }
+            }
+
             override fun serviceRemoved(event: ServiceEvent) = Unit
+
             override fun serviceResolved(event: ServiceEvent) {
                 val relay = asRelay(event.info) ?: return
-                if (found.none { it.host == relay.host && it.port == relay.port }) {
+                val key = "${relay.useTls}:${relay.host}:${relay.port}"
+                if (seen.add(key)) {
                     found.add(relay)
                     onFound(relay)
                 }
             }
         }
         try {
-            jmdns.addServiceListener(SERVICE_TYPE, listener)
+            instances.forEach { jmdns ->
+                runCatching { jmdns.addServiceListener(SERVICE_TYPE, listener) }
+            }
             delay(windowMs)
         } finally {
-            runCatching { jmdns.removeServiceListener(SERVICE_TYPE, listener) }
-            runCatching { jmdns.close() }
+            instances.forEach { jmdns ->
+                runCatching { jmdns.removeServiceListener(SERVICE_TYPE, listener) }
+                runCatching { jmdns.close() }
+            }
         }
         found.toList()
     }
+
+    private fun openInstances(): List<JmDNS> {
+        val addresses = activeIpv4Addresses()
+        val created = if (addresses.isNotEmpty()) {
+            addresses.mapNotNull { addr -> runCatching { JmDNS.create(addr) }.getOrNull() }
+        } else {
+            emptyList()
+        }
+        if (created.isNotEmpty()) return created
+        return listOfNotNull(runCatching { JmDNS.create() }.getOrNull())
+    }
+
+    private fun activeIpv4Addresses(): List<InetAddress> = runCatching {
+        val result = mutableListOf<InetAddress>()
+        val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching emptyList()
+        while (interfaces.hasMoreElements()) {
+            val nif = interfaces.nextElement()
+            val usable = runCatching { nif.isUp && !nif.isLoopback && !nif.isPointToPoint }.getOrDefault(false)
+            if (!usable) continue
+            val addrs = nif.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val addr = addrs.nextElement()
+                if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                    result.add(addr)
+                }
+            }
+        }
+        result
+    }.getOrDefault(emptyList())
 
     private fun asRelay(info: ServiceInfo): DiscoveredHost? {
         if (info.getPropertyString("relay") != RELAY_SERVICE) return null

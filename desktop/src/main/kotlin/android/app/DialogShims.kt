@@ -29,7 +29,16 @@ class DatePickerDialog(
         val initial = String.format(java.util.Locale.ROOT, "%04d-%02d-%02d", year, month + 1, day)
         val input = JOptionPane.showInputDialog(null, "Date (yyyy-MM-dd)", initial) ?: return
         val parts = input.trim().split('-').mapNotNull { it.toIntOrNull() }
-        if (parts.size == 3) listener?.onDateSet(DatePicker(), parts[0], parts[1] - 1, parts[2])
+        if (parts.size != 3) {
+            JOptionPane.showMessageDialog(null, "Invalid date format. Expected yyyy-MM-dd.", "Invalid Date", JOptionPane.WARNING_MESSAGE)
+            return
+        }
+        val valid = runCatching { java.time.LocalDate.of(parts[0], parts[1], parts[2]) }.getOrNull()
+        if (valid == null) {
+            JOptionPane.showMessageDialog(null, "Invalid calendar date: $input", "Invalid Date", JOptionPane.WARNING_MESSAGE)
+            return
+        }
+        listener?.onDateSet(DatePicker(), valid.year, valid.monthValue - 1, valid.dayOfMonth)
     }
 }
 
@@ -48,6 +57,15 @@ class TimePickerDialog(
         val initial = String.format(java.util.Locale.ROOT, "%02d:%02d", hourOfDay, minute)
         val input = JOptionPane.showInputDialog(null, "Time (HH:mm)", initial) ?: return
         val parts = input.trim().split(':').mapNotNull { it.toIntOrNull() }
-        if (parts.size >= 2) listener?.onTimeSet(TimePicker(), parts[0], parts[1])
+        if (parts.size < 2) {
+            JOptionPane.showMessageDialog(null, "Invalid time format. Expected HH:mm.", "Invalid Time", JOptionPane.WARNING_MESSAGE)
+            return
+        }
+        val valid = runCatching { java.time.LocalTime.of(parts[0], parts[1]) }.getOrNull()
+        if (valid == null) {
+            JOptionPane.showMessageDialog(null, "Invalid time: $input", "Invalid Time", JOptionPane.WARNING_MESSAGE)
+            return
+        }
+        listener?.onTimeSet(TimePicker(), valid.hour, valid.minute)
     }
 }

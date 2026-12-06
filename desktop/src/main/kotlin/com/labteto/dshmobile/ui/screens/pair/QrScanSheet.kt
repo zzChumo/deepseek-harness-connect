@@ -1,15 +1,19 @@
 package com.labteto.dshmobile.ui.screens.pair
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 
 /**
- * QR pairing is out of scope for the Windows port (agreed): no camera, and the pair screen's
- * manual code entry covers the same flow with the same expiring code. This stub keeps the pair
- * screen's existing call site compiling; the screen variant for desktop hides the scan entry.
+ * Desktop has no built-in camera QR scanner. When triggered from the shared `PairContent` button,
+ * immediately hand off to manual code entry so `scanning` never sticks open invisibly.
  */
 @Composable
 internal fun QrScanSheet(
     onClose: () -> Unit,
     onDecoded: (String) -> Unit,
     onTypeCode: () -> Unit,
-) = Unit
+) {
+    LaunchedEffect(Unit) {
+        onTypeCode()
+    }
+}

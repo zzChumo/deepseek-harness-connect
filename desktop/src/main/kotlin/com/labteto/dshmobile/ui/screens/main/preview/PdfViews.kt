@@ -60,7 +60,11 @@ import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -69,16 +73,22 @@ import kotlinx.coroutines.withContext
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.rendering.ImageType
 import org.apache.pdfbox.rendering.PDFRenderer
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val MAX_ZOOM = 4f
 private const val MAX_PAGE_PX = 2800
+private const val MAX_PAGE_PIXELS = 12_000_000L
 private const val MAX_SIZED_PAGES = 1000
 private const val MAX_CACHE_ENTRIES = 16
+private const val MAX_CACHE_BYTES = 48L * 1024 * 1024
+
+private val pdfCloseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * Desktop PDF session backed by Apache PDFBox. Renders pages on [Dispatchers.IO] behind [lock]
- * and keeps a small bounded cache of recent [ImageBitmap]s.
+ * and keeps a bounded LRU cache of recent [ImageBitmap]s.
  */
 internal class PdfSession private constructor(
     private val document: PDDocument,
@@ -87,26 +97,42 @@ internal class PdfSession private constructor(
     val pageCount: Int = document.numberOfPages
     private val renderer = PDFRenderer(document)
     private val lock = Mutex()
+    @Volatile
+    private var closing = false
     private var closed = false
-    private val cache = object : LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean =
-            size > MAX_CACHE_ENTRIES
-    }
+    private var cacheBytes = 0L
+    private val cache = LinkedHashMap<String, ImageBitmap>(MAX_CACHE_ENTRIES, 0.75f, true)
 
     suspend fun render(index: Int, widthPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (closing) return@withContext null
         lock.withLock {
-            if (closed || index !in 0 until pageCount) return@withLock null
+            if (closed || closing || index !in 0 until pageCount) return@withLock null
             val key = "$index@$widthPx"
             cache[key]?.let { return@withLock it }
             try {
                 val page = document.getPage(index)
                 val box = page.cropBox ?: page.mediaBox
-                val ptsWidth = box.width.coerceAtLeast(1f)
+                val rotated = (page.rotation % 180) != 0
+                val ptsWidth = (if (rotated) box.height else box.width).coerceAtLeast(1f)
+                val ptsHeight = (if (rotated) box.width else box.height).coerceAtLeast(1f)
                 val targetPx = widthPx.coerceIn(1, MAX_PAGE_PX)
-                val dpi = ((targetPx / ptsWidth) * 72f).coerceIn(36f, 288f)
+                val widthDpi = (targetPx / ptsWidth) * 72f
+                // Clamp total pixel count to MAX_PAGE_PIXELS so tall receipts/diagrams cannot OOM.
+                val maxPixelDpi = sqrt(MAX_PAGE_PIXELS.toDouble() / (ptsWidth.toDouble() * ptsHeight.toDouble())).toFloat() * 72f
+                val dpi = minOf(widthDpi, maxPixelDpi, 288f).coerceAtLeast(24f)
                 val buffered = renderer.renderImageWithDPI(index, dpi, ImageType.RGB)
                 val bitmap = buffered.toComposeImageBitmap()
-                cache[key] = bitmap
+                val entryBytes = bitmap.width.toLong() * bitmap.height.toLong() * 4L
+                cache.put(key, bitmap)?.let { prev ->
+                    cacheBytes -= prev.width.toLong() * prev.height.toLong() * 4L
+                }
+                cacheBytes += entryBytes
+                val iter = cache.entries.iterator()
+                while ((cache.size > MAX_CACHE_ENTRIES || cacheBytes > MAX_CACHE_BYTES) && cache.size > 1 && iter.hasNext()) {
+                    val eldest = iter.next()
+                    cacheBytes -= eldest.value.width.toLong() * eldest.value.height.toLong() * 4L
+                    iter.remove()
+                }
                 bitmap
             } catch (_: Throwable) {
                 null
@@ -115,25 +141,37 @@ internal class PdfSession private constructor(
     }
 
     fun close() {
-        if (closed) return
-        closed = true
-        cache.clear()
-        runCatching { document.close() }
+        if (closing) return
+        closing = true
+        pdfCloseScope.launch {
+            lock.withLock {
+                if (closed) return@withLock
+                closed = true
+                cache.clear()
+                cacheBytes = 0L
+                runCatching { document.close() }
+            }
+        }
     }
 
     companion object {
         suspend fun open(bytes: ByteArray): PdfSession = withContext(Dispatchers.IO) {
+            currentCoroutineContext().ensureActive()
             val doc = PDDocument.load(bytes)
             try {
                 val count = doc.numberOfPages
                 val sized = minOf(count, MAX_SIZED_PAGES)
                 val aspects = ArrayList<Float>(sized)
                 for (i in 0 until sized) {
-                    val box = doc.getPage(i).let { it.cropBox ?: it.mediaBox }
-                    val w = box.width.coerceAtLeast(1f)
-                    val h = box.height.coerceAtLeast(1f)
+                    currentCoroutineContext().ensureActive()
+                    val page = doc.getPage(i)
+                    val box = page.cropBox ?: page.mediaBox
+                    val rotated = (page.rotation % 180) != 0
+                    val w = (if (rotated) box.height else box.width).coerceAtLeast(1f)
+                    val h = (if (rotated) box.width else box.height).coerceAtLeast(1f)
                     aspects.add(w / h)
                 }
+                currentCoroutineContext().ensureActive()
                 PdfSession(doc, aspects)
             } catch (e: Throwable) {
                 runCatching { doc.close() }
@@ -150,8 +188,16 @@ internal class PdfViewState(val list: LazyListState) {
     internal var ticker: HapticTicker? = null
 
     val page: Int by derivedStateOf {
-        val visible = list.layoutInfo.visibleItemsInfo
-        if (visible.isEmpty()) list.firstVisibleItemIndex else visible[visible.size / 2].index
+        val info = list.layoutInfo
+        val visible = info.visibleItemsInfo
+        if (visible.isEmpty()) {
+            list.firstVisibleItemIndex
+        } else {
+            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            visible.firstOrNull { item -> mid in item.offset..(item.offset + item.size) }?.index
+                ?: visible.minByOrNull { item -> abs((item.offset + item.size / 2) - mid) }?.index
+                ?: list.firstVisibleItemIndex
+        }
     }
 
     fun zoomBy(factor: Float) {
