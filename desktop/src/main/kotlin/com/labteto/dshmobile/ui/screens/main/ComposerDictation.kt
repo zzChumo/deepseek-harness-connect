@@ -164,7 +164,9 @@ internal fun rememberComposerDictation(
         object : DictationHost {
             override fun microphoneAllowed() = true
             override fun requestMicrophone() = Unit
-            override fun canListen() = windowInfo.isWindowFocused
+            // Desktop undecorated windows can transiently report isWindowFocused == false
+            // (e.g. X11/Wayland WMs or WindowsNativeChrome), which would silently swallow clicks.
+            override fun canListen() = true
             override fun insert(text: String) = currentOnInsert(text)
             override fun signal(signal: DictationSignal) {
                 when (signal) {
@@ -186,7 +188,10 @@ internal fun rememberComposerDictation(
 
     LaunchedEffect(controller) {
         snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
-            if (!focused) controller?.interrupt(DictationInterruption.WindowCovered)
+            // Do not abort an in-flight offline Sherpa-ONNX transcription just because focus moved.
+            if (!focused && controller?.state?.value !is DictationState.Finishing) {
+                controller?.interrupt(DictationInterruption.WindowCovered)
+            }
         }
     }
     LaunchedEffect(controller, enabled) { if (!enabled) controller?.cancel() }

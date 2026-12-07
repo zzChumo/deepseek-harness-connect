@@ -219,6 +219,10 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
         into("runtime/sherpa-onnx")
         include("sherpa-onnx-offline.exe", "*.dll")
     }
+    from(layout.buildDirectory.dir("windows/jre/bin")) {
+        into("runtime/sherpa-onnx")
+        include("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+    }
     from(rootProject.file("packaging/cache/sherpa-onnx")) {
         into("runtime/sherpa-onnx/models")
         include("model.int8.onnx", "tokens.txt")
