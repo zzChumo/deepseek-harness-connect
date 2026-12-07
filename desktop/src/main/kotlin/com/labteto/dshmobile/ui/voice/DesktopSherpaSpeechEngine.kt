@@ -183,14 +183,21 @@ class DesktopSherpaSpeechEngine(
                 runCatching { line.close() }
                 if (!take.cancelled.get()) {
                     val rawBytes = pcmOut.toByteArray()
-                    val pcmBytes = resampleTo16kMono(rawBytes, captureFormat)
-                    val (maxPeak, activeSamples) = measureSpeechStats(pcmBytes)
-                    DesktopRuntime.logEvent("desktop speech: captured raw=${rawBytes.size}B pcm16k=${pcmBytes.size}B peak=$maxPeak active=$activeSamples fmt=$captureFormat")
-                    if (pcmBytes.isNotEmpty() && isEffectiveSpeech(pcmBytes, maxPeak, activeSamples)) {
-                        val boosted = applyAutoGain(pcmBytes, maxPeak)
-                        processAudioWithSherpa(take, sherpaBin, modelDir, boosted, targetFormat, language, listener)
+                    val preprocessed = preprocessTo16kMono(rawBytes, captureFormat)
+                    val pcmBytes = preprocessed.pcmBytes
+                    DesktopRuntime.logEvent(
+                        "desktop speech: captured raw=${rawBytes.size}B pcm16k=${pcmBytes.size}B " +
+                            "peak=${preprocessed.peak} speechRms=${"%.0f".format(preprocessed.speechRms)} " +
+                            "noiseRms=${"%.0f".format(preprocessed.noiseRms)} gain=${"%.2f".format(preprocessed.gain)} " +
+                            "ch=${preprocessed.channelMode} fmt=$captureFormat",
+                    )
+                    if (pcmBytes.isNotEmpty() && isEffectiveSpeech(pcmBytes, preprocessed.peak, preprocessed.activeSamples)) {
+                        processAudioWithSherpa(take, sherpaBin, modelDir, pcmBytes, targetFormat, language, listener)
                     } else {
-                        DesktopRuntime.logEvent("desktop speech: audio was silent or below speech energy threshold (raw=${rawBytes.size}, peak=$maxPeak, active=$activeSamples)")
+                        DesktopRuntime.logEvent(
+                            "desktop speech: audio was silent or below speech energy threshold " +
+                                "(raw=${rawBytes.size}, peak=${preprocessed.peak}, active=${preprocessed.activeSamples})",
+                        )
                         EventQueue.invokeLater {
                             if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
                         }
@@ -217,14 +224,19 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun calculateRmsLevel(buffer: ByteArray, bytesRead: Int): Float {
-        var sum = 0.0
         val evenBytes = bytesRead and 1.inv()
         val samples = evenBytes / 2
         if (samples <= 0) return 0f
+        var mean = 0.0
         for (i in 0 until evenBytes step 2) {
-            val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
-            val shortSample = sample.toShort().toDouble()
-            sum += shortSample * shortSample
+            val sample = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort().toDouble()
+            mean += sample
+        }
+        mean /= samples
+        var sum = 0.0
+        for (i in 0 until evenBytes step 2) {
+            val sample = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort().toDouble() - mean
+            sum += sample * sample
         }
         val rms = Math.sqrt(sum / samples)
         return (rms / 32768.0 * 3.5).coerceIn(0.0, 1.0).toFloat()
@@ -548,19 +560,13 @@ class DesktopSherpaSpeechEngine(
 
     private fun mapSenseVoiceLanguage(language: String?): String {
         val raw = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        if (raw != null) {
-            if (raw == "yue" || raw == "zh-hk" || raw == "zh_hk" || raw == "zh-yue" || raw == "zh_yue") {
-                return "yue"
-            }
-            val code = raw.split('-', '_').firstOrNull()
-            return when (code) {
-                "zh", "en", "ja", "ko", "yue" -> code
-                else -> "auto"
-            }
+            ?: return "auto"
+        if (raw == "yue" || raw == "zh-hk" || raw == "zh_hk" || raw == "zh-yue" || raw == "zh_yue") {
+            return "yue"
         }
-        val sysLang = java.util.Locale.getDefault().language.lowercase()
-        return when (sysLang) {
-            "zh", "en", "ja", "ko" -> sysLang
+        val code = raw.split('-', '_').firstOrNull()
+        return when (code) {
+            "zh", "en", "ja", "ko", "yue" -> code
             else -> "auto"
         }
     }
@@ -618,12 +624,14 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun openMicrophoneLine(): Pair<TargetDataLine, AudioFormat>? {
+        // Prefer hardware-native 48/44.1 kHz capture over driver-level 16 kHz resampling (ALSA plug /
+        // DirectSound often use crude linear decimation and blindly mix out-of-phase laptop mic arrays).
         val candidates = listOf(
-            AudioFormat(16000.0f, 16, 1, true, false),
-            AudioFormat(48000.0f, 16, 1, true, false),
-            AudioFormat(44100.0f, 16, 1, true, false),
             AudioFormat(48000.0f, 16, 2, true, false),
+            AudioFormat(48000.0f, 16, 1, true, false),
             AudioFormat(44100.0f, 16, 2, true, false),
+            AudioFormat(44100.0f, 16, 1, true, false),
+            AudioFormat(16000.0f, 16, 1, true, false),
         )
         fun tryMixer(mixer: javax.sound.sampled.Mixer, label: String): Pair<TargetDataLine, AudioFormat>? {
             for (fmt in candidates) {
@@ -689,17 +697,15 @@ class DesktopSherpaSpeechEngine(
         return null
     }
 
-    private fun measureSpeechStats(pcmData: ByteArray): Pair<Int, Int> {
-        var maxPeak = 0
-        var activeSamples = 0
-        for (i in 0 until (pcmData.size and 1.inv()) step 2) {
-            val s = ((pcmData[i].toInt() and 0xFF) or (pcmData[i + 1].toInt() shl 8)).toShort()
-            val abs = Math.abs(s.toInt())
-            if (abs > maxPeak) maxPeak = abs
-            if (abs > 60) activeSamples++
-        }
-        return maxPeak to activeSamples
-    }
+    private data class PreprocessedAudio(
+        val pcmBytes: ByteArray,
+        val peak: Int,
+        val activeSamples: Int,
+        val speechRms: Double,
+        val noiseRms: Double,
+        val gain: Double,
+        val channelMode: String,
+    )
 
     private fun isEffectiveSpeech(pcmData: ByteArray, maxPeak: Int, activeSamples: Int): Boolean {
         // Minimum duration: at least 0.2 seconds (3200 samples * 2 bytes = 6400 bytes)
@@ -707,88 +713,257 @@ class DesktopSherpaSpeechEngine(
         return maxPeak >= 80 && activeSamples >= 60
     }
 
-    private fun applyAutoGain(pcmData: ByteArray, maxPeak: Int): ByteArray {
-        if (maxPeak < 60) return pcmData
-        val targetPeak = 24000
-        val factor = (targetPeak.toDouble() / maxPeak.toDouble()).coerceIn(1.0, 12.0)
-        if (factor <= 1.05) return pcmData
-        val out = ByteArray(pcmData.size)
-        for (i in 0 until (pcmData.size and 1.inv()) step 2) {
-            val s = ((pcmData[i].toInt() and 0xFF) or (pcmData[i + 1].toInt() shl 8)).toShort()
-            val amplified = (s * factor).toInt().coerceIn(-32768, 32767).toShort()
-            out[i] = (amplified.toInt() and 0xFF).toByte()
-            out[i + 1] = ((amplified.toInt() ushr 8) and 0xFF).toByte()
+    /**
+     * Full desktop speech DSP front-end:
+     * 1. Stereo channel selection / phase-aware merge (prevents laptop dual-mic phase cancellation).
+     * 2. Blackman-windowed sinc anti-aliasing decimation to 16 kHz (>60 dB stopband attenuation).
+     * 3. 2nd-order Butterworth 85 Hz high-pass filter (removes DC offset, 50/60 Hz mains hum, fan rumble).
+     * 4. Mic-open fade-in + leading/trailing silence trimming (with generous speech margins).
+     * 5. Noise-aware speech-RMS normalization + smooth tanh soft-knee limiter.
+     */
+    private fun preprocessTo16kMono(rawBytes: ByteArray, srcFormat: AudioFormat): PreprocessedAudio {
+        val channels = srcFormat.channels.coerceAtLeast(1)
+        val srcRate = srcFormat.sampleRate.toInt().coerceAtLeast(8000)
+        val frameSize = 2 * channels
+        val frameCount = rawBytes.size / frameSize
+        if (frameCount <= 0) {
+            return PreprocessedAudio(ByteArray(0), 0, 0, 0.0, 0.0, 1.0, "empty")
+        }
+
+        // 1. Extract float mono signal with phase-aware stereo handling.
+        val (monoSrc, channelMode) = extractCleanMono(rawBytes, frameCount, channels, srcRate)
+
+        // 2. Resample to 16 kHz with windowed-sinc anti-aliasing FIR filter.
+        val mono16k = if (srcRate == 16000) monoSrc else resampleSincTo16k(monoSrc, srcRate)
+
+        // 3. Remove residual DC offset and low-frequency rumble/hum (<85 Hz).
+        applyHighPass85Hz(mono16k, 16000.0)
+
+        // 4. Gentle 25 ms fade-in to suppress mic-open transient pop.
+        val fadeSamples = minOf(400, mono16k.size)
+        for (i in 0 until fadeSamples) {
+            mono16k[i] *= (i.toDouble() / fadeSamples.toDouble())
+        }
+
+        // 5. Estimate noise floor and speech RMS across 20 ms frames, then trim long outer silence.
+        val frameLen = 320 // 20 ms at 16 kHz
+        val numFrames = mono16k.size / frameLen
+        val frameRms = DoubleArray(numFrames)
+        for (f in 0 until numFrames) {
+            var sumSq = 0.0
+            val base = f * frameLen
+            for (k in 0 until frameLen) {
+                val v = mono16k[base + k]
+                sumSq += v * v
+            }
+            frameRms[f] = Math.sqrt(sumSq / frameLen)
+        }
+
+        val sortedRms = frameRms.sortedArray()
+        val noiseRms = if (sortedRms.isNotEmpty()) sortedRms[(sortedRms.size * 15 / 100).coerceIn(0, sortedRms.lastIndex)] else 0.0
+        val speechRms = if (sortedRms.isNotEmpty()) sortedRms[(sortedRms.size * 85 / 100).coerceIn(0, sortedRms.lastIndex)] else 0.0
+
+        val trimmed = trimOuterSilence(mono16k, frameRms, frameLen, noiseRms, speechRms)
+
+        // Measure pre-gain speech presence so pure silence isn't amplified into false speech.
+        var rawPeak = 0
+        var activeSamples = 0
+        for (v in trimmed) {
+            val abs = Math.abs(v).toInt()
+            if (abs > rawPeak) rawPeak = abs
+            if (abs > 60) activeSamples++
+        }
+
+        // 6. Noise-aware speech-RMS normalization with soft-knee limiter.
+        val targetSpeechRms = 4200.0 // ~-18 dBFS, ideal operating range for SenseVoiceSmall
+        val maxGainForNoise = if (noiseRms > 1.0) (650.0 / noiseRms).coerceAtLeast(1.0) else 6.0
+        val desiredGain = if (speechRms > 40.0) (targetSpeechRms / speechRms) else 1.0
+        val gain = desiredGain.coerceIn(1.0, minOf(6.0, maxGainForNoise))
+
+        val out = ByteArray(trimmed.size * 2)
+        val knee = 24000.0
+        val headroom = 32767.0 - knee
+        for (i in trimmed.indices) {
+            var v = trimmed[i] * gain
+            val absV = Math.abs(v)
+            if (absV > knee) {
+                val excess = (absV - knee) / headroom
+                val limited = knee + headroom * Math.tanh(excess)
+                v = if (v >= 0.0) limited else -limited
+            }
+            val s = v.toInt().coerceIn(-32768, 32767)
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+        }
+
+        return PreprocessedAudio(
+            pcmBytes = out,
+            peak = rawPeak,
+            activeSamples = activeSamples,
+            speechRms = speechRms,
+            noiseRms = noiseRms,
+            gain = gain,
+            channelMode = channelMode,
+        )
+    }
+
+    private fun extractCleanMono(
+        rawBytes: ByteArray,
+        frameCount: Int,
+        channels: Int,
+        srcRate: Int,
+    ): Pair<DoubleArray, String> {
+        val frameSize = 2 * channels
+        val ch0 = DoubleArray(frameCount)
+        var mean0 = 0.0
+        for (i in 0 until frameCount) {
+            val idx0 = i * frameSize
+            val s0 = ((rawBytes[idx0].toInt() and 0xFF) or (rawBytes[idx0 + 1].toInt() shl 8)).toShort().toDouble()
+            ch0[i] = s0
+            mean0 += s0
+        }
+        mean0 /= frameCount
+        for (i in 0 until frameCount) ch0[i] -= mean0
+        if (channels <= 1) return ch0 to "mono"
+
+        val ch1 = DoubleArray(frameCount)
+        var mean1 = 0.0
+        for (i in 0 until frameCount) {
+            val idx1 = i * frameSize + 2
+            val s1 = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort().toDouble()
+            ch1[i] = s1
+            mean1 += s1
+        }
+        mean1 /= frameCount
+        for (i in 0 until frameCount) ch1[i] -= mean1
+
+        // High-pass copy for unbiased channel comparison (ignores DC/hum).
+        val f0 = ch0.copyOf().also { applyHighPass85Hz(it, srcRate.toDouble()) }
+        val f1 = ch1.copyOf().also { applyHighPass85Hz(it, srcRate.toDouble()) }
+        var e0 = 0.0
+        var e1 = 0.0
+        var dot = 0.0
+        for (i in 0 until frameCount) {
+            e0 += f0[i] * f0[i]
+            e1 += f1[i] * f1[i]
+            dot += f0[i] * f1[i]
+        }
+        val rms0 = Math.sqrt(e0 / frameCount)
+        val rms1 = Math.sqrt(e1 / frameCount)
+        val corr = if (e0 > 1e-6 && e1 > 1e-6) dot / Math.sqrt(e0 * e1) else 0.0
+
+        // Merge in-phase balanced stereo (+3 dB uncorrelated noise reduction); otherwise pick stronger channel.
+        val ratio = if (rms0 > 1e-6 && rms1 > 1e-6) rms0 / rms1 else 0.0
+        return if (corr > 0.25 && ratio in 0.35..2.85) {
+            val merged = DoubleArray(frameCount) { i -> 0.5 * (ch0[i] + ch1[i]) }
+            merged to "stereo-merge"
+        } else if (rms1 > rms0) {
+            ch1 to "stereo-ch1"
+        } else {
+            ch0 to "stereo-ch0"
+        }
+    }
+
+    private fun resampleSincTo16k(src: DoubleArray, srcRate: Int): DoubleArray {
+        val dstCount = ((src.size.toLong() * 16000L) / srcRate).toInt().coerceAtLeast(1)
+        val out = DoubleArray(dstCount)
+        val ratio = srcRate.toDouble() / 16000.0
+        if (ratio <= 1.0) {
+            for (i in 0 until dstCount) {
+                val pos = i * ratio
+                val idx0 = pos.toInt().coerceIn(0, src.lastIndex)
+                val idx1 = (idx0 + 1).coerceIn(0, src.lastIndex)
+                val frac = pos - idx0
+                out[i] = src[idx0] * (1.0 - frac) + src[idx1] * frac
+            }
+            return out
+        }
+        // Blackman-windowed sinc low-pass decimation (fc = 7200 Hz < 8000 Hz Nyquist, 33 taps).
+        val cutoff = 7200.0 / srcRate.toDouble()
+        val halfWidth = 16
+        val twoPi = 2.0 * Math.PI
+        for (i in 0 until dstCount) {
+            val center = i * ratio
+            val centerIdx = center.toInt()
+            val start = (centerIdx - halfWidth).coerceAtLeast(0)
+            val end = (centerIdx + halfWidth).coerceAtMost(src.lastIndex)
+            var acc = 0.0
+            var weightSum = 0.0
+            for (j in start..end) {
+                val dx = j - center
+                val sinc = if (Math.abs(dx) < 1e-9) {
+                    2.0 * cutoff
+                } else {
+                    Math.sin(twoPi * cutoff * dx) / (Math.PI * dx)
+                }
+                val u = (dx + halfWidth) / (2.0 * halfWidth)
+                val window = if (u in 0.0..1.0) {
+                    0.42 - 0.5 * Math.cos(twoPi * u) + 0.08 * Math.cos(2.0 * twoPi * u)
+                } else {
+                    0.0
+                }
+                val w = sinc * window
+                acc += src[j] * w
+                weightSum += w
+            }
+            out[i] = if (weightSum > 1e-9) acc / weightSum else 0.0
         }
         return out
     }
 
-    private fun resampleTo16kMono(rawBytes: ByteArray, srcFormat: AudioFormat): ByteArray {
-        val channels = srcFormat.channels.coerceAtLeast(1)
-        val srcRate = srcFormat.sampleRate.toInt()
-        val frameSize = 2 * channels
-        val frameCount = rawBytes.size / frameSize
-        if (frameCount <= 0) return ByteArray(0)
+    /** 2nd-order Butterworth high-pass biquad at 85 Hz (strips DC offset, 50/60 Hz hum, fan rumble). */
+    private fun applyHighPass85Hz(samples: DoubleArray, sampleRate: Double) {
+        if (samples.size < 4) return
+        val w0 = 2.0 * Math.PI * 85.0 / sampleRate
+        val cosW0 = Math.cos(w0)
+        val alpha = Math.sin(w0) / (2.0 * 0.7071067811865476)
+        val a0 = 1.0 + alpha
+        val b0 = ((1.0 + cosW0) * 0.5) / a0
+        val b1 = (-(1.0 + cosW0)) / a0
+        val b2 = ((1.0 + cosW0) * 0.5) / a0
+        val a1 = (-2.0 * cosW0) / a0
+        val a2 = (1.0 - alpha) / a0
 
-        // Downmix stereo to mono:
-        // Do NOT average (ch0+ch1)/2 on laptop array microphones because differential phase
-        // causes destructive phase cancellation. Take channel 0, or channel with higher peak.
-        val mono = ShortArray(frameCount)
-        var ch0Peak = 0
-        var ch1Peak = 0
-        for (i in 0 until frameCount) {
-            val idx0 = i * frameSize
-            val s0 = ((rawBytes[idx0].toInt() and 0xFF) or (rawBytes[idx0 + 1].toInt() shl 8)).toShort()
-            val abs0 = Math.abs(s0.toInt())
-            if (abs0 > ch0Peak) ch0Peak = abs0
-
-            if (channels > 1) {
-                val idx1 = i * frameSize + 2
-                val s1 = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort()
-                val abs1 = Math.abs(s1.toInt())
-                if (abs1 > ch1Peak) ch1Peak = abs1
-            }
-            mono[i] = s0
+        var x1 = samples[0]
+        var x2 = samples[0]
+        var y1 = 0.0
+        var y2 = 0.0
+        for (i in samples.indices) {
+            val x0 = samples[i]
+            val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            samples[i] = y0
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
         }
+    }
 
-        if (channels > 1 && ch1Peak > ch0Peak) {
-            for (i in 0 until frameCount) {
-                val idx1 = i * frameSize + 2
-                mono[i] = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort()
+    private fun trimOuterSilence(
+        samples: DoubleArray,
+        frameRms: DoubleArray,
+        frameLen: Int,
+        noiseRms: Double,
+        speechRms: Double,
+    ): DoubleArray {
+        if (frameRms.size < 20 || speechRms < 60.0) return samples
+        val threshold = maxOf(noiseRms * 2.2, speechRms * 0.12, 55.0)
+        var firstActive = -1
+        var lastActive = -1
+        for (i in frameRms.indices) {
+            if (frameRms[i] >= threshold) {
+                if (firstActive < 0) firstActive = i
+                lastActive = i
             }
         }
-
-        if (srcRate == 16000) {
-            val out = ByteArray(frameCount * 2)
-            for (i in 0 until frameCount) {
-                val sample = mono[i]
-                out[i * 2] = (sample.toInt() and 0xFF).toByte()
-                out[i * 2 + 1] = ((sample.toInt() ushr 8) and 0xFF).toByte()
-            }
-            return out
-        }
-
-        val dstCount = ((frameCount.toLong() * 16000L) / srcRate).toInt().coerceAtLeast(1)
-        val out = ByteArray(dstCount * 2)
-        val ratio = srcRate.toDouble() / 16000.0
-        for (i in 0 until dstCount) {
-            val sample: Short = if (ratio > 1.0) {
-                // Boxcar anti-aliasing average across the source window for clean 48k/44.1k -> 16k decimation.
-                val startIdx = (i * ratio).toInt().coerceIn(0, frameCount - 1)
-                val endIdx = ((i + 1) * ratio).toInt().coerceIn(startIdx + 1, frameCount)
-                var sum = 0L
-                for (j in startIdx until endIdx) sum += mono[j]
-                (sum / (endIdx - startIdx)).toInt().coerceIn(-32768, 32767).toShort()
-            } else {
-                val srcPos = i * ratio
-                val idx0 = srcPos.toInt().coerceIn(0, frameCount - 1)
-                val idx1 = (idx0 + 1).coerceIn(0, frameCount - 1)
-                val frac = srcPos - idx0
-                (mono[idx0] * (1.0 - frac) + mono[idx1] * frac).toInt().toShort()
-            }
-            out[i * 2] = (sample.toInt() and 0xFF).toByte()
-            out[i * 2 + 1] = ((sample.toInt() ushr 8) and 0xFF).toByte()
-        }
-        return out
+        if (firstActive < 0 || lastActive < firstActive) return samples
+        // Keep generous 260 ms lead-in (13 frames) and 300 ms tail (15 frames) for SenseVoice context.
+        val startFrame = (firstActive - 13).coerceAtLeast(0)
+        val endFrame = (lastActive + 16).coerceAtMost(frameRms.size)
+        val startSample = (startFrame * frameLen).coerceIn(0, samples.size)
+        val endSample = (endFrame * frameLen).coerceIn(startSample, samples.size)
+        if (endSample - startSample < 3200) return samples
+        return samples.copyOfRange(startSample, endSample)
     }
 
     private interface WinUser : StdCallLibrary {
