@@ -161,6 +161,11 @@ internal fun WindowChrome(
             })
         }
 
+        androidx.compose.runtime.DisposableEffect(window) {
+            val disposeXimBridge = LinuxXimSpotBridge.install(window)
+            onDispose { disposeXimBridge() }
+        }
+
         // Windows: install the native hit-test hook and mirror the window's own maximise state
         // (snap, Win+Up, double-click and the caption buttons all change it without Compose being
         // in the loop), so the glyph, DWM corners and layout state follow the system.

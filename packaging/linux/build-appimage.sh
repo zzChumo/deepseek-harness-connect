@@ -90,7 +90,7 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     exit 1
   fi
 fi
-exec "$JAVA" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED --add-opens java.desktop/sun.awt=ALL-UNNAMED --add-opens java.desktop/sun.awt.im=ALL-UNNAMED -Djava.awt.headless=false -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$APPDIR/AppRun"
 

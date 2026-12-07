@@ -112,7 +112,7 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   fi
 fi
 
-exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED --add-opens java.desktop/sun.awt=ALL-UNNAMED --add-opens java.desktop/sun.awt.im=ALL-UNNAMED -Djava.awt.headless=false -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$ROOT/opt/dsh-connect/bin/dsh-connect"
 ln -s /opt/dsh-connect/bin/dsh-connect "$ROOT/usr/bin/dsh-connect"
