@@ -9,10 +9,10 @@ import java.net.URL
 import java.util.zip.ZipFile
 
 /**
- * Node provisioning for the desktop local harness.
+ * Node provisioning for the desktop local harness (Windows & Linux).
  *
- * Priority: system `node` -> bundled copy (install dir or runtime dir) -> downloaded Node 24 zip
- * (Windows). On Linux the harness runs inside a chroot rootfs which carries its own Node.
+ * Priority: system `node` (>= 24.9.0) -> bundled copy (install dir or runtime dir) -> downloaded
+ * Node 24 archive (`.zip` on Windows, `.tar.xz`/`.tar.gz` on Linux for `x64`/`arm64`).
  */
 object NodeDownloader {
 
@@ -24,10 +24,19 @@ object NodeDownloader {
     private val isWindows: Boolean
         get() = System.getProperty("os.name", "").lowercase().contains("win")
 
-    fun nodeArchiveUrls(version: String = NODE_VERSION): List<String> {
+    private fun nodeArch(): String {
+        val arch = System.getProperty("os.arch", "").lowercase()
+        return if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x64"
+    }
+
+    private fun hasXz(): Boolean =
+        !isWindows && runSilently(listOf("sh", "-c", "command -v xz"))?.isNotBlank() == true
+
+    fun nodeArchiveUrls(version: String = NODE_VERSION, extOverride: String? = null): List<String> {
         val os = if (isWindows) "win" else "linux"
-        val ext = if (isWindows) "zip" else "tar.xz"
-        val file = "node-v$version-$os-x64.$ext"
+        val arch = nodeArch()
+        val ext = extOverride ?: if (isWindows) "zip" else "tar.xz"
+        val file = "node-v$version-$os-$arch.$ext"
         return listOf(
             "https://nodejs.org/dist/v$version/$file",
             "https://npmmirror.com/mirrors/node/v$version/$file",
@@ -151,12 +160,27 @@ object NodeDownloader {
     }
 
     private fun systemNode(onLog: ((String) -> Unit)? = null): String? {
-        val candidates = if (isWindows) listOf("node", "node.exe") else listOf("node")
+        val candidates = if (isWindows) {
+            listOf("node", "node.exe")
+        } else {
+            listOf("node", "/usr/local/bin/node", "/usr/bin/node")
+        }
+        var sawUnsupported = false
         for (cmd in candidates) {
+            if (!isWindows && cmd.startsWith("/") && !File(cmd).canExecute()) continue
             val ver = runSilently(listOf(cmd, "--version")) ?: continue
-            if (isNodeVersionSupported(ver)) return cmd
-            onLog?.invoke("local harness: system $cmd ($ver) is older than required >=$MIN_NODE_MAJOR.$MIN_NODE_MINOR.0; falling back to Node $NODE_VERSION")
-            return null
+            if (isNodeVersionSupported(ver)) {
+                val execPath = nodeExecPath(cmd)
+                val hasNpm = npmCliJs(execPath) != null ||
+                    runSilently(if (isWindows) listOf("cmd", "/c", "npm.cmd", "--version") else listOf("npm", "--version")) != null
+                if (hasNpm) return cmd
+                onLog?.invoke("local harness: system $cmd ($ver) has no usable npm; falling back to bundled/downloaded Node $NODE_VERSION")
+                continue
+            }
+            if (!sawUnsupported) {
+                sawUnsupported = true
+                onLog?.invoke("local harness: system $cmd ($ver) is older than required >=$MIN_NODE_MAJOR.$MIN_NODE_MINOR.0; falling back to Node $NODE_VERSION")
+            }
         }
         return null
     }
@@ -169,11 +193,15 @@ object NodeDownloader {
                 it.parentFile?.let { parent -> add(parent) }
             }
         }
-        val relPaths = listOf("node/node.exe", "bin/node.exe", "runtime/node/node.exe", "node/node", "bin/node")
+        val relPaths = if (isWindows) {
+            listOf("node/node.exe", "bin/node.exe", "runtime/node/node.exe")
+        } else {
+            listOf("node/bin/node", "node/node", "bin/node", "runtime/node/bin/node")
+        }
         for (dir in dirs) {
             for (rel in relPaths) {
                 val f = File(dir, rel)
-                if (f.isFile) return f.absolutePath
+                if (f.isFile && (isWindows || f.canExecute())) return f.absolutePath
             }
         }
         return null
@@ -186,14 +214,18 @@ object NodeDownloader {
         isCancelled: () -> Boolean,
         onConnection: (HttpURLConnection?) -> Unit,
     ): String? {
-        if (!isWindows) return null
         runtimeDir.mkdirs()
-        val dest = File(runtimeDir, "node-v$NODE_VERSION-win-x64.zip")
+        val arch = nodeArch()
+        val ext = if (isWindows) "zip" else if (hasXz()) "tar.xz" else "tar.gz"
+        val os = if (isWindows) "win" else "linux"
+        val dest = File(runtimeDir, "node-v$NODE_VERSION-$os-$arch.$ext")
         val target = File(runtimeDir, "node")
         val staging = File(runtimeDir, "node.tmp")
-        for (url in nodeArchiveUrls()) {
+        val expectedRel = if (isWindows) "node.exe" else "bin/node"
+
+        for (url in nodeArchiveUrls(NODE_VERSION, extOverride = ext)) {
             if (isCancelled()) throw CancellationException("Node download cancelled")
-            onLog("local harness: downloading Node.js $NODE_VERSION from $url")
+            onLog("local harness: downloading Node.js $NODE_VERSION ($os-$arch) from $url")
             try {
                 dest.delete()
                 staging.deleteRecursively()
@@ -201,18 +233,28 @@ object NodeDownloader {
                 if (isCancelled()) throw CancellationException("Node download cancelled")
                 onLog("local harness: extracting Node.js archive")
                 staging.mkdirs()
-                extractZip(dest, staging, isCancelled)
+                if (isWindows) {
+                    extractZip(dest, staging, isCancelled)
+                } else {
+                    extractTar(dest, staging, isXz = ext == "tar.xz", isCancelled = isCancelled)
+                }
                 dest.delete()
-                if (!File(staging, "node.exe").isFile) {
+                val stagedExe = File(staging, expectedRel)
+                if (!stagedExe.isFile) {
                     staging.deleteRecursively()
-                    throw IllegalStateException("node.exe missing after archive extraction")
+                    throw IllegalStateException("$expectedRel missing after archive extraction")
                 }
                 if (target.exists()) target.deleteRecursively()
                 if (!staging.renameTo(target)) {
-                    staging.copyRecursively(target, overwrite = true)
-                    staging.deleteRecursively()
+                    if (isWindows) {
+                        staging.copyRecursively(target, overwrite = true)
+                        staging.deleteRecursively()
+                    } else {
+                        // Preserve symlinks (e.g. bin/npm -> ../lib/node_modules/npm/bin/npm-cli.js)
+                        java.nio.file.Files.move(staging.toPath(), target.toPath())
+                    }
                 }
-                val exe = File(target, "node.exe").takeIf { it.isFile }?.absolutePath
+                val exe = File(target, expectedRel).takeIf { it.isFile && (isWindows || it.canExecute()) }?.absolutePath
                 if (exe != null) return exe
             } catch (e: CancellationException) {
                 runCatching { dest.delete() }
@@ -226,6 +268,35 @@ object NodeDownloader {
             }
         }
         return null
+    }
+
+    private fun extractTar(archive: File, target: File, isXz: Boolean, isCancelled: () -> Boolean) {
+        val flag = if (isXz) "-xJf" else "-xzf"
+        val proc = ProcessBuilder(
+            "tar", flag, archive.absolutePath, "--strip-components=1", "-C", target.absolutePath,
+        ).redirectErrorStream(true).start()
+        val output = StringBuilder()
+        val reader = Thread({
+            runCatching {
+                proc.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
+                    output.append(r.readText())
+                }
+            }
+        }, "dsh-node-tar-reader").apply {
+            isDaemon = true
+            start()
+        }
+        while (proc.isAlive) {
+            if (isCancelled()) {
+                runCatching { proc.destroyForcibly() }
+                throw CancellationException("Node extract cancelled")
+            }
+            Thread.sleep(50)
+        }
+        runCatching { reader.join(1_000L) }
+        if (proc.exitValue() != 0) {
+            throw java.io.IOException("tar extraction failed (exit ${proc.exitValue()}): ${output.toString().takeLast(500)}")
+        }
     }
 
     private fun download(

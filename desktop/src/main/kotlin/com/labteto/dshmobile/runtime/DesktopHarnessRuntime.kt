@@ -27,8 +27,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The desktop local harness: a `BuiltInHarness` that provisions and runs `@deepseek-ai/dsh`
- * locally on both Windows (system Node -> bundled Node -> downloaded Node 24, running `lib/bin.js`
- * directly with no `cmd.exe` wrapper) and Linux (`pkexec` + `debootstrap` chroot rootfs).
+ * locally without root privileges on both Windows and Linux (system Node >= 24.9.0 -> bundled Node
+ * -> downloaded Node 24, running `lib/bin.js` directly with no shell or chroot wrapper).
  */
 class DesktopHarnessRuntime(
     private val runtimeDir: File,
@@ -209,7 +209,6 @@ class DesktopHarnessRuntime(
             workDir = runtimeDir,
             extraEnv = extraEnv,
             onOutputLine = ::appendLog,
-            onStopHook = { if (isLinux) killChrootHarness() },
         )
         process = runner
         appendLog("---- starting local harness on port $port")
@@ -237,13 +236,7 @@ class DesktopHarnessRuntime(
                 appendLog("---- sign-in result: $signIn")
                 servedPort = actualPort
                 val childPid = runner.pid
-                if (isLinux) {
-                    val chrootPid = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-                    if (chrootPid != null && chrootPid > 0L) {
-                        writePidFile(chrootPid)
-                        writeInstanceFile(chrootPid, actualPort, record.harnessVersion)
-                    }
-                } else if (childPid != null && childPid > 0L) {
+                if (childPid != null && childPid > 0L) {
                     writePidFile(childPid)
                     writeInstanceFile(childPid, actualPort, record.harnessVersion)
                 }
@@ -305,7 +298,6 @@ class DesktopHarnessRuntime(
     private fun stopInternal() = synchronized(stopLock) {
         val record = installed
         if (record != null) _runtime.value = RuntimeState.Stopping(lastPort, record)
-        if (isLinux) killChrootHarness()
         process?.stop()
         process = null
         provisioningProcess?.let { p ->
@@ -361,10 +353,8 @@ class DesktopHarnessRuntime(
         }.getOrNull()
     }
 
-    /** Every pid we have recorded for a harness we started: chroot dsh, instance.json, dsh.pid. */
+    /** Every pid we have recorded for a harness we started: instance.json and dsh.pid. */
     private fun recordedHarnessPids(): List<Long> = buildList {
-        chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-            ?.takeIf { it > 0L }?.let { add(it) }
         readInstanceInfo()?.pid?.takeIf { it > 0L }?.let { add(it) }
         pidFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
             ?.takeIf { it > 0L }?.let { add(it) }
@@ -439,12 +429,12 @@ class DesktopHarnessRuntime(
         }
         val effectivePort = if (port in 1..65535) port else lastPort
         val record = detectExistingInstall() ?: InstalledRuntime(
-            releaseId = if (isLinux) "desktop-chroot" else "desktop",
+            releaseId = "desktop",
             sequence = 0,
             harnessVersion = info?.harnessVersion ?: "unknown",
             nodeVersion = NodeDownloader.NODE_VERSION,
-            baseId = if (isLinux) "chroot" else "desktop",
-            harnessId = if (isLinux) "chroot" else "desktop",
+            baseId = "desktop",
+            harnessId = "desktop",
         )
         adoptedHandle = handle
         installed = record
@@ -518,8 +508,9 @@ class DesktopHarnessRuntime(
         }
         val ss = runSilently(listOf("ss", "-ltnp")) ?: ""
         if (ss.isNotEmpty()) {
+            val portPattern = Regex(":$port\\s")
             for (line in ss.lineSequence()) {
-                if (!line.contains(":$port ")) continue
+                if (!portPattern.containsMatchIn(line)) continue
                 Regex("pid=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
                     ?.takeIf { it > 0L }?.let { return it }
             }
@@ -537,7 +528,6 @@ class DesktopHarnessRuntime(
         val adoptedPid = adoptedHandle?.pid()
         val candidates = buildList {
             if (pidFile.isFile) add(pidFile)
-            if (isLinux) chrootPidFile()?.takeIf { it.isFile }?.let { add(it) }
         }
         var stoppedAny = false
         for (file in candidates) {
@@ -594,7 +584,6 @@ class DesktopHarnessRuntime(
         _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
         activeJob = scope.launch(Dispatchers.IO) {
             abortInFlightBlockingWork()
-            if (isLinux) killChrootHarness()
             prev?.join()
             lifecycleMutex.withLock {
                 provisioningProcess = null
@@ -616,24 +605,28 @@ class DesktopHarnessRuntime(
                 stopInternal()
                 val rootfs = File(runtimeDir, "rootfs")
                 var removedOk = true
+                // Clean up any legacy root-owned chroot rootfs left behind by older Linux builds.
                 if (isLinux && rootfs.exists()) {
-                    val (uid, gid) = currentUidGid()
-                    val script = ChrootProvisioning.uninstallScript(
-                        rootfs = rootfs,
-                        preservedUserDataDir = preservedUserDataDir,
-                        keepUserData = keepUserData,
-                        uid = uid,
-                        gid = gid,
-                    )
-                    val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", script), "uninstall")
-                    if (code != 0 || rootfs.exists()) {
-                        removedOk = false
-                        appendLog("local harness: chroot uninstall failed (exit $code): ${tail.takeLast(1000)}")
-                        val rec = installed ?: detectExistingInstall()?.also { installed = it }
-                        _runtime.value = RuntimeState.Failed(
-                            RuntimeFailure.LaunchFailed("rootfs uninstall failed (exit $code)"),
-                            rec,
+                    runCatching { rootfs.deleteRecursively() }
+                    if (rootfs.exists()) {
+                        val (uid, gid) = currentUidGid()
+                        val script = ChrootProvisioning.uninstallScript(
+                            rootfs = rootfs,
+                            preservedUserDataDir = preservedUserDataDir,
+                            keepUserData = keepUserData,
+                            uid = uid,
+                            gid = gid,
                         )
+                        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", script), "uninstall")
+                        if (code != 0 || rootfs.exists()) {
+                            removedOk = false
+                            appendLog("local harness: legacy rootfs uninstall failed (exit $code): ${tail.takeLast(1000)}")
+                            val rec = installed ?: detectExistingInstall()?.also { installed = it }
+                            _runtime.value = RuntimeState.Failed(
+                                RuntimeFailure.LaunchFailed("rootfs uninstall failed (exit $code)"),
+                                rec,
+                            )
+                        }
                     }
                 }
                 if (!removedOk) return@withLock
@@ -704,11 +697,6 @@ class DesktopHarnessRuntime(
     // ---- detection & provisioning -----------------------------------------------------------
 
     private fun detectExistingInstall(): InstalledRuntime? {
-        if (isLinux) {
-            val rootfs = chrootRootfs() ?: return null
-            appendLog("local harness: found existing chroot rootfs at ${rootfs.absolutePath}")
-            return chrootRecord()
-        }
         val dshEntry = findDshEntryJs() ?: return null
         val node = NodeDownloader.findExistingNode(runtimeDir) ?: return null
         appendLog("local harness: found existing install (${dshEntry.absolutePath}, node=$node)")
@@ -722,12 +710,9 @@ class DesktopHarnessRuntime(
         )
     }
 
-    private suspend fun ensureInstalled(): InstalledRuntime? {
-        if (isLinux) return ensureChrootInstalled()
-        return ensureWindowsInstalled()
-    }
+    private suspend fun ensureInstalled(): InstalledRuntime? = ensureLocalNodeInstalled()
 
-    private suspend fun ensureWindowsInstalled(): InstalledRuntime? {
+    private suspend fun ensureLocalNodeInstalled(): InstalledRuntime? {
         currentCoroutineContext().ensureActive()
         runtimeDir.mkdirs()
         val initProgress = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = 0, bytesTotal = 0)
@@ -807,7 +792,6 @@ class DesktopHarnessRuntime(
     }
 
     private fun harnessCommand(port: Int): Pair<List<String>, Map<String, String>>? {
-        if (isLinux) return chrootCommand(port)?.let { it to emptyMap() }
         val node = NodeDownloader.findExistingNode(runtimeDir) ?: return null
         val entryJs = findDshEntryJs() ?: return null
         val cmd = listOf(node, entryJs.absolutePath, "web", "--no-open", "--port", port.toString())
@@ -841,113 +825,10 @@ class DesktopHarnessRuntime(
         }.getOrNull()
     }
 
-    // ---- linux chroot -----------------------------------------------------------------------
+    // ---- platform helpers -------------------------------------------------------------------
 
     private val isLinux: Boolean get() = System.getProperty("os.name", "").lowercase().contains("linux")
     private val isWindows: Boolean get() = System.getProperty("os.name", "").lowercase().contains("win")
-
-    private fun chrootRootfs(): File? = sequenceOf(
-        System.getenv("DSH_CHROOT_ROOT"),
-        File(runtimeDir, "rootfs").absolutePath,
-        "/opt/dsh-connect/rootfs",
-    ).mapNotNull { it }
-        .map { File(it) }
-        .firstOrNull { root ->
-            root.isDirectory && (
-                File(root, "usr/local/bin/dsh").exists() ||
-                    File(root, "opt/node/bin/dsh").exists() ||
-                    File(root, "opt/dsh").isDirectory
-                )
-        }
-
-    private suspend fun ensureChrootInstalled(): InstalledRuntime? {
-        currentCoroutineContext().ensureActive()
-        chrootRootfs()?.let { existing ->
-            appendLog("local harness: chroot rootfs at ${existing.absolutePath}")
-            return chrootRecord()
-        }
-        runtimeDir.mkdirs()
-        val rootfs = File(runtimeDir, "rootfs")
-        appendLog("local harness: provisioning chroot rootfs at ${rootfs.absolutePath} (pkexec + debootstrap)")
-        val p = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = 0, bytesTotal = 0)
-        _lastDownload.value = p
-        _runtime.value = RuntimeState.Downloading(p)
-
-        val (uid, gid) = currentUidGid()
-        val script = ChrootProvisioning.script(
-            rootfs = rootfs,
-            uid = uid,
-            gid = gid,
-            nodeVersion = NodeDownloader.NODE_VERSION,
-            preservedUserDataDir = preservedUserDataDir,
-        )
-        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", script), "rootfs")
-        currentCoroutineContext().ensureActive()
-        if (code != 0 || chrootRootfs() == null) {
-            appendLog("local harness: rootfs provisioning failed (exit $code)")
-            _runtime.value = RuntimeState.Failed(
-                RuntimeFailure.LaunchFailed("rootfs provisioning failed (exit $code)\n${tail.takeLast(3000)}"),
-                null,
-            )
-            return null
-        }
-        appendLog("local harness: rootfs ready")
-        return chrootRecord()
-    }
-
-    private fun chrootRecord(): InstalledRuntime = InstalledRuntime(
-        releaseId = "desktop-chroot",
-        sequence = 0,
-        harnessVersion = "chroot",
-        nodeVersion = NodeDownloader.NODE_VERSION,
-        baseId = "chroot",
-        harnessId = "chroot",
-    )
-
-    private fun chrootCommand(port: Int): List<String>? {
-        val rootfs = chrootRootfs() ?: return null
-        val (uid, gid) = currentUidGid()
-        return listOf(
-            "pkexec", "chroot", "--userspec=$uid:$gid", rootfs.absolutePath,
-            "/usr/bin/env", "-i",
-            "HOME=/root",
-            "PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "LANG=C.UTF-8", "TERM=dumb",
-            "/bin/sh", "-c",
-            "cd /root && echo \$\$ > /root/dsh.pid; exec dsh web --no-open --port $port",
-        )
-    }
-
-    private fun chrootPidFile(): File? = chrootRootfs()?.let { File(it, "root/dsh.pid") }
-
-    private fun killChrootHarness() {
-        val file = chrootPidFile()?.takeIf { it.isFile } ?: return
-        val pid = runCatching { file.readText().trim().toLongOrNull() }.getOrNull()
-        if (pid != null && pid > 0L) {
-            val handle = ProcessHandle.of(pid).orElse(null)
-            if (handle != null && handle.isAlive && isVerifiedHarnessProcess(handle, fromRecordedPid = true)) {
-                appendLog("local harness: stopping chroot harness pid $pid")
-                runCatching { ProcessBuilder("kill", pid.toString()).start().waitFor() }
-                val deadline = System.currentTimeMillis() + 1_500L
-                while (handle.isAlive && System.currentTimeMillis() < deadline) {
-                    try {
-                        Thread.sleep(50)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        break
-                    }
-                }
-                if (handle.isAlive) {
-                    runCatching { handle.descendants().forEach { it.destroyForcibly() } }
-                    runCatching { handle.destroyForcibly() }
-                    runCatching { ProcessBuilder("kill", "-9", pid.toString()).start().waitFor() }
-                }
-            } else if (handle != null && handle.isAlive) {
-                appendLog("local harness: skipping kill for non-harness pid $pid (stale pid file)")
-            }
-        }
-        runCatching { file.delete() }
-    }
 
     private fun currentUidGid(): Pair<Int, Int> {
         var uid = 1000
@@ -966,7 +847,7 @@ class DesktopHarnessRuntime(
     // ---- helpers ----------------------------------------------------------------------------
 
     private fun desktopReleaseInfo(): RuntimeReleaseInfo = RuntimeReleaseInfo(
-        releaseId = if (isLinux) "desktop-chroot" else "desktop-node",
+        releaseId = "desktop-node",
         harnessVersion = installed?.harnessVersion ?: "latest",
         layers = listOf(
             ReleaseLayerPlan("base", downloadBytes = 30L * 1024 * 1024, unpackedBytes = 100L * 1024 * 1024, entries = 1),
@@ -1029,7 +910,31 @@ class DesktopHarnessRuntime(
 
     private fun dirSize(dir: File): Long {
         if (!dir.exists()) return 0L
+        val rootPath = dir.toPath()
+        if (java.nio.file.Files.isSymbolicLink(rootPath)) return 0L
         if (dir.isFile) return dir.length()
-        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        var total = 0L
+        runCatching {
+            java.nio.file.Files.walkFileTree(
+                rootPath,
+                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    override fun visitFile(
+                        file: java.nio.file.Path,
+                        attrs: java.nio.file.attribute.BasicFileAttributes,
+                    ): java.nio.file.FileVisitResult {
+                        if (!attrs.isSymbolicLink && attrs.isRegularFile) {
+                            total += attrs.size()
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(
+                        file: java.nio.file.Path,
+                        exc: java.io.IOException,
+                    ): java.nio.file.FileVisitResult = java.nio.file.FileVisitResult.CONTINUE
+                },
+            )
+        }
+        return total
     }
 }
