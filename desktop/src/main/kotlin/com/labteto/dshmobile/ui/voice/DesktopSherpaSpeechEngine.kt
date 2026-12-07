@@ -560,13 +560,26 @@ class DesktopSherpaSpeechEngine(
 
     private fun mapSenseVoiceLanguage(language: String?): String {
         val raw = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-            ?: return "auto"
-        if (raw == "yue" || raw == "zh-hk" || raw == "zh_hk" || raw == "zh-yue" || raw == "zh_yue") {
-            return "yue"
+        if (raw != null) {
+            if (raw == "yue" || raw == "zh-hk" || raw == "zh_hk" || raw == "zh-yue" || raw == "zh_yue") {
+                return "yue"
+            }
+            val code = raw.split('-', '_').firstOrNull()
+            return when (code) {
+                "zh", "en", "ja", "ko", "yue" -> code
+                else -> "auto"
+            }
         }
-        val code = raw.split('-', '_').firstOrNull()
-        return when (code) {
-            "zh", "en", "ja", "ko", "yue" -> code
+        // When dictation language is left on default ("Follow app / device"), pin to CJK if the
+        // active app UI or OS locale is zh/ja/ko: SenseVoiceSmall's `auto` LID frequently
+        // misclassifies short Chinese utterances as English. Keep `auto` on English/other locales
+        // so multilingual users are not locked out of Chinese.
+        val activeTag = com.labteto.dshmobile.desktop.res.DshRes.activeLocale.lowercase()
+        val sysLang = java.util.Locale.getDefault().language.lowercase()
+        return when {
+            activeTag.startsWith("zh") || sysLang == "zh" -> "zh"
+            activeTag.startsWith("ja") || sysLang == "ja" -> "ja"
+            activeTag.startsWith("ko") || sysLang == "ko" -> "ko"
             else -> "auto"
         }
     }

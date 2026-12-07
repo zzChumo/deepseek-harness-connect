@@ -59,6 +59,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -482,8 +483,12 @@ private fun DesktopTerminalScreen(
     }
 
     // Focus the terminal automatically when it becomes writable so the user can type right away.
-    LaunchedEffect(writable) {
-        if (writable) runCatching { focusRequester.requestFocus() }
+    // Wait briefly so tab-switch / create-button pointer release and layout settle first.
+    LaunchedEffect(initial.id, writable) {
+        if (writable) {
+            delay(60)
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     val rev = emulator.revision
@@ -557,30 +562,47 @@ private fun DesktopTerminalScreen(
                 .clip(DsShapes.code)
                 .background(colors.codeBlockBg)
                 .border(1.dp, if (focused) colors.accent else colors.borderL1, DsShapes.code)
-                .focusRequester(focusRequester)
-                .onFocusChanged {
-                    focused = it.isFocused
-                    DesktopTerminalFocus.active = it.isFocused
-                }
-                .focusable()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press) {
-                                runCatching { focusRequester.requestFocus() }
-                            }
-                        }
-                    }
-                }
                 .onPreviewKeyEvent { event ->
-                    handleTerminalKeyEvent(
+                    val handled = handleTerminalKeyEvent(
                         event = event,
                         writable = writable,
                         onCopy = { clipboard.setText(AnnotatedString(emulator.plainText())) },
                         onPaste = { pasteFromClipboard() },
                         onSend = { sendInput(it) },
                     )
+                    if (handled) runCatching { focusRequester.requestFocus() }
+                    handled
+                }
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    focused = it.hasFocus
+                    DesktopTerminalFocus.active = it.hasFocus
+                }
+                .focusable()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        var pressPos: androidx.compose.ui.geometry.Offset? = null
+                        while (true) {
+                            // Observe on Final pass (after child SelectionContainer's Main pass) so
+                            // clicking anywhere inside the terminal keeps keyboard focus here.
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    pressPos = event.changes.firstOrNull()?.position
+                                    runCatching { focusRequester.requestFocus() }
+                                }
+                                PointerEventType.Release -> {
+                                    val start = pressPos
+                                    val end = event.changes.firstOrNull()?.position
+                                    pressPos = null
+                                    val isClick = start == null || end == null || (end - start).getDistance() < 8f
+                                    if (isClick) {
+                                        runCatching { focusRequester.requestFocus() }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(horizontal = DsSpacing.small, vertical = DsSpacing.xsmall),
         ) {
