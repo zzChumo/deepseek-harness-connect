@@ -47,10 +47,13 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Codec
 import org.jetbrains.skia.Data
+import org.jetbrains.skia.EncodedOrigin
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import kotlin.math.max
@@ -92,40 +95,132 @@ internal fun decodeImage(bytes: ByteArray, maxEdge: Int): DecodedImage? {
 }
 
 private fun decodeAnimatedWithSkia(bytes: ByteArray, maxEdge: Int): DecodedImage.Animated? = try {
-    val data = Data.makeFromBytes(bytes)
-    Codec.makeFromData(data).use { codec ->
-        val count = codec.frameCount
-        if (count <= 1) return null
-        val origW = codec.width
-        val origH = codec.height
-        if (origW <= 0 || origH <= 0) return null
-        val frameLimit = minOf(count, MAX_ANIMATED_FRAMES)
-        val infos = codec.framesInfo
-        val frames = ArrayList<AnimatedFrame>(frameLimit)
-        val bmp = Bitmap()
-        bmp.allocPixels(codec.imageInfo)
-        for (i in 0 until frameLimit) {
-            codec.readPixels(bmp, i)
-            val frameImg = Image.makeFromBitmap(bmp)
-            val scaled = scaleDownIfNeeded(frameImg, origW, origH, maxEdge)
-            val duration = infos.getOrNull(i)?.duration?.takeIf { it > 0 } ?: 100
-            frames.add(AnimatedFrame(scaled.toComposeImageBitmap(), duration))
+    Data.makeFromBytes(bytes).use { data ->
+        Codec.makeFromData(data).use { codec ->
+            val count = codec.frameCount
+            if (count <= 1) return null
+            val origW = codec.width
+            val origH = codec.height
+            if (origW <= 0 || origH <= 0) return null
+            val frameLimit = minOf(count, MAX_ANIMATED_FRAMES)
+            val infos = codec.framesInfo
+            val frames = ArrayList<AnimatedFrame>(frameLimit)
+            val decodedBitmaps = arrayOfNulls<Bitmap>(frameLimit)
+            try {
+                for (i in 0 until frameLimit) {
+                    val info = infos.getOrNull(i)
+                    val required = info?.requiredFrame ?: -1
+                    val bmp = Bitmap()
+                    bmp.allocPixels(codec.imageInfo)
+                    if (required in 0 until i && decodedBitmaps[required] != null) {
+                        val prior = decodedBitmaps[required]!!
+                        val pixels = prior.readPixels(codec.imageInfo, codec.imageInfo.minRowBytes, 0, 0)
+                        if (pixels != null) {
+                            bmp.installPixels(codec.imageInfo, pixels, codec.imageInfo.minRowBytes)
+                        }
+                        codec.readPixels(bmp, i, required)
+                    } else {
+                        bmp.erase(0)
+                        codec.readPixels(bmp, i)
+                    }
+                    decodedBitmaps[i] = bmp
+                    Image.makeFromBitmap(bmp).use { frameImg ->
+                        val scaled = scaleDownIfNeeded(frameImg, origW, origH, maxEdge)
+                        try {
+                            val duration = info?.duration?.takeIf { it > 0 } ?: 100
+                            frames.add(AnimatedFrame(scaled.toComposeImageBitmap(), duration))
+                        } finally {
+                            if (scaled !== frameImg) scaled.close()
+                        }
+                    }
+                }
+            } finally {
+                decodedBitmaps.forEach { it?.close() }
+            }
+            if (frames.size <= 1) null else DecodedImage.Animated(frames, origW, origH)
         }
-        if (frames.size <= 1) null else DecodedImage.Animated(frames, origW, origH)
     }
 } catch (_: Throwable) {
     null
 }
 
 private fun decodeStillWithSkia(bytes: ByteArray, maxEdge: Int): DecodedImage.Still? = try {
-    val img = Image.makeFromEncoded(bytes)
-    val origW = img.width
-    val origH = img.height
-    if (origW <= 0 || origH <= 0) return null
-    val scaled = scaleDownIfNeeded(img, origW, origH, maxEdge)
-    DecodedImage.Still(scaled.toComposeImageBitmap(), origW, origH)
+    Data.makeFromBytes(bytes).use { data ->
+        val origin = runCatching {
+            Codec.makeFromData(data).use { it.encodedOrigin }
+        }.getOrDefault(EncodedOrigin.TOP_LEFT)
+        Image.makeFromEncoded(bytes).use { rawImg ->
+            val oriented = applyOrigin(rawImg, origin)
+            try {
+                val origW = oriented.width
+                val origH = oriented.height
+                if (origW <= 0 || origH <= 0) return null
+                val scaled = scaleDownIfNeeded(oriented, origW, origH, maxEdge)
+                try {
+                    DecodedImage.Still(scaled.toComposeImageBitmap(), origW, origH)
+                } finally {
+                    if (scaled !== oriented) scaled.close()
+                }
+            } finally {
+                if (oriented !== rawImg) oriented.close()
+            }
+        }
+    }
 } catch (_: Throwable) {
     null
+}
+
+private fun applyOrigin(img: Image, origin: EncodedOrigin): Image {
+    if (origin == EncodedOrigin.TOP_LEFT) return img
+    val w = img.width
+    val h = img.height
+    val swapped = origin == EncodedOrigin.LEFT_TOP ||
+        origin == EncodedOrigin.RIGHT_TOP ||
+        origin == EncodedOrigin.RIGHT_BOTTOM ||
+        origin == EncodedOrigin.LEFT_BOTTOM
+    val outW = if (swapped) h else w
+    val outH = if (swapped) w else h
+    return try {
+        Surface.makeRasterN32Premul(outW, outH).use { surface ->
+            val canvas = surface.canvas
+            when (origin) {
+                EncodedOrigin.TOP_RIGHT -> {
+                    canvas.translate(outW.toFloat(), 0f)
+                    canvas.scale(-1f, 1f)
+                }
+                EncodedOrigin.BOTTOM_RIGHT -> {
+                    canvas.translate(outW.toFloat(), outH.toFloat())
+                    canvas.rotate(180f)
+                }
+                EncodedOrigin.BOTTOM_LEFT -> {
+                    canvas.translate(0f, outH.toFloat())
+                    canvas.scale(1f, -1f)
+                }
+                EncodedOrigin.LEFT_TOP -> {
+                    canvas.rotate(90f)
+                    canvas.scale(1f, -1f)
+                }
+                EncodedOrigin.RIGHT_TOP -> {
+                    canvas.translate(outW.toFloat(), 0f)
+                    canvas.rotate(90f)
+                }
+                EncodedOrigin.RIGHT_BOTTOM -> {
+                    canvas.translate(outW.toFloat(), outH.toFloat())
+                    canvas.rotate(270f)
+                    canvas.scale(1f, -1f)
+                }
+                EncodedOrigin.LEFT_BOTTOM -> {
+                    canvas.translate(0f, outH.toFloat())
+                    canvas.rotate(270f)
+                }
+                else -> Unit
+            }
+            canvas.drawImage(img, 0f, 0f)
+            surface.makeImageSnapshot()
+        }
+    } catch (_: Throwable) {
+        img
+    }
 }
 
 private fun decodeWithImageIo(bytes: ByteArray, maxEdge: Int): DecodedImage.Still? = try {
@@ -133,9 +228,24 @@ private fun decodeWithImageIo(bytes: ByteArray, maxEdge: Int): DecodedImage.Stil
     val origW = buffered.width
     val origH = buffered.height
     if (origW <= 0 || origH <= 0) return null
-    val composed = buffered.toComposeImageBitmap()
-    // ImageIO fallback is rare; return as-is if within reasonable bounds.
-    DecodedImage.Still(composed, origW, origH)
+    val largest = max(origW, origH)
+    val finalImage = if (maxEdge > 0 && largest > maxEdge) {
+        val scale = maxEdge.toDouble() / largest.toDouble()
+        val targetW = (origW * scale).roundToInt().coerceAtLeast(1)
+        val targetH = (origH * scale).roundToInt().coerceAtLeast(1)
+        BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_ARGB).also { out ->
+            val g = out.createGraphics()
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                g.drawImage(buffered, 0, 0, targetW, targetH, null)
+            } finally {
+                g.dispose()
+            }
+        }
+    } else {
+        buffered
+    }
+    DecodedImage.Still(finalImage.toComposeImageBitmap(), origW, origH)
 } catch (_: Throwable) {
     null
 }

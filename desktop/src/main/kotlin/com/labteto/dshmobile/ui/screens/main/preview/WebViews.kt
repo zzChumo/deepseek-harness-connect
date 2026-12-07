@@ -4,8 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.res.stringResource
@@ -15,8 +17,10 @@ import com.labteto.dshmobile.ui.components.FeatherIcons
 import com.labteto.dshmobile.ui.screens.main.ComposerKey
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import org.jetbrains.skia.Data
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.svg.SVGDOM
 import org.jetbrains.skia.svg.SVGLengthContext
+import org.jetbrains.skia.svg.SVGLengthUnit
 
 /**
  * Desktop fallback for [SandboxedWebView]: renders SVG documents directly via Skia [SVGDOM], and
@@ -35,26 +39,47 @@ internal fun SandboxedWebView(
     webImages: Boolean = false,
     backgroundColor: Int? = null,
 ) {
-    val svgDom = remember(documentPath, html) {
-        if (!documentPath.endsWith(".svg", ignoreCase = true)) null
+    val isSvgCandidate = mime.contains("svg", ignoreCase = true) ||
+        documentPath.endsWith(".svg", ignoreCase = true) ||
+        looksLikeSvgDocument(html)
+    val svgDom = remember(documentPath, html, isSvgCandidate) {
+        if (!isSvgCandidate) null
         else extractSvgMarkup(html)?.let { markup ->
-            runCatching { SVGDOM(Data.makeFromBytes(markup.toByteArray(Charsets.UTF_8))) }.getOrNull()
+            runCatching {
+                Data.makeFromBytes(markup.toByteArray(Charsets.UTF_8)).use { data ->
+                    SVGDOM(data)
+                }
+            }.getOrNull()
         }
     }
+    DisposableEffect(svgDom) {
+        onDispose { runCatching { svgDom?.close() } }
+    }
     if (svgDom != null) {
-        Canvas(modifier.fillMaxSize().padding(DsSpacing.small)) {
+        Canvas(modifier.fillMaxSize().padding(DsSpacing.small).clipToBounds()) {
+            if (size.width <= 0f || size.height <= 0f) return@Canvas
             drawIntoCanvas { canvas ->
                 val native = canvas.skiaCanvas
                 native.save()
-                val intrinsic = svgDom.root?.let { root ->
-                    val w = root.width.value
-                    val h = root.height.value
-                    if (w > 0f && h > 0f) w to h else null
+                native.clipRect(Rect.makeWH(size.width, size.height))
+                val root = svgDom.root
+                val fixedSize = root?.let { r ->
+                    val wLen = r.width
+                    val hLen = r.height
+                    val hasFixedW = wLen.unit != SVGLengthUnit.PERCENTAGE && wLen.value > 0f
+                    val hasFixedH = hLen.unit != SVGLengthUnit.PERCENTAGE && hLen.value > 0f
+                    if (hasFixedW && hasFixedH) {
+                        val ctx = SVGLengthContext(size.width, size.height)
+                        val resolved = r.getIntrinsicSize(ctx)
+                        if (resolved.x > 0f && resolved.y > 0f) resolved.x to resolved.y else null
+                    } else {
+                        null
+                    }
                 }
-                if (intrinsic != null) {
-                    val scale = minOf(size.width / intrinsic.first, size.height / intrinsic.second)
-                    val dx = (size.width - intrinsic.first * scale) / 2f
-                    val dy = (size.height - intrinsic.second * scale) / 2f
+                if (fixedSize != null) {
+                    val scale = minOf(size.width / fixedSize.first, size.height / fixedSize.second)
+                    val dx = (size.width - fixedSize.first * scale) / 2f
+                    val dy = (size.height - fixedSize.second * scale) / 2f
                     native.translate(dx, dy)
                     native.scale(scale, scale)
                 } else {
@@ -72,6 +97,12 @@ internal fun SandboxedWebView(
         body = documentPath.substringAfterLast('/').substringAfterLast('\\'),
         modifier = modifier,
     )
+}
+
+private fun looksLikeSvgDocument(html: String): Boolean {
+    val trimmed = html.trimStart()
+    return trimmed.startsWith("<svg", ignoreCase = true) ||
+        (trimmed.startsWith("<?xml", ignoreCase = true) && trimmed.contains("<svg", ignoreCase = true))
 }
 
 private fun extractSvgMarkup(html: String): String? {

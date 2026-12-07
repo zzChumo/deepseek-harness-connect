@@ -215,8 +215,14 @@ class RemoteStreamMux(
     /** Perform the handshake. Idempotent; [awaitOpen] waits for it to land. */
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        if (closedCause != null) return
         val created = channelFactory(sink)
         channel = created
+        if (closedCause != null) {
+            channel = null
+            created.close()
+            return
+        }
         created.start()
     }
 

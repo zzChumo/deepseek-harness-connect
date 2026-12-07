@@ -101,6 +101,9 @@ val LocalCodeWrapMemory = staticCompositionLocalOf { CodeWrapMemory.Shared }
 /** The tool call whose card is being drawn: the first part of each of its blocks' wrap keys. */
 val LocalCodeOwner = compositionLocalOf { "" }
 
+/** True when an outer [SelectionContainer] already wraps this subtree (e.g. [MarkdownText]). */
+internal val LocalInSelectionScope = compositionLocalOf { false }
+
 /** The memory key of one block of one call. */
 fun codeWrapKey(owner: String, block: String): String = "$owner/$block"
 
@@ -238,11 +241,20 @@ fun CodeText(
     Column(modifier.fillMaxWidth()) {
         if (showToggle && long) WrapToggle(wrap, Modifier.align(Alignment.End))
         LeftToRight {
+            val inSelection = LocalInSelectionScope.current
             if (wrap.wrapped) {
-                SelectionContainer { Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth()) }
+                if (inSelection) {
+                    Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth())
+                } else {
+                    SelectionContainer { Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth()) }
+                }
             } else {
                 SideScroll(fadeColor, Modifier.fillMaxWidth()) {
-                    SelectionContainer { Text(text, style = codeStyle, color = color, softWrap = false) }
+                    if (inSelection) {
+                        Text(text, style = codeStyle, color = color, softWrap = false)
+                    } else {
+                        SelectionContainer { Text(text, style = codeStyle, color = color, softWrap = false) }
+                    }
                 }
             }
         }

@@ -24,8 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.remember
@@ -34,8 +36,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -123,46 +128,50 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, streamingCaret: Bo
     // the Markdown below so its tags are not shown as text.
     val blocks = remember(text) { groupListBlocks(parseMarkdown(inlineHtmlToMarkdown(text))) }
     val readingObserver = LocalMarkdownReadingObserver.current
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        blocks.forEachIndexed { index, render ->
-            val content: @Composable () -> Unit = {
-            when (render) {
-                is RenderBlock.ListRun -> MdListBlock(render)
-                is RenderBlock.Of -> when (val block = render.block) {
-                is MdBlock.Heading -> {
-                    val style = when (block.level) {
-                        1 -> DsType.mdH1
-                        2 -> DsType.mdH2
-                        3 -> DsType.mdH3
-                        else -> DsType.mdH4
-                    }
-                    InlineMarkdown(block.text, style.copy(color = colors.labelPrimary), Modifier.padding(top = 10.dp))
-                }
-                // A paragraph's line breaks are kept, as the web client keeps them: a model that
-                // lists one file per line meant one file per line, and joining with a space made
-                // `README.md src` out of two separate names.
-                is MdBlock.Paragraph -> InlineMarkdown(
-                    block.lines.joinToString("\n"),
-                    DsType.mdBody.copy(color = colors.labelPrimary),
-                    Modifier.fillMaxWidth(),
-                )
+    SelectionContainer(modifier.fillMaxWidth()) {
+        CompositionLocalProvider(LocalInSelectionScope provides true) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                blocks.forEachIndexed { index, render ->
+                    val content: @Composable () -> Unit = {
+                        when (render) {
+                            is RenderBlock.ListRun -> MdListBlock(render)
+                            is RenderBlock.Of -> when (val block = render.block) {
+                                is MdBlock.Heading -> {
+                                    val style = when (block.level) {
+                                        1 -> DsType.mdH1
+                                        2 -> DsType.mdH2
+                                        3 -> DsType.mdH3
+                                        else -> DsType.mdH4
+                                    }
+                                    InlineMarkdown(block.text, style.copy(color = colors.labelPrimary), Modifier.padding(top = 10.dp))
+                                }
+                                // A paragraph's line breaks are kept, as the web client keeps them: a model that
+                                // lists one file per line meant one file per line, and joining with a space made
+                                // `README.md src` out of two separate names.
+                                is MdBlock.Paragraph -> InlineMarkdown(
+                                    block.lines.joinToString("\n"),
+                                    DsType.mdBody.copy(color = colors.labelPrimary),
+                                    Modifier.fillMaxWidth(),
+                                )
                                 is MdBlock.Blockquote -> MdBlockquote(block)
-                is MdBlock.Code -> CodeBlock(block.lang, block.code)
-                is MdBlock.HorizontalRule -> HorizontalRuleLine()
-                    is MdBlock.Table -> MdTableBlock(block)
-                    // Grouped away above; the parser never hands a bare item to the renderer.
-                    is MdBlock.ListItem -> Unit
+                                is MdBlock.Code -> CodeBlock(block.lang, block.code)
+                                is MdBlock.HorizontalRule -> HorizontalRuleLine()
+                                is MdBlock.Table -> MdTableBlock(block)
+                                // Grouped away above; the parser never hands a bare item to the renderer.
+                                is MdBlock.ListItem -> Unit
+                            }
+                        }
+                    }
+                    if (readingObserver == null) content() else {
+                        Box(Modifier.fillMaxWidth().onGloballyPositioned { readingObserver(index, it) }) { content() }
+                    }
                 }
-            }
-            }
-            if (readingObserver == null) content() else {
-                Box(Modifier.fillMaxWidth().onGloballyPositioned { readingObserver(index, it) }) { content() }
+                // The design's live-write signal: a small accent block that blinks while a reply is being
+                // written and stops the moment it settles. Kept out of the text itself so it never leaks
+                // into copy/selection.
+                if (streamingCaret) StreamingCaret()
             }
         }
-        // The design's live-write signal: a small accent block that blinks while a reply is being
-        // written and stops the moment it settles. Kept out of the text itself so it never leaks
-        // into copy/selection.
-        if (streamingCaret) StreamingCaret()
     }
 }
 
@@ -315,14 +324,23 @@ private fun InlineMarkdown(text: String, style: TextStyle, modifier: Modifier = 
         fontFamily = DsType.codeFont,
         color = colors.labelPrimary,
     )
-    val result = remember(text, style, codeStyle, colors) {
-        buildInlineContent(text, codeStyle, colors)
-    }
     val openFile = LocalFileOpener.current
     val openFolder = LocalFolderOpener.current
     val uriHandler = LocalUriHandler.current
     val openWebLink = LocalWebLinkOpener.current
-    val hasLinks =remember(result) { result.getStringAnnotations("url", 0, result.length).isNotEmpty() }
+    val onUrlClick = remember(openFile, openFolder, uriHandler, openWebLink) {
+        { raw: String ->
+            val url = safeHttpUrl(raw)
+            val inTab = openWebLink?.takeIf { url != null && isLocalWebAddress(url) }
+            if (url != null && inTab != null) inTab(url)
+            else if (url != null) runCatching { uriHandler.openUri(url) }
+            else com.labteto.dshmobile.ui.screens.main.previewPath(raw)?.let { openWorkspaceReference(it, openFile, openFolder) }
+            Unit
+        }
+    }
+    val result = remember(text, style, codeStyle, colors, onUrlClick) {
+        buildInlineContent(text, codeStyle, colors, onUrlClick)
+    }
     // Each pill has a slot of its own, as wide as its label at the pill's (slightly smaller, mono)
     // size plus icon and padding, so the line is laid out around exactly that pill. A label wider
     // than most of the screen is capped and ellipsized rather than run past the edge.
@@ -344,59 +362,26 @@ private fun InlineMarkdown(text: String, style: TextStyle, modifier: Modifier = 
             ) { FilePill(path = ann.item, label = label, style = style) }
         }
     }
-    if (!hasLinks) {
-        // Nothing to tap, so the text is laid out inside a SelectionContainer instead: long-press
-        // selects and the platform handles the copy affordance. A ClickableText swallows the
-        // long-press, which is why the two cannot share one branch. A tap elsewhere in the
-        // transcript clears the selection through the transcript's own observer (see
-        // clearSelectionOnTap), not through anything in here.
+    if (LocalInSelectionScope.current) {
+        Text(result, style = style, inlineContent = inlineContent, modifier = modifier)
+    } else {
         SelectionContainer(modifier = modifier) {
-            Text(result, style = style)
+            Text(result, style = style, inlineContent = inlineContent)
         }
-        return
     }
-    // `Text` with its own hit test rather than `ClickableText`: the pills are inline content, which
-    // ClickableText cannot host. Taps resolve to a character offset through the layout result,
-    // exactly as ClickableText does internally. A pill is clickable itself: the offset under its
-    // right half is the one after it, so an offset lookup would leave half of every pill dead.
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
-        result,
-        modifier = modifier.pointerInput(result) {
-            detectTapGestures { position ->
-                val offset = layout?.getOffsetForPosition(position) ?: return@detectTapGestures
-                if (result.getStringAnnotations("path", offset, offset).isNotEmpty()) return@detectTapGestures
-                result.getStringAnnotations("url", offset, offset).firstOrNull()?.item?.let { raw ->
-                    // http(s) goes to the browser, anything else is treated as a path into the
-                    // session's own files. The scheme check lives in core so a reply cannot smuggle
-                    // `intent:`/`file:` past this handler by dressing it up as a link.
-                    val url = safeHttpUrl(raw)
-                    // A local address (a dev server the agent started) opens in the workspace
-                    // Browser tab, which knows whether this phone can reach it; the phone's own
-                    // browser would try the phone's localhost instead.
-                    val inTab = openWebLink?.takeIf { url != null && isLocalWebAddress(url) }
-                    if (url != null && inTab != null) inTab(url)
-                    else if (url != null) runCatching { uriHandler.openUri(url) }
-                    else com.labteto.dshmobile.ui.screens.main.previewPath(raw)?.let { openWorkspaceReference(it, openFile, openFolder) }
-                }
-            }
-        },
-        style = style,
-        inlineContent = inlineContent,
-        onTextLayout = { layout = it },
-    )
 }
 
 private fun buildInlineContent(
     text: String,
     codeStyle: TextStyle,
     colors: DsColors,
+    onUrlClick: (String) -> Unit,
 ): AnnotatedString {
     val builder = AnnotatedString.Builder()
     var pills = 0
     parseInlineSegments(text).forEach { segment ->
         when (segment) {
-            is InlineSegment.Plain -> builder.appendWithLocalLinks(segment.text, colors)
+            is InlineSegment.Plain -> builder.appendWithLocalLinks(segment.text, colors, onUrlClick)
             is InlineSegment.Bold -> builder.withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(segment.text) }
             is InlineSegment.Italic -> builder.withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(segment.text) }
             // In right-to-left prose a path or a command is isolated, so it keeps its own order
@@ -409,12 +394,11 @@ private fun buildInlineContent(
                 val shown = inlineCodeDisplay(segment.text, paragraph = text)
                 val mark = (shown.length - segment.text.length) / 2
                 append(shown.substring(0, mark))
-                appendWithLocalLinks(segment.text, colors)
+                appendWithLocalLinks(segment.text, colors, onUrlClick)
                 append(shown.substring(shown.length - mark))
             }
             is InlineSegment.Link -> {
                 val path = if (safeHttpUrl(segment.url) == null) com.labteto.dshmobile.ui.screens.main.previewPath(segment.url) else null
-                builder.pushStringAnnotation("url", segment.url)
                 if (path != null) {
                     // A path into the session's workspace is an artifact, not a web link: it is
                     // drawn as a pill (see [InlineMarkdown]'s inlineContent) so it reads as a file
@@ -423,9 +407,13 @@ private fun buildInlineContent(
                     builder.appendInlineContent(filePillId(pills++), segment.text.ifBlank { path })
                     builder.pop()
                 } else {
-                    builder.withStyle(SpanStyle(color = colors.accent)) { append(segment.text) }
+                    val link = LinkAnnotation.Clickable(
+                        tag = "url",
+                        styles = TextLinkStyles(style = SpanStyle(color = colors.accent)),
+                        linkInteractionListener = { onUrlClick(segment.url) },
+                    )
+                    builder.withLink(link) { append(segment.text) }
                 }
-                builder.pop()
             }
         }
     }
@@ -435,10 +423,12 @@ private fun buildInlineContent(
 /**
  * [text] with its bare local web addresses (`http://localhost:5173/`, as an agent or a dev server
  * prints them) made tappable: underlined as well as tinted, so a link is not told by colour alone.
- * Public addresses stay plain text, so a paragraph that only mentions one keeps its long-press
- * selection.
  */
-private fun AnnotatedString.Builder.appendWithLocalLinks(text: String, colors: DsColors) {
+private fun AnnotatedString.Builder.appendWithLocalLinks(
+    text: String,
+    colors: DsColors,
+    onUrlClick: (String) -> Unit,
+) {
     val links = findLocalWebLinks(text)
     if (links.isEmpty()) {
         append(text)
@@ -447,9 +437,14 @@ private fun AnnotatedString.Builder.appendWithLocalLinks(text: String, colors: D
     var at = 0
     links.forEach { link ->
         append(text.substring(at, link.start))
-        pushStringAnnotation("url", link.url)
-        withStyle(SpanStyle(color = colors.accent, textDecoration = TextDecoration.Underline)) { append(link.url) }
-        pop()
+        val clickable = LinkAnnotation.Clickable(
+            tag = "url",
+            styles = TextLinkStyles(
+                style = SpanStyle(color = colors.accent, textDecoration = TextDecoration.Underline),
+            ),
+            linkInteractionListener = { onUrlClick(link.url) },
+        )
+        withLink(clickable) { append(link.url) }
         at = link.end
     }
     append(text.substring(at))
@@ -701,29 +696,31 @@ private fun CodeBlock(lang: String?, code: String, modifier: Modifier = Modifier
             .background(colors.codeBlockBg)
             .border(1.dp, colors.borderL1, DsShapes.code),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.codeBlockBanner)
-                .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                lang ?: stringResource(Res.string.tool_copy_code),
-                style = DsType.mono12,
-                color = colors.labelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (long) WrapToggle(wrap)
-            DsIconButton(
-                icon = DsIcons.ContentCopyFilled,
-                contentDescription = stringResource(Res.string.tool_copy_code),
-                onClick = { clipboard.setText(AnnotatedString(code)) },
-                iconSize = 15.dp,
-                tint = colors.labelTertiary,
-            )
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.codeBlockBanner)
+                    .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    lang ?: stringResource(Res.string.tool_copy_code),
+                    style = DsType.mono12,
+                    color = colors.labelTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (long) WrapToggle(wrap)
+                DsIconButton(
+                    icon = DsIcons.ContentCopyFilled,
+                    contentDescription = stringResource(Res.string.tool_copy_code),
+                    onClick = { clipboard.setText(AnnotatedString(code)) },
+                    iconSize = 15.dp,
+                    tint = colors.labelTertiary,
+                )
+            }
         }
         // Highlighting is resolved in the pure-JVM core lexer; this layer only maps its token
         // kinds to theme colors, so a merge that rewrites the renderer cannot break the tokenizer

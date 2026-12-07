@@ -145,6 +145,8 @@ internal object WindowsNativeChrome {
     private val hoverListener = AtomicReference<((Int) -> Unit)?>(null)
     private val childHooks = ConcurrentHashMap<Long, ChildHook>()
     private val hitTestCount = AtomicInteger()
+    private val hitTestPointBuf = ThreadLocal.withInitial { Memory(8) }
+    private val hitTestRectBuf = ThreadLocal.withInitial { Memory(16) }
 
     private var user32: User32Ex? = null
     private var dwmapi: DwmapiEx? = null
@@ -198,6 +200,9 @@ internal object WindowsNativeChrome {
 
             // 1. Subclass the parent WndProc FIRST so WM_NCCALCSIZE is already intercepted when
             //    SetWindowPos(SWP_FRAMECHANGED) fires below — zero thick-caption flash.
+            //    Pre-populate originalProc BEFORE SetWindowLongPtrW so concurrent AWT-Windows
+            //    messages arriving inside/immediately after SetWindowLongPtrW never see 0L.
+            originalProc = api.GetWindowLongPtrW(frameHandle, GWLP_WNDPROC)
             val proc = object : WndProc {
                 override fun callback(hwndArg: HWND, msg: Int, wParam: Long, lParam: Long): Long {
                     return handleParentMessage(api, hwndArg, msg, wParam, lParam)
@@ -206,7 +211,10 @@ internal object WindowsNativeChrome {
             procRef = proc
             val pointer = CallbackReference.getFunctionPointer(proc)
             ourProcPointer = Pointer.nativeValue(pointer)
-            originalProc = api.SetWindowLongPtrW(frameHandle, GWLP_WNDPROC, ourProcPointer)
+            val prevProc = api.SetWindowLongPtrW(frameHandle, GWLP_WNDPROC, ourProcPointer)
+            if (prevProc != 0L && prevProc != ourProcPointer) {
+                originalProc = prevProc
+            }
 
             // 2. Apply standard overlapped window styles so Windows 11 enables Snap Layouts,
             //    Aero Snap, drag-from-maximised restore, shadows and rounded corners.
@@ -343,7 +351,8 @@ internal object WindowsNativeChrome {
                         }
                         return true
                     }
-                    lateinit var hook: ChildHook
+                    val origBefore = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
+                    val origRef = java.util.concurrent.atomic.AtomicLong(origBefore)
                     val childProc = object : WndProc {
                         override fun callback(cHwnd: HWND, msg: Int, wParam: Long, lParam: Long): Long {
                             if (msg == WM_NCHITTEST) {
@@ -352,13 +361,22 @@ internal object WindowsNativeChrome {
                                     return HTTRANSPARENT.toLong()
                                 }
                             }
-                            return api.CallWindowProcW(hook.originalProc, cHwnd, msg, wParam, lParam)
+                            val targetProc = origRef.get()
+                            return if (targetProc != 0L) {
+                                api.CallWindowProcW(targetProc, cHwnd, msg, wParam, lParam)
+                            } else {
+                                0L
+                            }
                         }
                     }
                     val ptr = Pointer.nativeValue(CallbackReference.getFunctionPointer(childProc))
-                    val orig = api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, ptr)
-                    hook = ChildHook(childHwnd, childProc, ptr, orig)
+                    val hook = ChildHook(childHwnd, childProc, ptr, origBefore)
                     childHooks[key] = hook
+                    val prev = api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, ptr)
+                    if (prev != 0L && prev != ptr) {
+                        origRef.set(prev)
+                        hook.originalProc = prev
+                    }
                     DesktopRuntime.logEvent("native chrome: hooked child hwnd=0x${java.lang.Long.toHexString(key)}")
                     return true
                 }
@@ -389,14 +407,14 @@ internal object WindowsNativeChrome {
         runCatching {
             val screenX = (lParam and 0xFFFFL).toShort().toInt()
             val screenY = ((lParam shr 16) and 0xFFFFL).toShort().toInt()
-            val point = Memory(8)
+            val point = hitTestPointBuf.get()
             point.setInt(0, screenX)
             point.setInt(4, screenY)
             if (!api.ScreenToClient(parentHwnd, point)) return HTCLIENT
             val clientX = point.getInt(0)
             val clientY = point.getInt(4)
 
-            val clientRect = Memory(16)
+            val clientRect = hitTestRectBuf.get()
             if (!api.GetClientRect(parentHwnd, clientRect)) return HTCLIENT
             val clientWidth = clientRect.getInt(8) - clientRect.getInt(0)
             val clientHeight = clientRect.getInt(12) - clientRect.getInt(4)
@@ -478,6 +496,7 @@ internal object WindowsNativeChrome {
                 api.SetWindowLongPtrW(handle, GWLP_WNDPROC, ourProcPointer)
                 DesktopRuntime.logEvent("native chrome: parent window procedure re-attached")
             }
+            childHooks.entries.removeIf { !api.IsWindow(it.value.hwnd) }
             hookChildren(api, handle)
         }.onFailure {
             DesktopRuntime.logEvent("native chrome: ensureHook failed ${it.message}")

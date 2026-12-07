@@ -11,8 +11,15 @@
 
 Unicode true
 Target amd64-unicode
-SetCompressor /SOLID lzma
-SetCompressorDictSize 32
+!ifndef COMPRESSOR
+  !define COMPRESSOR "zlib"
+!endif
+!if "${COMPRESSOR}" == "lzma"
+  SetCompressor /SOLID lzma
+  SetCompressorDictSize 32
+!else
+  SetCompressor /SOLID zlib
+!endif
 CRCCheck on
 
 !include "MUI2.nsh"

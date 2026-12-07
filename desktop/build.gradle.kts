@@ -115,7 +115,6 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/update/**",
             // Android-graphics-only parts of the workspace screen; each has a desktop replacement
             // (PDF via PDFBox, images via Skia, etc.) under desktop/src/main/kotlin.
-            "com/labteto/dshmobile/ui/screens/main/MainScreen.kt",
             "com/labteto/dshmobile/ui/screens/main/TerminalPanel.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/BinaryViews.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/DocumentPreview.kt",
@@ -219,6 +218,10 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     from(rootProject.file("packaging/cache/sherpa-onnx/win-x64")) {
         into("runtime/sherpa-onnx")
         include("sherpa-onnx-offline.exe", "*.dll")
+    }
+    from(layout.buildDirectory.dir("windows/jre/bin")) {
+        into("runtime/sherpa-onnx")
+        include("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
     }
     from(rootProject.file("packaging/cache/sherpa-onnx")) {
         into("runtime/sherpa-onnx/models")

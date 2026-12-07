@@ -14,6 +14,7 @@ import java.awt.EventQueue
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioFormat
@@ -34,86 +35,188 @@ class DesktopSherpaSpeechEngine(
 
     override val available: Boolean = true
 
-    private val stopped = AtomicBoolean(false)
-    private val cancelled = AtomicBoolean(false)
-    private val recordingLine = AtomicReference<TargetDataLine?>()
-    private val recordingThread = AtomicReference<Thread?>()
-    private val activeProcess = AtomicReference<Process?>()
+    private class TakeSession {
+        val stopped = AtomicBoolean(false)
+        val cancelled = AtomicBoolean(false)
+        val recordingLine = AtomicReference<TargetDataLine?>()
+        val recordingThread = AtomicReference<Thread?>()
+        val activeProcess = AtomicReference<Process?>()
+
+        fun stopListening() {
+            if (stopped.compareAndSet(false, true)) {
+                // Only stop capture here; let the recorder thread drain remaining buffered tail audio
+                // and close the line cleanly on its own thread (no dropped tail words, no close race).
+                recordingLine.get()?.let { line -> runCatching { line.stop() } }
+            }
+        }
+
+        fun cancel() {
+            stopped.set(true)
+            cancelled.set(true)
+            recordingLine.getAndSet(null)?.let { line ->
+                runCatching { line.stop() }
+                runCatching { line.flush() }
+                runCatching { line.close() }
+            }
+            recordingThread.getAndSet(null)?.interrupt()
+            activeProcess.getAndSet(null)?.let { p ->
+                runCatching { p.descendants().forEach { it.destroyForcibly() } }
+                runCatching { p.destroyForcibly() }
+            }
+        }
+    }
+
+    private val currentTake = AtomicReference<TakeSession?>()
+
+    init {
+        // Sweep any orphan temp WAV files left by an earlier crash or forced exit.
+        Thread({ sweepStaleWavFiles() }, "dsh-sherpa-wav-sweep").apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     override fun start(language: String?, listener: SpeechListener) {
-        cancel()
-        stopped.set(false)
-        cancelled.set(false)
+        val take = TakeSession()
+        currentTake.getAndSet(take)?.cancel()
 
         val targetFormat = AudioFormat(16000.0f, 16, 1, true, false)
-        val opened = openMicrophoneLine()
-        if (opened == null) {
-            DesktopRuntime.logEvent("desktop speech engine: cannot open microphone target data line")
-            EventQueue.invokeLater { listener.onProblem(DictationProblem.Audio) }
-            return
-        }
-        val (line, captureFormat) = opened
-        recordingLine.set(line)
-
-        // Immediately notify listener that engine is ready and listening — eliminates the 10s "preparing" freeze
-        EventQueue.invokeLater { listener.onReady() }
-
-        val pcmOut = ByteArrayOutputStream()
         val thread = Thread({
-            val buffer = ByteArray(4096)
+            if (take.cancelled.get()) return@Thread
+            sweepStaleWavFiles()
+
+            // Resolve binary and model upfront so we never record audio only to discard it.
+            val sherpaBin = findSherpaBinary()
+            val modelDir = if (sherpaBin != null) findSherpaModelDir() else null
+            DesktopRuntime.logEvent("desktop speech: resolved bin=$sherpaBin modelDir=${modelDir?.absolutePath} os=${System.getProperty("os.name")} arch=${System.getProperty("os.arch")}")
+            if (take.cancelled.get()) return@Thread
+
+            if (sherpaBin == null || modelDir == null) {
+                if (Platform.isWindows()) {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx unavailable on Windows (bin=$sherpaBin, model=$modelDir); triggering native Windows Voice Typing (Win+H)")
+                    triggerWindowsVoiceTyping()
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onResults(emptyList())
+                    }
+                } else {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx unavailable (bin=$sherpaBin, model=$modelDir)")
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onProblem(DictationProblem.Service)
+                    }
+                }
+                return@Thread
+            }
+
+            val opened = openMicrophoneLine()
+            if (opened == null) {
+                DesktopRuntime.logEvent("desktop speech engine: cannot open microphone target data line")
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.Audio)
+                }
+                return@Thread
+            }
+            val (line, captureFormat) = opened
+            if (take.cancelled.get()) {
+                runCatching { line.stop() }
+                runCatching { line.close() }
+                return@Thread
+            }
+            take.recordingLine.set(line)
+
+            // Notify listener that engine is ready and listening
+            EventQueue.invokeLater {
+                if (!take.cancelled.get()) listener.onReady()
+            }
+
+            val pcmOut = ByteArrayOutputStream()
+            val frameSize = captureFormat.frameSize.coerceAtLeast(2)
+            val buffer = ByteArray((1024 / frameSize).coerceAtLeast(1) * frameSize)
+            val maxRawBytes = (captureFormat.sampleRate.toLong() * frameSize * MAX_RECORDING_SECONDS)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             try {
-                while (!stopped.get() && line.isOpen) {
-                    val read = line.read(buffer, 0, buffer.size)
+                while (!take.stopped.get() && !take.cancelled.get() && line.isOpen) {
+                    val avail = line.available()
+                    if (avail < frameSize) {
+                        Thread.sleep(10)
+                        continue
+                    }
+                    val alignedAvail = (avail / frameSize) * frameSize
+                    val toRead = minOf(buffer.size, alignedAvail)
+                    val read = line.read(buffer, 0, toRead)
                     if (read > 0) {
                         pcmOut.write(buffer, 0, read)
                         val fraction = calculateRmsLevel(buffer, read)
+                        // DictationController normalizes rmsDb in [-2f, 10f] via (rmsDb + 2f) / 12f
+                        val rmsDb = -2f + fraction * 12f
                         EventQueue.invokeLater {
-                            if (!stopped.get()) listener.onLevel(fraction)
+                            if (!take.stopped.get() && !take.cancelled.get()) listener.onLevel(rmsDb)
                         }
+                        if (pcmOut.size() >= maxRawBytes) {
+                            DesktopRuntime.logEvent("desktop speech: reached ${MAX_RECORDING_SECONDS}s capture cap; auto-stopping")
+                            take.stopListening()
+                            EventQueue.invokeLater {
+                                if (!take.cancelled.get()) listener.onEndOfSpeech()
+                            }
+                            break
+                        }
+                    }
+                }
+                // Drain any remaining buffered tail audio after stopListening() so final syllables aren't clipped.
+                if (take.stopped.get() && !take.cancelled.get() && line.isOpen) {
+                    var drained = 0
+                    val maxDrain = 64 * 1024
+                    while (drained < maxDrain && !take.cancelled.get() && line.isOpen) {
+                        val avail = line.available()
+                        if (avail < frameSize) break
+                        val toRead = minOf(buffer.size, (avail / frameSize) * frameSize, maxDrain - drained)
+                        if (toRead <= 0) break
+                        val read = line.read(buffer, 0, toRead)
+                        if (read <= 0) break
+                        pcmOut.write(buffer, 0, read)
+                        drained += read
                     }
                 }
             } catch (_: Exception) {
             } finally {
+                take.recordingLine.compareAndSet(line, null)
                 runCatching { line.stop() }
                 runCatching { line.close() }
-                if (!cancelled.get()) {
+                if (!take.cancelled.get()) {
                     val rawBytes = pcmOut.toByteArray()
-                    val pcmBytes = resampleTo16kMono(rawBytes, captureFormat)
-                    if (pcmBytes.isNotEmpty()) {
-                        processAudioWithSherpa(pcmBytes, targetFormat, language, listener)
+                    val preprocessed = preprocessTo16kMono(rawBytes, captureFormat)
+                    val pcmBytes = preprocessed.pcmBytes
+                    DesktopRuntime.logEvent(
+                        "desktop speech: captured raw=${rawBytes.size}B pcm16k=${pcmBytes.size}B " +
+                            "peak=${preprocessed.peak} speechRms=${"%.0f".format(preprocessed.speechRms)} " +
+                            "noiseRms=${"%.0f".format(preprocessed.noiseRms)} gain=${"%.2f".format(preprocessed.gain)} " +
+                            "ch=${preprocessed.channelMode} fmt=$captureFormat",
+                    )
+                    if (pcmBytes.isNotEmpty() && isEffectiveSpeech(pcmBytes, preprocessed.peak, preprocessed.activeSamples)) {
+                        processAudioWithSherpa(take, sherpaBin, modelDir, pcmBytes, targetFormat, language, listener)
                     } else {
-                        EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                        DesktopRuntime.logEvent(
+                            "desktop speech: audio was silent or below speech energy threshold " +
+                                "(raw=${rawBytes.size}, peak=${preprocessed.peak}, active=${preprocessed.activeSamples})",
+                        )
+                        EventQueue.invokeLater {
+                            if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
+                        }
                     }
                 }
             }
         }, "dsh-desktop-sherpa-recorder")
 
-        recordingThread.set(thread)
+        take.recordingThread.set(thread)
         thread.isDaemon = true
         thread.start()
     }
 
     override fun stopListening() {
-        if (stopped.compareAndSet(false, true)) {
-            recordingLine.get()?.let { line ->
-                runCatching { line.stop() }
-                runCatching { line.close() }
-            }
-        }
+        currentTake.get()?.stopListening()
     }
 
     override fun cancel() {
-        stopped.set(true)
-        cancelled.set(true)
-        recordingLine.getAndSet(null)?.let { line ->
-            runCatching { line.stop() }
-            runCatching { line.close() }
-        }
-        recordingThread.getAndSet(null)?.interrupt()
-        activeProcess.getAndSet(null)?.let { p ->
-            runCatching { p.descendants().forEach { it.destroyForcibly() } }
-            runCatching { p.destroyForcibly() }
-        }
+        currentTake.getAndSet(null)?.cancel()
     }
 
     override fun release() {
@@ -121,89 +224,222 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun calculateRmsLevel(buffer: ByteArray, bytesRead: Int): Float {
-        var sum = 0.0
-        val samples = bytesRead / 2
+        val evenBytes = bytesRead and 1.inv()
+        val samples = evenBytes / 2
         if (samples <= 0) return 0f
-        for (i in 0 until bytesRead step 2) {
-            val sample = (buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)
-            val shortSample = sample.toShort().toDouble()
-            sum += shortSample * shortSample
+        var mean = 0.0
+        for (i in 0 until evenBytes step 2) {
+            val sample = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort().toDouble()
+            mean += sample
+        }
+        mean /= samples
+        var sum = 0.0
+        for (i in 0 until evenBytes step 2) {
+            val sample = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort().toDouble() - mean
+            sum += sample * sample
         }
         val rms = Math.sqrt(sum / samples)
         return (rms / 32768.0 * 3.5).coerceIn(0.0, 1.0).toFloat()
     }
 
     private fun processAudioWithSherpa(
+        take: TakeSession,
+        sherpaBin: String,
+        modelDir: File,
         pcmData: ByteArray,
         format: AudioFormat,
         language: String?,
         listener: SpeechListener,
     ) {
-        val wavFile = File(DesktopRuntime.cacheDir, "dictation-${System.currentTimeMillis()}.wav")
+        val wavFile = selectTempWavFile()
+        var startedProc: Process? = null
         try {
+            if (take.cancelled.get()) return
             writeWavFile(wavFile, pcmData, format)
-            val sherpaBin = findSherpaBinary()
-            if (sherpaBin == null) {
-                if (Platform.isWindows()) {
-                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx not found on Windows; falling back to native Windows Voice Typing (Win+H)")
-                    triggerWindowsVoiceTyping()
-                    EventQueue.invokeLater { listener.onEndOfSpeech() }
-                    return
-                }
-                DesktopRuntime.logEvent("desktop speech: sherpa-onnx binary not found; please install sherpa-onnx")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.Service) }
-                return
-            }
-            val modelDir = findSherpaModelDir()
-            if (modelDir == null) {
-                DesktopRuntime.logEvent("desktop speech: sherpa-onnx model dir not found")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.Service) }
-                return
-            }
+            runCatching { wavFile.deleteOnExit() }
             val cmd = buildSherpaCommand(sherpaBin, modelDir, wavFile, language)
             DesktopRuntime.logEvent("desktop speech: running ${cmd.joinToString(" ")}")
-            val pb = ProcessBuilder(cmd).redirectErrorStream(true)
+            val pb = ProcessBuilder(cmd)
             File(sherpaBin).parentFile?.let { binDir ->
-                if (!Platform.isWindows()) {
+                pb.directory(binDir)
+                if (Platform.isWindows()) {
+                    val pathKey = pb.environment().keys.firstOrNull { it.equals("PATH", ignoreCase = true) } ?: "Path"
+                    val prev = pb.environment()[pathKey].orEmpty()
+                    val extra = buildList {
+                        add(binDir.absolutePath)
+                        System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let { jh ->
+                            val jreBin = File(jh, "bin")
+                            if (jreBin.isDirectory) add(jreBin.absolutePath)
+                        }
+                    }
+                    pb.environment()[pathKey] = (extra + listOf(prev).filter { it.isNotEmpty() }).joinToString(File.pathSeparator)
+                } else {
                     val prev = pb.environment()["LD_LIBRARY_PATH"].orEmpty()
                     pb.environment()["LD_LIBRARY_PATH"] = if (prev.isEmpty()) binDir.absolutePath else "${binDir.absolutePath}:$prev"
                 }
             }
             val proc = pb.start()
-            activeProcess.set(proc)
+            startedProc = proc
+            take.activeProcess.set(proc)
+            if (take.cancelled.get()) {
+                runCatching { proc.descendants().forEach { it.destroyForcibly() } }
+                runCatching { proc.destroyForcibly() }
+                return
+            }
 
-            val output = proc.inputStream.bufferedReader(Charsets.UTF_8).readText().trim()
-            val code = proc.waitFor()
-            activeProcess.set(null)
+            val stdoutBuf = StringBuilder()
+            val stderrBuf = StringBuilder()
+            val stdoutThread = Thread({
+                runCatching {
+                    proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        stdoutBuf.append(reader.readText())
+                    }
+                }
+            }, "dsh-sherpa-stdout").apply {
+                isDaemon = true
+                start()
+            }
+            val stderrThread = Thread({
+                runCatching {
+                    proc.errorStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        stderrBuf.append(reader.readText())
+                    }
+                }
+            }, "dsh-sherpa-stderr").apply {
+                isDaemon = true
+                start()
+            }
+            val finished = proc.waitFor(PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!finished) {
+                runCatching { proc.descendants().forEach { it.destroyForcibly() } }
+                runCatching { proc.destroyForcibly() }
+                take.activeProcess.compareAndSet(proc, null)
+                if (!take.cancelled.get()) {
+                    DesktopRuntime.logEvent("desktop speech: sherpa-onnx timed out after ${PROCESS_TIMEOUT_SECONDS}s")
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onProblem(DictationProblem.Timeout)
+                    }
+                }
+                return
+            }
+            val code = proc.exitValue()
+            runCatching { stdoutThread.join(2_000L) }
+            runCatching { stderrThread.join(2_000L) }
+            val stdout = stdoutBuf.toString().trim()
+            val stderr = stderrBuf.toString().trim()
+            take.activeProcess.compareAndSet(proc, null)
+            if (take.cancelled.get()) return
 
-            if (code == 0 && output.isNotEmpty()) {
-                val text = parseSherpaOutput(output, wavFile.absolutePath)
+            if (code == 0) {
+                val jsonText = extractJsonText(stdout) ?: extractJsonText(stderr)
+                val text = cleanRecognizedText(
+                    jsonText ?: fallbackPlainText(stdout, wavFile.absolutePath),
+                )
                 if (text.isNotBlank()) {
-                    EventQueue.invokeLater { listener.onResults(listOf(text)) }
+                    DesktopRuntime.logEvent("desktop speech: recognized (${text.length} chars)")
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onResults(listOf(text))
+                    }
                 } else {
-                    DesktopRuntime.logEvent("desktop speech: empty recognition result; raw output: $output")
-                    EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                    DesktopRuntime.logEvent("desktop speech: empty recognition result; stdout=${stdout.take(400)} | stderr=${stderr.take(400)}")
+                    EventQueue.invokeLater {
+                        if (!take.cancelled.get()) listener.onProblem(DictationProblem.NoMatch)
+                    }
                 }
             } else {
-                DesktopRuntime.logEvent("desktop speech recognition failed (exit $code): $output")
-                EventQueue.invokeLater { listener.onProblem(DictationProblem.NoMatch) }
+                DesktopRuntime.logEvent("desktop speech recognition failed (exit $code): stdout=${stdout.take(400)} | stderr=${stderr.take(400)}")
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.Failed)
+                }
             }
         } catch (e: Exception) {
-            DesktopRuntime.logEvent("desktop speech error: ${e.message}")
-            EventQueue.invokeLater { listener.onProblem(DictationProblem.Failed) }
+            if (!take.cancelled.get()) {
+                DesktopRuntime.logEvent("desktop speech error: ${e.javaClass.simpleName}: ${e.message}")
+                EventQueue.invokeLater {
+                    if (!take.cancelled.get()) listener.onProblem(DictationProblem.Failed)
+                }
+            }
         } finally {
-            wavFile.delete()
+            // Wait briefly for a killed subprocess to release its Windows file handle before deleting.
+            runCatching { startedProc?.waitFor(500L, TimeUnit.MILLISECONDS) }
+            deleteWavReliably(wavFile)
         }
+    }
+
+    private fun deleteWavReliably(wavFile: File) {
+        repeat(5) { attempt ->
+            if (!wavFile.exists()) return
+            if (runCatching { wavFile.delete() }.getOrDefault(false)) return
+            if (attempt < 4) runCatching { Thread.sleep(50L) }
+        }
+    }
+
+    private fun sweepStaleWavFiles() {
+        val cutoffMs = System.currentTimeMillis() - STALE_WAV_AGE_MS
+        val dirs = buildList {
+            add(DesktopRuntime.cacheDir)
+            if (Platform.isWindows()) {
+                System.getProperty("java.io.tmpdir")?.takeIf { it.isNotBlank() }?.let(::File)?.let(::add)
+                add(File("C:\\Windows\\Temp"))
+            }
+        }.distinctBy { runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) }
+        for (dir in dirs) {
+            if (!dir.isDirectory) continue
+            val files = runCatching {
+                dir.listFiles { f ->
+                    f.isFile &&
+                        f.name.endsWith(".wav") &&
+                        (f.name.startsWith("dsh-dictation-") || f.name.startsWith("dictation-"))
+                }
+            }.getOrNull() ?: continue
+            for (f in files) {
+                if (f.lastModified() < cutoffMs) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+    }
+
+    private fun selectTempWavFile(): File {
+        val fileName = "dsh-dictation-${System.currentTimeMillis()}.wav"
+        if (!Platform.isWindows()) {
+            return File(DesktopRuntime.cacheDir, fileName)
+        }
+        val candidates = buildList {
+            add(DesktopRuntime.cacheDir)
+            System.getProperty("java.io.tmpdir")?.takeIf { it.isNotBlank() }?.let(::File)?.let(::add)
+            add(File("C:\\Windows\\Temp"))
+        }
+        for (dir in candidates) {
+            val path = dir.absolutePath
+            if (path.all { it.code < 128 } && (dir.isDirectory || dir.mkdirs()) && dir.canWrite()) {
+                return File(dir, fileName)
+            }
+        }
+        return File(DesktopRuntime.cacheDir, fileName)
+    }
+
+    private fun resolveInstallDir(): File? {
+        val loc = runCatching {
+            DesktopSherpaSpeechEngine::class.java.protectionDomain?.codeSource?.location
+        }.getOrNull() ?: return null
+        val jarFile = runCatching { File(loc.toURI()) }.getOrNull()
+            ?: runCatching { File(java.net.URLDecoder.decode(loc.path, "UTF-8")) }.getOrNull()
+            ?: return null
+        return jarFile.parentFile?.parentFile
     }
 
     private fun findSherpaBinary(): String? {
         val isWin = Platform.isWindows()
         val ext = if (isWin) ".exe" else ""
-        val installDir = runCatching {
-            File(DesktopSherpaSpeechEngine::class.java.protectionDomain.codeSource.location.toURI()).parentFile?.parentFile
-        }.getOrNull()
+        val javaHome = System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let(::File)
+        val installDir = resolveInstallDir()
         val appDir = System.getenv("APPDIR")?.let(::File)
         val candidates = buildList {
+            if (javaHome != null) {
+                add(File(javaHome, "sherpa-onnx/sherpa-onnx-offline$ext"))
+                add(File(javaHome.parentFile, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"))
+            }
             if (installDir != null) {
                 add(File(installDir, "runtime/sherpa-onnx/sherpa-onnx-offline$ext"))
                 add(File(installDir, "sherpa-onnx/sherpa-onnx-offline$ext"))
@@ -225,22 +461,28 @@ class DesktopSherpaSpeechEngine(
             add(File("/usr/bin/sherpa-onnx"))
         }
         for (c in candidates) {
-            if (c.isFile && c.canExecute()) return c.absolutePath
+            if (c.isFile && (isWin || c.canExecute())) return c.absolutePath
         }
+        val pathEnv = System.getenv("PATH") ?: System.getenv("Path") ?: ""
+        val pathDirs = pathEnv.split(File.pathSeparator).filter { it.isNotBlank() }.map(::File)
         for (cmd in listOf("sherpa-onnx-offline$ext", "sherpa-onnx$ext")) {
-            if (runCatching { ProcessBuilder(cmd, "--help").start().waitFor() == 0 }.getOrDefault(false)) {
-                return cmd
+            for (dir in pathDirs) {
+                val f = File(dir, cmd)
+                if (f.isFile && (isWin || f.canExecute())) return f.absolutePath
             }
         }
         return null
     }
 
     private fun findSherpaModelDir(): File? {
-        val installDir = runCatching {
-            File(DesktopSherpaSpeechEngine::class.java.protectionDomain.codeSource.location.toURI()).parentFile?.parentFile
-        }.getOrNull()
+        val javaHome = System.getProperty("java.home")?.takeIf { it.isNotBlank() }?.let(::File)
+        val installDir = resolveInstallDir()
         val appDir = System.getenv("APPDIR")?.let(::File)
         val rootDirs = buildList {
+            if (javaHome != null) {
+                add(File(javaHome, "sherpa-onnx/models"))
+                add(File(javaHome.parentFile, "runtime/sherpa-onnx/models"))
+            }
             if (installDir != null) {
                 add(File(installDir, "runtime/sherpa-onnx/models"))
                 add(File(installDir, "sherpa-onnx/models"))
@@ -317,88 +559,411 @@ class DesktopSherpaSpeechEngine(
     }
 
     private fun mapSenseVoiceLanguage(language: String?): String {
-        val code = language?.trim()?.lowercase()?.split('-', '_')?.firstOrNull() ?: return "auto"
+        val raw = language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            ?: return "auto"
+        if (raw == "yue" || raw == "zh-hk" || raw == "zh_hk" || raw == "zh-yue" || raw == "zh_yue") {
+            return "yue"
+        }
+        val code = raw.split('-', '_').firstOrNull()
         return when (code) {
             "zh", "en", "ja", "ko", "yue" -> code
             else -> "auto"
         }
     }
 
-    private fun parseSherpaOutput(output: String, wavPath: String): String {
-        val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        for (line in lines) {
-            if (line.startsWith("{") && line.endsWith("}")) {
+    /** Extracts `"text"` from a structured sherpa-onnx JSON line; returns null if no JSON result is present. */
+    private fun extractJsonText(output: String): String? {
+        if (output.isBlank()) return null
+        for (rawLine in output.lines()) {
+            val line = rawLine.trim()
+            val openBrace = line.indexOf('{')
+            val closeBrace = line.lastIndexOf('}')
+            if (openBrace >= 0 && closeBrace > openBrace) {
+                val candidate = line.substring(openBrace, closeBrace + 1)
                 val parsed = runCatching {
-                    Json.parseToJsonElement(line).jsonObject["text"]?.jsonPrimitive?.contentOrNull
+                    val obj = Json.parseToJsonElement(candidate).jsonObject
+                    if ("text" in obj) obj["text"]?.jsonPrimitive?.contentOrNull ?: "" else null
                 }.getOrNull()
-                if (parsed != null) {
-                    return parsed.replace(Regex("<\\|[^|]+\\|>"), "").trim()
-                }
+                if (parsed != null) return parsed
             }
-        }
-        val filtered = lines.filterNot { line ->
-            line == wavPath ||
-                line == "----" ||
-                line.startsWith("[") ||
-                line.startsWith("num threads:", ignoreCase = true) ||
-                line.startsWith("decoding method:", ignoreCase = true) ||
-                line.startsWith("Elapsed seconds:", ignoreCase = true) ||
-                line.startsWith("Real time factor", ignoreCase = true)
-        }
-        return filtered.lastOrNull().orEmpty().replace(Regex("<\\|[^|]+\\|>"), "").trim()
-    }
-
-    private fun openMicrophoneLine(): Pair<TargetDataLine, AudioFormat>? {
-        val candidates = listOf(
-            AudioFormat(16000.0f, 16, 1, true, false),
-            AudioFormat(48000.0f, 16, 1, true, false),
-            AudioFormat(44100.0f, 16, 1, true, false),
-            AudioFormat(48000.0f, 16, 2, true, false),
-            AudioFormat(44100.0f, 16, 2, true, false),
-        )
-        for (fmt in candidates) {
-            val info = DataLine.Info(TargetDataLine::class.java, fmt)
-            val line = runCatching {
-                (AudioSystem.getLine(info) as? TargetDataLine)?.apply {
-                    open(fmt)
-                    start()
-                }
-            }.getOrNull()
-            if (line != null) return line to fmt
         }
         return null
     }
 
-    private fun resampleTo16kMono(rawBytes: ByteArray, srcFormat: AudioFormat): ByteArray {
+    private fun fallbackPlainText(stdout: String, wavPath: String): String {
+        if (stdout.isBlank()) return ""
+        val lines = stdout.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val filtered = lines.filterNot { line ->
+            line == wavPath ||
+                line == "----" ||
+                line.startsWith("[") ||
+                line.startsWith("{") ||
+                line.startsWith("Done!", ignoreCase = true) ||
+                line.startsWith("Started", ignoreCase = true) ||
+                line.startsWith("Creating recognizer", ignoreCase = true) ||
+                line.startsWith("num threads:", ignoreCase = true) ||
+                line.startsWith("decoding method:", ignoreCase = true) ||
+                line.startsWith("Elapsed seconds:", ignoreCase = true) ||
+                line.startsWith("Real time factor", ignoreCase = true) ||
+                line.contains(".cc:") ||
+                line.contains(".h:")
+        }
+        return filtered.lastOrNull().orEmpty()
+    }
+
+    private fun cleanRecognizedText(raw: String): String {
+        val stripped = raw.replace(Regex("<\\|[^|]+\\|>"), "").trim()
+        // Clean out known silence hallucinations (single punctuation mark, filler tokens)
+        if (stripped in listOf(".", "。", ",", "，", "?", "？", "!", "！", "그.", "그", "어.", "어", "...")) {
+            return ""
+        }
+        if (stripped.all { it in ".,?!~`@#$%^&*()_+-=[]{}|;:'\"<>/\\ \t\r\n\u3002\uFF0C\uFF1F\uFF01\u3001" }) {
+            return ""
+        }
+        return stripped
+    }
+
+    private fun openMicrophoneLine(): Pair<TargetDataLine, AudioFormat>? {
+        // Prefer hardware-native 48/44.1 kHz capture over driver-level 16 kHz resampling (ALSA plug /
+        // DirectSound often use crude linear decimation and blindly mix out-of-phase laptop mic arrays).
+        val candidates = listOf(
+            AudioFormat(48000.0f, 16, 2, true, false),
+            AudioFormat(48000.0f, 16, 1, true, false),
+            AudioFormat(44100.0f, 16, 2, true, false),
+            AudioFormat(44100.0f, 16, 1, true, false),
+            AudioFormat(16000.0f, 16, 1, true, false),
+        )
+        fun tryMixer(mixer: javax.sound.sampled.Mixer, label: String): Pair<TargetDataLine, AudioFormat>? {
+            for (fmt in candidates) {
+                val info = DataLine.Info(TargetDataLine::class.java, fmt)
+                if (!mixer.isLineSupported(info)) continue
+                val line = runCatching {
+                    (mixer.getLine(info) as? TargetDataLine)?.apply {
+                        open(fmt)
+                        start()
+                    }
+                }.getOrNull()
+                if (line != null) {
+                    DesktopRuntime.logEvent("desktop speech: opened $label '${mixer.mixerInfo.name}' fmt=$fmt")
+                    return line to fmt
+                }
+            }
+            return null
+        }
+
+        // 1. Try the JVM's OS-default mixer across all sample rates (locale-independent on Windows & Linux).
+        runCatching { AudioSystem.getMixer(null) }.getOrNull()?.let { defaultMixer ->
+            tryMixer(defaultMixer, "system-default mixer")?.let { return it }
+        }
+
+        // 2. Try explicitly recognized default/audio-server capture mixers (PipeWire, PulseAudio, ALSA default, Windows primary).
+        val allMixers = AudioSystem.getMixerInfo()
+        val preferredMixers = allMixers.filter { info ->
+            val name = info.name.lowercase()
+            val desc = info.description.lowercase()
+            name == "default [default]" ||
+                name.startsWith("default ") ||
+                name.contains("pulse") || desc.contains("pulse") ||
+                name.contains("pipewire") || desc.contains("pipewire") ||
+                name.contains("primary sound capture") || desc.contains("primary sound capture") ||
+                name.contains("主声音捕获") || desc.contains("主声音捕获")
+        }
+        for (mixerInfo in preferredMixers) {
+            val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
+            tryMixer(mixer, "preferred mixer")?.let { return it }
+        }
+
+        // 3. Try AudioSystem.getTargetDataLine(fmt) directly.
+        for (fmt in candidates) {
+            val line = runCatching {
+                AudioSystem.getTargetDataLine(fmt).apply {
+                    open(fmt)
+                    start()
+                }
+            }.getOrNull()
+            if (line != null) {
+                DesktopRuntime.logEvent("desktop speech: opened AudioSystem default line fmt=$fmt")
+                return line to fmt
+            }
+        }
+
+        // 4. Fall back to remaining capture mixers.
+        for (mixerInfo in allMixers) {
+            if (mixerInfo in preferredMixers) continue
+            val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
+            tryMixer(mixer, "fallback mixer")?.let { return it }
+        }
+        DesktopRuntime.logEvent("desktop speech: no usable capture mixer among [${allMixers.joinToString { it.name }}]")
+        return null
+    }
+
+    private data class PreprocessedAudio(
+        val pcmBytes: ByteArray,
+        val peak: Int,
+        val activeSamples: Int,
+        val speechRms: Double,
+        val noiseRms: Double,
+        val gain: Double,
+        val channelMode: String,
+    )
+
+    private fun isEffectiveSpeech(pcmData: ByteArray, maxPeak: Int, activeSamples: Int): Boolean {
+        // Minimum duration: at least 0.2 seconds (3200 samples * 2 bytes = 6400 bytes)
+        if (pcmData.size < 6400) return false
+        return maxPeak >= 80 && activeSamples >= 60
+    }
+
+    /**
+     * Full desktop speech DSP front-end:
+     * 1. Stereo channel selection / phase-aware merge (prevents laptop dual-mic phase cancellation).
+     * 2. Blackman-windowed sinc anti-aliasing decimation to 16 kHz (>60 dB stopband attenuation).
+     * 3. 2nd-order Butterworth 85 Hz high-pass filter (removes DC offset, 50/60 Hz mains hum, fan rumble).
+     * 4. Mic-open fade-in + leading/trailing silence trimming (with generous speech margins).
+     * 5. Noise-aware speech-RMS normalization + smooth tanh soft-knee limiter.
+     */
+    private fun preprocessTo16kMono(rawBytes: ByteArray, srcFormat: AudioFormat): PreprocessedAudio {
         val channels = srcFormat.channels.coerceAtLeast(1)
-        val srcRate = srcFormat.sampleRate.toInt()
-        if (srcRate == 16000 && channels == 1) return rawBytes
+        val srcRate = srcFormat.sampleRate.toInt().coerceAtLeast(8000)
         val frameSize = 2 * channels
         val frameCount = rawBytes.size / frameSize
-        if (frameCount <= 0) return ByteArray(0)
-        val mono = ShortArray(frameCount)
-        for (i in 0 until frameCount) {
-            var sum = 0
-            for (ch in 0 until channels) {
-                val idx = i * frameSize + ch * 2
-                val s = (rawBytes[idx].toInt() and 0xFF) or (rawBytes[idx + 1].toInt() shl 8)
-                sum += s.toShort().toInt()
-            }
-            mono[i] = (sum / channels).toShort()
+        if (frameCount <= 0) {
+            return PreprocessedAudio(ByteArray(0), 0, 0, 0.0, 0.0, 1.0, "empty")
         }
-        val dstCount = ((frameCount.toLong() * 16000L) / srcRate).toInt().coerceAtLeast(1)
-        val out = ByteArray(dstCount * 2)
+
+        // 1. Extract float mono signal with phase-aware stereo handling.
+        val (monoSrc, channelMode) = extractCleanMono(rawBytes, frameCount, channels, srcRate)
+
+        // 2. Resample to 16 kHz with windowed-sinc anti-aliasing FIR filter.
+        val mono16k = if (srcRate == 16000) monoSrc else resampleSincTo16k(monoSrc, srcRate)
+
+        // 3. Remove residual DC offset and low-frequency rumble/hum (<85 Hz).
+        applyHighPass85Hz(mono16k, 16000.0)
+
+        // 4. Gentle 25 ms fade-in to suppress mic-open transient pop.
+        val fadeSamples = minOf(400, mono16k.size)
+        for (i in 0 until fadeSamples) {
+            mono16k[i] *= (i.toDouble() / fadeSamples.toDouble())
+        }
+
+        // 5. Estimate noise floor and speech RMS across 20 ms frames, then trim long outer silence.
+        val frameLen = 320 // 20 ms at 16 kHz
+        val numFrames = mono16k.size / frameLen
+        val frameRms = DoubleArray(numFrames)
+        for (f in 0 until numFrames) {
+            var sumSq = 0.0
+            val base = f * frameLen
+            for (k in 0 until frameLen) {
+                val v = mono16k[base + k]
+                sumSq += v * v
+            }
+            frameRms[f] = Math.sqrt(sumSq / frameLen)
+        }
+
+        val sortedRms = frameRms.sortedArray()
+        val noiseRms = if (sortedRms.isNotEmpty()) sortedRms[(sortedRms.size * 15 / 100).coerceIn(0, sortedRms.lastIndex)] else 0.0
+        val speechRms = if (sortedRms.isNotEmpty()) sortedRms[(sortedRms.size * 85 / 100).coerceIn(0, sortedRms.lastIndex)] else 0.0
+
+        val trimmed = trimOuterSilence(mono16k, frameRms, frameLen, noiseRms, speechRms)
+
+        // Measure pre-gain speech presence so pure silence isn't amplified into false speech.
+        var rawPeak = 0
+        var activeSamples = 0
+        for (v in trimmed) {
+            val abs = Math.abs(v).toInt()
+            if (abs > rawPeak) rawPeak = abs
+            if (abs > 60) activeSamples++
+        }
+
+        // 6. Noise-aware speech-RMS normalization with soft-knee limiter.
+        val targetSpeechRms = 4200.0 // ~-18 dBFS, ideal operating range for SenseVoiceSmall
+        val maxGainForNoise = if (noiseRms > 1.0) (650.0 / noiseRms).coerceAtLeast(1.0) else 6.0
+        val desiredGain = if (speechRms > 40.0) (targetSpeechRms / speechRms) else 1.0
+        val gain = desiredGain.coerceIn(1.0, minOf(6.0, maxGainForNoise))
+
+        val out = ByteArray(trimmed.size * 2)
+        val knee = 24000.0
+        val headroom = 32767.0 - knee
+        for (i in trimmed.indices) {
+            var v = trimmed[i] * gain
+            val absV = Math.abs(v)
+            if (absV > knee) {
+                val excess = (absV - knee) / headroom
+                val limited = knee + headroom * Math.tanh(excess)
+                v = if (v >= 0.0) limited else -limited
+            }
+            val s = v.toInt().coerceIn(-32768, 32767)
+            out[i * 2] = (s and 0xFF).toByte()
+            out[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+        }
+
+        return PreprocessedAudio(
+            pcmBytes = out,
+            peak = rawPeak,
+            activeSamples = activeSamples,
+            speechRms = speechRms,
+            noiseRms = noiseRms,
+            gain = gain,
+            channelMode = channelMode,
+        )
+    }
+
+    private fun extractCleanMono(
+        rawBytes: ByteArray,
+        frameCount: Int,
+        channels: Int,
+        srcRate: Int,
+    ): Pair<DoubleArray, String> {
+        val frameSize = 2 * channels
+        val ch0 = DoubleArray(frameCount)
+        var mean0 = 0.0
+        for (i in 0 until frameCount) {
+            val idx0 = i * frameSize
+            val s0 = ((rawBytes[idx0].toInt() and 0xFF) or (rawBytes[idx0 + 1].toInt() shl 8)).toShort().toDouble()
+            ch0[i] = s0
+            mean0 += s0
+        }
+        mean0 /= frameCount
+        for (i in 0 until frameCount) ch0[i] -= mean0
+        if (channels <= 1) return ch0 to "mono"
+
+        val ch1 = DoubleArray(frameCount)
+        var mean1 = 0.0
+        for (i in 0 until frameCount) {
+            val idx1 = i * frameSize + 2
+            val s1 = ((rawBytes[idx1].toInt() and 0xFF) or (rawBytes[idx1 + 1].toInt() shl 8)).toShort().toDouble()
+            ch1[i] = s1
+            mean1 += s1
+        }
+        mean1 /= frameCount
+        for (i in 0 until frameCount) ch1[i] -= mean1
+
+        // High-pass copy for unbiased channel comparison (ignores DC/hum).
+        val f0 = ch0.copyOf().also { applyHighPass85Hz(it, srcRate.toDouble()) }
+        val f1 = ch1.copyOf().also { applyHighPass85Hz(it, srcRate.toDouble()) }
+        var e0 = 0.0
+        var e1 = 0.0
+        var dot = 0.0
+        for (i in 0 until frameCount) {
+            e0 += f0[i] * f0[i]
+            e1 += f1[i] * f1[i]
+            dot += f0[i] * f1[i]
+        }
+        val rms0 = Math.sqrt(e0 / frameCount)
+        val rms1 = Math.sqrt(e1 / frameCount)
+        val corr = if (e0 > 1e-6 && e1 > 1e-6) dot / Math.sqrt(e0 * e1) else 0.0
+
+        // Merge in-phase balanced stereo (+3 dB uncorrelated noise reduction); otherwise pick stronger channel.
+        val ratio = if (rms0 > 1e-6 && rms1 > 1e-6) rms0 / rms1 else 0.0
+        return if (corr > 0.25 && ratio in 0.35..2.85) {
+            val merged = DoubleArray(frameCount) { i -> 0.5 * (ch0[i] + ch1[i]) }
+            merged to "stereo-merge"
+        } else if (rms1 > rms0) {
+            ch1 to "stereo-ch1"
+        } else {
+            ch0 to "stereo-ch0"
+        }
+    }
+
+    private fun resampleSincTo16k(src: DoubleArray, srcRate: Int): DoubleArray {
+        val dstCount = ((src.size.toLong() * 16000L) / srcRate).toInt().coerceAtLeast(1)
+        val out = DoubleArray(dstCount)
         val ratio = srcRate.toDouble() / 16000.0
+        if (ratio <= 1.0) {
+            for (i in 0 until dstCount) {
+                val pos = i * ratio
+                val idx0 = pos.toInt().coerceIn(0, src.lastIndex)
+                val idx1 = (idx0 + 1).coerceIn(0, src.lastIndex)
+                val frac = pos - idx0
+                out[i] = src[idx0] * (1.0 - frac) + src[idx1] * frac
+            }
+            return out
+        }
+        // Blackman-windowed sinc low-pass decimation (fc = 7200 Hz < 8000 Hz Nyquist, 33 taps).
+        val cutoff = 7200.0 / srcRate.toDouble()
+        val halfWidth = 16
+        val twoPi = 2.0 * Math.PI
         for (i in 0 until dstCount) {
-            val srcPos = i * ratio
-            val idx0 = srcPos.toInt().coerceIn(0, frameCount - 1)
-            val idx1 = (idx0 + 1).coerceIn(0, frameCount - 1)
-            val frac = srcPos - idx0
-            val sample = (mono[idx0] * (1.0 - frac) + mono[idx1] * frac).toInt().toShort()
-            out[i * 2] = (sample.toInt() and 0xFF).toByte()
-            out[i * 2 + 1] = ((sample.toInt() ushr 8) and 0xFF).toByte()
+            val center = i * ratio
+            val centerIdx = center.toInt()
+            val start = (centerIdx - halfWidth).coerceAtLeast(0)
+            val end = (centerIdx + halfWidth).coerceAtMost(src.lastIndex)
+            var acc = 0.0
+            var weightSum = 0.0
+            for (j in start..end) {
+                val dx = j - center
+                val sinc = if (Math.abs(dx) < 1e-9) {
+                    2.0 * cutoff
+                } else {
+                    Math.sin(twoPi * cutoff * dx) / (Math.PI * dx)
+                }
+                val u = (dx + halfWidth) / (2.0 * halfWidth)
+                val window = if (u in 0.0..1.0) {
+                    0.42 - 0.5 * Math.cos(twoPi * u) + 0.08 * Math.cos(2.0 * twoPi * u)
+                } else {
+                    0.0
+                }
+                val w = sinc * window
+                acc += src[j] * w
+                weightSum += w
+            }
+            out[i] = if (weightSum > 1e-9) acc / weightSum else 0.0
         }
         return out
+    }
+
+    /** 2nd-order Butterworth high-pass biquad at 85 Hz (strips DC offset, 50/60 Hz hum, fan rumble). */
+    private fun applyHighPass85Hz(samples: DoubleArray, sampleRate: Double) {
+        if (samples.size < 4) return
+        val w0 = 2.0 * Math.PI * 85.0 / sampleRate
+        val cosW0 = Math.cos(w0)
+        val alpha = Math.sin(w0) / (2.0 * 0.7071067811865476)
+        val a0 = 1.0 + alpha
+        val b0 = ((1.0 + cosW0) * 0.5) / a0
+        val b1 = (-(1.0 + cosW0)) / a0
+        val b2 = ((1.0 + cosW0) * 0.5) / a0
+        val a1 = (-2.0 * cosW0) / a0
+        val a2 = (1.0 - alpha) / a0
+
+        var x1 = samples[0]
+        var x2 = samples[0]
+        var y1 = 0.0
+        var y2 = 0.0
+        for (i in samples.indices) {
+            val x0 = samples[i]
+            val y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            samples[i] = y0
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+        }
+    }
+
+    private fun trimOuterSilence(
+        samples: DoubleArray,
+        frameRms: DoubleArray,
+        frameLen: Int,
+        noiseRms: Double,
+        speechRms: Double,
+    ): DoubleArray {
+        if (frameRms.size < 20 || speechRms < 60.0) return samples
+        val threshold = maxOf(noiseRms * 2.2, speechRms * 0.12, 55.0)
+        var firstActive = -1
+        var lastActive = -1
+        for (i in frameRms.indices) {
+            if (frameRms[i] >= threshold) {
+                if (firstActive < 0) firstActive = i
+                lastActive = i
+            }
+        }
+        if (firstActive < 0 || lastActive < firstActive) return samples
+        // Keep generous 260 ms lead-in (13 frames) and 300 ms tail (15 frames) for SenseVoice context.
+        val startFrame = (firstActive - 13).coerceAtLeast(0)
+        val endFrame = (lastActive + 16).coerceAtMost(frameRms.size)
+        val startSample = (startFrame * frameLen).coerceIn(0, samples.size)
+        val endSample = (endFrame * frameLen).coerceIn(startSample, samples.size)
+        if (endSample - startSample < 3200) return samples
+        return samples.copyOfRange(startSample, endSample)
     }
 
     private interface WinUser : StdCallLibrary {
@@ -454,6 +1019,12 @@ class DesktopSherpaSpeechEngine(
             out.write(header, 0, 44)
             out.write(pcmData)
         }
+    }
+
+    private companion object {
+        const val MAX_RECORDING_SECONDS = 60L
+        const val PROCESS_TIMEOUT_SECONDS = 45L
+        const val STALE_WAV_AGE_MS = 5L * 60L * 1000L
     }
 }
 

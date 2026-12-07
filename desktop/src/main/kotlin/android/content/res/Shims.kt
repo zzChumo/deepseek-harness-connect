@@ -6,10 +6,10 @@ import java.util.Locale
 
 /** The app's strings live in the generated desktop resource table, not in an APK resource table. */
 class Resources {
-    fun getString(id: Int): String = DshRes.string(id, DshRes.deviceLocale, emptyArray())
-    fun getString(id: Int, vararg formatArgs: Any?): String = DshRes.string(id, DshRes.deviceLocale, formatArgs)
+    fun getString(id: Int): String = DshRes.string(id, DshRes.activeLocale, emptyArray())
+    fun getString(id: Int, vararg formatArgs: Any?): String = DshRes.string(id, DshRes.activeLocale, formatArgs)
     fun getQuantityString(id: Int, quantity: Int, vararg formatArgs: Any?): String =
-        DshRes.plural(id, quantity, DshRes.deviceLocale, formatArgs)
+        DshRes.plural(id, quantity, DshRes.activeLocale, formatArgs)
     fun getText(id: Int): String = getString(id)
     val configuration: Configuration = Configuration()
 

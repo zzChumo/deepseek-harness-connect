@@ -5,24 +5,30 @@ import com.labteto.dshmobile.desktop.DesktopRuntime
 import com.labteto.dshmobile.termux.StartSignIn
 import com.labteto.dshmobile.ui.screens.connect.BuiltInHarness
 import java.io.File
+import java.net.HttpURLConnection
 import java.util.ArrayDeque
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * The desktop local harness: a `BuiltInHarness` that provisions and runs `@deepseek-ai/dsh`
- * locally on both Windows (system Node -> bundled Node -> downloaded Node 24, running `lib/bin.js`
- * directly with no `cmd.exe` wrapper) and Linux (`pkexec` + `debootstrap` chroot rootfs).
+ * locally without root privileges on both Windows and Linux (system Node >= 24.9.0 -> bundled Node
+ * -> downloaded Node 24, running `lib/bin.js` directly with no shell or chroot wrapper).
  */
 class DesktopHarnessRuntime(
     private val runtimeDir: File,
@@ -56,9 +62,12 @@ class DesktopHarnessRuntime(
     @Volatile private var process: HarnessProcess? = null
     @Volatile private var activeJob: Job? = null
     @Volatile private var provisioningProcess: Process? = null
+    @Volatile private var activeDownloadConn: HttpURLConnection? = null
     @Volatile private var lastPort: Int = PortGuard.DEFAULT_PORT
     @Volatile private var servedPort: Int? = null
     @Volatile private var installed: InstalledRuntime? = null
+    private val lifecycleMutex = Mutex()
+    private val preservedUserDataDir: File get() = File(runtimeDir, "preserved-user-data")
 
     private val logLock = Any()
     private val logBuffer = ArrayDeque<String>(600)
@@ -91,73 +100,98 @@ class DesktopHarnessRuntime(
 
     val currentPort: Int get() = lastPort
 
-    fun servedThisProcess(port: Int): Boolean =
-        servedPort == port && _runtime.value is RuntimeState.Running
+    fun servedThisProcess(port: Int): Boolean = servedPort == port
+
+    private fun abortInFlightBlockingWork() {
+        runCatching { activeDownloadConn?.disconnect() }
+        activeDownloadConn = null
+        provisioningProcess?.let { p ->
+            runCatching { p.descendants().forEach { it.destroyForcibly() } }
+            runCatching { p.destroyForcibly() }
+        }
+        process?.stop()
+    }
 
     override fun setUp(port: Int) {
-        activeJob?.cancel()
+        val prev = activeJob
+        prev?.cancel()
         lastPort = port
         _settingUp.value = true
-        activeJob = scope.launch {
-            try {
-                adoptionJob?.join()
-                if (_runtime.value is RuntimeState.Running) {
-                    appendLog("local harness: already running; set-up not needed")
-                    return@launch
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                try {
+                    adoptionJob?.join()
+                    currentCoroutineContext().ensureActive()
+                    if (_runtime.value is RuntimeState.Running) {
+                        appendLog("local harness: already running; set-up not needed")
+                        return@withLock
+                    }
+                    runtimeDir.mkdirs()
+                    val record = ensureInstalled() ?: return@withLock
+                    currentCoroutineContext().ensureActive()
+                    cachedStorage = null
+                    installed = record
+                    _runtime.value = RuntimeState.Stopped(record)
+                    startInternal(port, record)
+                } catch (_: CancellationException) {
+                    appendLog("---- set-up cancelled")
+                    val rec = installed
+                    _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
+                } finally {
+                    _settingUp.value = false
                 }
-                runtimeDir.mkdirs()
-                val record = ensureInstalled() ?: return@launch
-                cachedStorage = null
-                installed = record
-                _runtime.value = RuntimeState.Stopped(record)
-                startInternal(port, record)
-            } catch (_: CancellationException) {
-                appendLog("---- set-up cancelled")
-                val rec = installed
-                _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
-            } finally {
-                _settingUp.value = false
             }
         }
     }
 
     override fun start(port: Int) {
-        activeJob?.cancel()
+        val prev = activeJob
+        prev?.cancel()
         lastPort = port
-        activeJob = scope.launch {
-            try {
-                adoptionJob?.join()
-                if (_runtime.value is RuntimeState.Running) {
-                    appendLog("local harness: already running; start ignored")
-                    return@launch
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                try {
+                    adoptionJob?.join()
+                    currentCoroutineContext().ensureActive()
+                    if (_runtime.value is RuntimeState.Running) {
+                        appendLog("local harness: already running; start ignored")
+                        return@withLock
+                    }
+                    runtimeDir.mkdirs()
+                    val record = installed ?: detectExistingInstall()?.also { installed = it }
+                    if (record == null) {
+                        // Nothing installed yet: run the set-up flow instead of failing silently.
+                        _settingUp.value = true
+                        val freshlyInstalled = ensureInstalled() ?: return@withLock
+                        currentCoroutineContext().ensureActive()
+                        installed = freshlyInstalled
+                        _runtime.value = RuntimeState.Stopped(freshlyInstalled)
+                        startInternal(port, freshlyInstalled)
+                    } else {
+                        startInternal(port, record)
+                    }
+                } catch (_: CancellationException) {
+                    val rec = installed
+                    _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
+                } finally {
+                    _settingUp.value = false
                 }
-                runtimeDir.mkdirs()
-                val record = installed ?: detectExistingInstall()?.also { installed = it }
-                if (record == null) {
-                    // Nothing installed yet: run the set-up flow instead of failing silently.
-                    _settingUp.value = true
-                    val freshlyInstalled = ensureInstalled() ?: return@launch
-                    installed = freshlyInstalled
-                    _runtime.value = RuntimeState.Stopped(freshlyInstalled)
-                    startInternal(port, freshlyInstalled)
-                } else {
-                    startInternal(port, record)
-                }
-            } catch (_: CancellationException) {
-                val rec = installed
-                _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
-            } finally {
-                _settingUp.value = false
             }
         }
     }
 
     private suspend fun startInternal(port: Int, record: InstalledRuntime) {
-        withContext(Dispatchers.IO) { cleanupStale(port) }
+        currentCoroutineContext().ensureActive()
+        cleanupStale(port)
+        currentCoroutineContext().ensureActive()
         if (!PortGuard.isPortFree(port)) {
             // A harness left behind by an earlier run (or started outside the app) holds the port:
             // take it over instead of failing, so Stop / Restart work again.
-            if (withContext(Dispatchers.IO) { tryAdoptOnPort(port) }) return
+            if (tryAdoptOnPort(port)) return
             appendLog("local harness: port $port is already in use by another program")
             _runtime.value = RuntimeState.Failed(RuntimeFailure.PortInUse(port), record)
             return
@@ -180,17 +214,21 @@ class DesktopHarnessRuntime(
         appendLog("---- starting local harness on port $port")
         DesktopRuntime.logEvent("local harness: launching ${command.joinToString(" ")}")
 
-        when (val outcome = runner.start(
+        val outcome = runner.start(
             onStarted = { pid -> writePidFile(pid) },
             onExitAfterReady = { code, tail ->
-                servedPort = null
                 runCatching { pidFile.delete() }
                 if (_runtime.value is RuntimeState.Running) {
                     appendLog("---- harness exited unexpectedly (code=$code)")
                     _runtime.value = RuntimeState.Failed(RuntimeFailure.Crashed(code, tail.takeLast(4000)), record)
                 }
             },
-        )) {
+        )
+        if (!currentCoroutineContext().isActive || runner.wasStopped) {
+            runner.stop()
+            throw CancellationException("harness start cancelled")
+        }
+        when (outcome) {
             is HarnessProcess.Outcome.Ready -> {
                 val actualPort = if (outcome.port in 1..65535) outcome.port else port
                 appendLog("---- harness ready on 127.0.0.1:$actualPort; signing in")
@@ -198,13 +236,7 @@ class DesktopHarnessRuntime(
                 appendLog("---- sign-in result: $signIn")
                 servedPort = actualPort
                 val childPid = runner.pid
-                if (isLinux) {
-                    val chrootPid = chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-                    if (chrootPid != null && chrootPid > 0L) {
-                        writePidFile(chrootPid)
-                        writeInstanceFile(chrootPid, actualPort, record.harnessVersion)
-                    }
-                } else if (childPid != null && childPid > 0L) {
+                if (childPid != null && childPid > 0L) {
                     writePidFile(childPid)
                     writeInstanceFile(childPid, actualPort, record.harnessVersion)
                 }
@@ -244,9 +276,14 @@ class DesktopHarnessRuntime(
 
     override fun stop() {
         adoptionJob?.cancel()
-        activeJob?.cancel()
-        scope.launch(Dispatchers.IO) {
-            stopInternal()
+        val prev = activeJob
+        prev?.cancel()
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                stopInternal()
+            }
         }
     }
 
@@ -254,14 +291,13 @@ class DesktopHarnessRuntime(
     fun stopBlocking() {
         adoptionJob?.cancel()
         activeJob?.cancel()
+        abortInFlightBlockingWork()
         stopInternal()
     }
 
     private fun stopInternal() = synchronized(stopLock) {
         val record = installed
         if (record != null) _runtime.value = RuntimeState.Stopping(lastPort, record)
-        servedPort = null
-        if (isLinux) killChrootHarness()
         process?.stop()
         process = null
         provisioningProcess?.let { p ->
@@ -317,10 +353,8 @@ class DesktopHarnessRuntime(
         }.getOrNull()
     }
 
-    /** Every pid we have recorded for a harness we started: chroot dsh, instance.json, dsh.pid. */
+    /** Every pid we have recorded for a harness we started: instance.json and dsh.pid. */
     private fun recordedHarnessPids(): List<Long> = buildList {
-        chrootPidFile()?.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
-            ?.takeIf { it > 0L }?.let { add(it) }
         readInstanceInfo()?.pid?.takeIf { it > 0L }?.let { add(it) }
         pidFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
             ?.takeIf { it > 0L }?.let { add(it) }
@@ -335,19 +369,38 @@ class DesktopHarnessRuntime(
      *  - a `node` process whose PID came from our own recorded `dsh.pid` / `instance.json` when
      *    PowerShell WMI lookup is unavailable.
      */
+    private fun matchesHarnessCmdLine(text: String): Boolean {
+        if (text.contains("@deepseek-ai/dsh", ignoreCase = true)) return true
+        if (text.contains("dsh-harness", ignoreCase = true)) return true
+        if (Regex("""(^|[\s/\\])dsh(\.js|\.cmd|\.exe)?\s+web\b""", RegexOption.IGNORE_CASE).containsMatchIn(text)) return true
+        val hasNode = text.contains("node", ignoreCase = true)
+        val hasEntry = text.contains("lib/bin.js", ignoreCase = true) ||
+            text.contains("lib\\bin.js", ignoreCase = true) ||
+            text.contains("bin/dsh.js", ignoreCase = true) ||
+            text.contains("bin\\dsh.js", ignoreCase = true)
+        return hasNode && hasEntry
+    }
+
     private fun isVerifiedHarnessProcess(handle: ProcessHandle, fromRecordedPid: Boolean): Boolean {
+        if (handle.pid() == ProcessHandle.current().pid()) return false
         val cmd = handle.info().command().orElse("")
         val argsOpt = handle.info().arguments()
         if (argsOpt.isPresent) {
             val full = "$cmd ${argsOpt.get().joinToString(" ")}"
-            return full.contains("dsh", ignoreCase = true)
+            return matchesHarnessCmdLine(full)
         }
         if (cmd.isNotBlank()) {
             val runtimeCanonical = runCatching { runtimeDir.canonicalPath }.getOrDefault(runtimeDir.absolutePath)
             val cmdCanonical = runCatching { File(cmd).canonicalPath }.getOrDefault(cmd)
-            if (cmdCanonical.startsWith(runtimeCanonical, ignoreCase = true)) return true
+            val fileName = File(cmdCanonical).name.lowercase()
+            if (cmdCanonical.startsWith(runtimeCanonical, ignoreCase = true) &&
+                (fileName == "node" || fileName == "node.exe" || fileName == "dsh" || fileName == "dsh.exe")
+            ) {
+                return true
+            }
         }
-        if (!cmd.contains("node", ignoreCase = true) && !cmd.contains("dsh", ignoreCase = true)) return false
+        val cmdName = File(cmd).name.lowercase()
+        if (cmdName != "node" && cmdName != "node.exe" && cmdName != "dsh" && cmdName != "dsh.exe") return false
         if (isWindows) {
             val winCmdLine = runSilently(
                 listOf(
@@ -356,7 +409,7 @@ class DesktopHarnessRuntime(
                 ),
             )
             if (!winCmdLine.isNullOrBlank()) {
-                return winCmdLine.contains("dsh", ignoreCase = true)
+                return matchesHarnessCmdLine(winCmdLine)
             }
         }
         return fromRecordedPid
@@ -376,12 +429,12 @@ class DesktopHarnessRuntime(
         }
         val effectivePort = if (port in 1..65535) port else lastPort
         val record = detectExistingInstall() ?: InstalledRuntime(
-            releaseId = if (isLinux) "desktop-chroot" else "desktop",
+            releaseId = "desktop",
             sequence = 0,
             harnessVersion = info?.harnessVersion ?: "unknown",
             nodeVersion = NodeDownloader.NODE_VERSION,
-            baseId = if (isLinux) "chroot" else "desktop",
-            harnessId = if (isLinux) "chroot" else "desktop",
+            baseId = "desktop",
+            harnessId = "desktop",
         )
         adoptedHandle = handle
         installed = record
@@ -397,6 +450,20 @@ class DesktopHarnessRuntime(
             signIn = StartSignIn.NO_TOKEN,
             installed = record,
         )
+        handle.onExit().thenRun {
+            if (adoptedHandle?.pid() == handle.pid()) {
+                adoptedHandle = null
+                runCatching { pidFile.delete() }
+                runCatching { instanceFile.delete() }
+                if (_runtime.value is RuntimeState.Running) {
+                    appendLog("---- adopted harness exited (pid=$pid)")
+                    _runtime.value = RuntimeState.Failed(
+                        RuntimeFailure.Crashed(null, "Adopted local harness exited unexpectedly"),
+                        record,
+                    )
+                }
+            }
+        }
         return true
     }
 
@@ -441,8 +508,9 @@ class DesktopHarnessRuntime(
         }
         val ss = runSilently(listOf("ss", "-ltnp")) ?: ""
         if (ss.isNotEmpty()) {
+            val portPattern = Regex(":$port\\s")
             for (line in ss.lineSequence()) {
-                if (!line.contains(":$port ")) continue
+                if (!portPattern.containsMatchIn(line)) continue
                 Regex("pid=(\\d+)").find(line)?.groupValues?.get(1)?.toLongOrNull()
                     ?.takeIf { it > 0L }?.let { return it }
             }
@@ -460,7 +528,6 @@ class DesktopHarnessRuntime(
         val adoptedPid = adoptedHandle?.pid()
         val candidates = buildList {
             if (pidFile.isFile) add(pidFile)
-            if (isLinux) chrootPidFile()?.takeIf { it.isFile }?.let { add(it) }
         }
         var stoppedAny = false
         for (file in candidates) {
@@ -495,45 +562,87 @@ class DesktopHarnessRuntime(
     }
 
     override fun restart() {
-        activeJob?.cancel()
-        activeJob = scope.launch {
-            adoptionJob?.join()
-            stopInternal()
-            val record = installed ?: detectExistingInstall()?.also { installed = it }
-            if (record != null) startInternal(lastPort, record)
+        val prev = activeJob
+        prev?.cancel()
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                adoptionJob?.join()
+                stopInternal()
+                val record = installed ?: detectExistingInstall()?.also { installed = it }
+                if (record != null) startInternal(lastPort, record)
+            }
         }
     }
 
     fun cancelSetUp() {
-        activeJob?.cancel()
-        provisioningProcess?.let { p ->
-            runCatching { p.descendants().forEach { it.destroyForcibly() } }
-            runCatching { p.destroyForcibly() }
-        }
-        provisioningProcess = null
-        process?.stop()
-        process = null
+        val prev = activeJob
+        prev?.cancel()
         _settingUp.value = false
         val record = installed
         _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                provisioningProcess = null
+                process = null
+                _settingUp.value = false
+                val rec = installed
+                _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
+            }
+        }
     }
 
     fun uninstall(keepUserData: Boolean): Boolean {
-        activeJob?.cancel()
-        scope.launch(Dispatchers.IO) {
-            stopInternal()
-            installed = null
-            cachedStorage = null
-            if (keepUserData) {
-                File(runtimeDir, "node_modules").deleteRecursively()
-                File(runtimeDir, "bin").deleteRecursively()
-                File(runtimeDir, "node").deleteRecursively()
-                File(runtimeDir, "rootfs").deleteRecursively()
-            } else {
-                runtimeDir.deleteRecursively()
-                runtimeDir.mkdirs()
+        val prev = activeJob
+        prev?.cancel()
+        activeJob = scope.launch(Dispatchers.IO) {
+            abortInFlightBlockingWork()
+            prev?.join()
+            lifecycleMutex.withLock {
+                stopInternal()
+                val rootfs = File(runtimeDir, "rootfs")
+                var removedOk = true
+                // Clean up any legacy root-owned chroot rootfs left behind by older Linux builds.
+                if (isLinux && rootfs.exists()) {
+                    runCatching { rootfs.deleteRecursively() }
+                    if (rootfs.exists()) {
+                        val (uid, gid) = currentUidGid()
+                        val script = ChrootProvisioning.uninstallScript(
+                            rootfs = rootfs,
+                            preservedUserDataDir = preservedUserDataDir,
+                            keepUserData = keepUserData,
+                            uid = uid,
+                            gid = gid,
+                        )
+                        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", script), "uninstall")
+                        if (code != 0 || rootfs.exists()) {
+                            removedOk = false
+                            appendLog("local harness: legacy rootfs uninstall failed (exit $code): ${tail.takeLast(1000)}")
+                            val rec = installed ?: detectExistingInstall()?.also { installed = it }
+                            _runtime.value = RuntimeState.Failed(
+                                RuntimeFailure.LaunchFailed("rootfs uninstall failed (exit $code)"),
+                                rec,
+                            )
+                        }
+                    }
+                }
+                if (!removedOk) return@withLock
+                installed = null
+                cachedStorage = null
+                if (keepUserData) {
+                    File(runtimeDir, "node_modules").deleteRecursively()
+                    File(runtimeDir, "bin").deleteRecursively()
+                    File(runtimeDir, "node").deleteRecursively()
+                    if (!isLinux) rootfs.deleteRecursively()
+                } else {
+                    runtimeDir.deleteRecursively()
+                    runtimeDir.mkdirs()
+                }
+                _runtime.value = RuntimeState.NotInstalled
             }
-            _runtime.value = RuntimeState.NotInstalled
         }
         return true
     }
@@ -588,11 +697,6 @@ class DesktopHarnessRuntime(
     // ---- detection & provisioning -----------------------------------------------------------
 
     private fun detectExistingInstall(): InstalledRuntime? {
-        if (isLinux) {
-            val rootfs = chrootRootfs() ?: return null
-            appendLog("local harness: found existing chroot rootfs at ${rootfs.absolutePath}")
-            return chrootRecord()
-        }
         val dshEntry = findDshEntryJs() ?: return null
         val node = NodeDownloader.findExistingNode(runtimeDir) ?: return null
         appendLog("local harness: found existing install (${dshEntry.absolutePath}, node=$node)")
@@ -606,26 +710,30 @@ class DesktopHarnessRuntime(
         )
     }
 
-    private fun ensureInstalled(): InstalledRuntime? {
-        if (isLinux) return ensureChrootInstalled()
-        return ensureWindowsInstalled()
-    }
+    private suspend fun ensureInstalled(): InstalledRuntime? = ensureLocalNodeInstalled()
 
-    private fun ensureWindowsInstalled(): InstalledRuntime? {
+    private suspend fun ensureLocalNodeInstalled(): InstalledRuntime? {
+        currentCoroutineContext().ensureActive()
         runtimeDir.mkdirs()
         val initProgress = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = 0, bytesTotal = 0)
         _lastDownload.value = initProgress
         _runtime.value = RuntimeState.Downloading(initProgress)
 
+        val ctx = currentCoroutineContext()
         val node = NodeDownloader.resolveNode(
             runtimeDir = runtimeDir,
             onLog = ::appendLog,
             onProgress = { done, total ->
-                val p = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = done, bytesTotal = total)
-                _lastDownload.value = p
-                _runtime.value = RuntimeState.Downloading(p)
+                if (ctx.isActive) {
+                    val p = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = done, bytesTotal = total)
+                    _lastDownload.value = p
+                    _runtime.value = RuntimeState.Downloading(p)
+                }
             },
+            isCancelled = { !ctx.isActive },
+            onConnection = { activeDownloadConn = it },
         )
+        ctx.ensureActive()
         if (node == null) {
             appendLog("local harness: Node.js not found and download failed")
             _runtime.value = RuntimeState.Failed(RuntimeFailure.LaunchFailed("Node.js not found"), null)
@@ -644,19 +752,23 @@ class DesktopHarnessRuntime(
             var lastCode = -1
             var lastTail = ""
             for ((attempt, registry) in registries.withIndex()) {
+                ctx.ensureActive()
                 if (attempt > 0) {
                     appendLog("local harness: retrying npm install via mirror $registry")
                     // Give Windows file handles a moment to release, then clear partial node_modules.
-                    runCatching { Thread.sleep(800) }
+                    kotlinx.coroutines.delay(800)
+                    ctx.ensureActive()
                     runCatching { File(runtimeDir, "node_modules").deleteRecursively() }
                 }
                 val npmCmd = NodeDownloader.npmInstallCommand(nodeExe, runtimeDir, "@deepseek-ai/dsh@latest", registry = registry)
                 appendLog("local harness: npm install -> ${npmCmd.joinToString(" ")}")
                 val (code, tail) = runStreaming(npmCmd, "npm", extraEnv = env)
+                ctx.ensureActive()
                 lastCode = code
                 lastTail = tail
                 if (code == 0 && findDshEntryJs() != null) break
             }
+            ctx.ensureActive()
             if (lastCode != 0 || findDshEntryJs() == null) {
                 appendLog("local harness: npm install failed (exit $lastCode)")
                 _runtime.value = RuntimeState.Failed(
@@ -680,7 +792,6 @@ class DesktopHarnessRuntime(
     }
 
     private fun harnessCommand(port: Int): Pair<List<String>, Map<String, String>>? {
-        if (isLinux) return chrootCommand(port)?.let { it to emptyMap() }
         val node = NodeDownloader.findExistingNode(runtimeDir) ?: return null
         val entryJs = findDshEntryJs() ?: return null
         val cmd = listOf(node, entryJs.absolutePath, "web", "--no-open", "--port", port.toString())
@@ -714,102 +825,10 @@ class DesktopHarnessRuntime(
         }.getOrNull()
     }
 
-    // ---- linux chroot -----------------------------------------------------------------------
+    // ---- platform helpers -------------------------------------------------------------------
 
     private val isLinux: Boolean get() = System.getProperty("os.name", "").lowercase().contains("linux")
     private val isWindows: Boolean get() = System.getProperty("os.name", "").lowercase().contains("win")
-
-    private fun chrootRootfs(): File? = sequenceOf(
-        System.getenv("DSH_CHROOT_ROOT"),
-        File(runtimeDir, "rootfs").absolutePath,
-        "/opt/dsh-connect/rootfs",
-    ).mapNotNull { it }
-        .map { File(it) }
-        .firstOrNull { root ->
-            root.isDirectory && (
-                File(root, "usr/local/bin/dsh").exists() ||
-                    File(root, "opt/node/bin/dsh").exists() ||
-                    File(root, "opt/dsh").isDirectory
-                )
-        }
-
-    private fun ensureChrootInstalled(): InstalledRuntime? {
-        chrootRootfs()?.let { existing ->
-            appendLog("local harness: chroot rootfs at ${existing.absolutePath}")
-            return chrootRecord()
-        }
-        runtimeDir.mkdirs()
-        val rootfs = File(runtimeDir, "rootfs")
-        appendLog("local harness: provisioning chroot rootfs at ${rootfs.absolutePath} (pkexec + debootstrap)")
-        val p = DownloadProgress(layer = "base", layerIndex = 0, layerCount = 2, bytesDone = 0, bytesTotal = 0)
-        _lastDownload.value = p
-        _runtime.value = RuntimeState.Downloading(p)
-
-        val (uid, gid) = currentUidGid()
-        val (code, tail) = runStreaming(listOf("pkexec", "sh", "-c", ChrootProvisioning.script(rootfs, uid, gid, NodeDownloader.NODE_VERSION)), "rootfs")
-        if (code != 0 || chrootRootfs() == null) {
-            appendLog("local harness: rootfs provisioning failed (exit $code)")
-            _runtime.value = RuntimeState.Failed(
-                RuntimeFailure.LaunchFailed("rootfs provisioning failed (exit $code)\n${tail.takeLast(3000)}"),
-                null,
-            )
-            return null
-        }
-        appendLog("local harness: rootfs ready")
-        return chrootRecord()
-    }
-
-    private fun chrootRecord(): InstalledRuntime = InstalledRuntime(
-        releaseId = "desktop-chroot",
-        sequence = 0,
-        harnessVersion = "chroot",
-        nodeVersion = NodeDownloader.NODE_VERSION,
-        baseId = "chroot",
-        harnessId = "chroot",
-    )
-
-    private fun chrootCommand(port: Int): List<String>? {
-        val rootfs = chrootRootfs() ?: return null
-        val (uid, gid) = currentUidGid()
-        return listOf(
-            "pkexec", "chroot", "--userspec=$uid:$gid", rootfs.absolutePath,
-            "/usr/bin/env", "-i",
-            "HOME=/root",
-            "PATH=/opt/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-            "LANG=C.UTF-8", "TERM=dumb",
-            "/bin/sh", "-c",
-            "cd /root && echo \$\$ > /root/dsh.pid; exec dsh web --no-open --port $port",
-        )
-    }
-
-    private fun chrootPidFile(): File? = chrootRootfs()?.let { File(it, "root/dsh.pid") }
-
-    private fun killChrootHarness() {
-        val file = chrootPidFile()?.takeIf { it.isFile } ?: return
-        val pid = runCatching { file.readText().trim().toLongOrNull() }.getOrNull()
-        if (pid != null && pid > 0L) {
-            appendLog("local harness: stopping chroot harness pid $pid")
-            val handle = ProcessHandle.of(pid).orElse(null)
-            runCatching { ProcessBuilder("kill", pid.toString()).start().waitFor() }
-            if (handle != null && handle.isAlive) {
-                val deadline = System.currentTimeMillis() + 1_500L
-                while (handle.isAlive && System.currentTimeMillis() < deadline) {
-                    try {
-                        Thread.sleep(50)
-                    } catch (_: InterruptedException) {
-                        Thread.currentThread().interrupt()
-                        break
-                    }
-                }
-                if (handle.isAlive) {
-                    runCatching { handle.descendants().forEach { it.destroyForcibly() } }
-                    runCatching { handle.destroyForcibly() }
-                    runCatching { ProcessBuilder("kill", "-9", pid.toString()).start().waitFor() }
-                }
-            }
-        }
-        runCatching { file.delete() }
-    }
 
     private fun currentUidGid(): Pair<Int, Int> {
         var uid = 1000
@@ -828,7 +847,7 @@ class DesktopHarnessRuntime(
     // ---- helpers ----------------------------------------------------------------------------
 
     private fun desktopReleaseInfo(): RuntimeReleaseInfo = RuntimeReleaseInfo(
-        releaseId = if (isLinux) "desktop-chroot" else "desktop-node",
+        releaseId = "desktop-node",
         harnessVersion = installed?.harnessVersion ?: "latest",
         layers = listOf(
             ReleaseLayerPlan("base", downloadBytes = 30L * 1024 * 1024, unpackedBytes = 100L * 1024 * 1024, entries = 1),
@@ -891,7 +910,31 @@ class DesktopHarnessRuntime(
 
     private fun dirSize(dir: File): Long {
         if (!dir.exists()) return 0L
+        val rootPath = dir.toPath()
+        if (java.nio.file.Files.isSymbolicLink(rootPath)) return 0L
         if (dir.isFile) return dir.length()
-        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        var total = 0L
+        runCatching {
+            java.nio.file.Files.walkFileTree(
+                rootPath,
+                object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    override fun visitFile(
+                        file: java.nio.file.Path,
+                        attrs: java.nio.file.attribute.BasicFileAttributes,
+                    ): java.nio.file.FileVisitResult {
+                        if (!attrs.isSymbolicLink && attrs.isRegularFile) {
+                            total += attrs.size()
+                        }
+                        return java.nio.file.FileVisitResult.CONTINUE
+                    }
+
+                    override fun visitFileFailed(
+                        file: java.nio.file.Path,
+                        exc: java.io.IOException,
+                    ): java.nio.file.FileVisitResult = java.nio.file.FileVisitResult.CONTINUE
+                },
+            )
+        }
+        return total
     }
 }

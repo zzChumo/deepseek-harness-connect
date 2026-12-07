@@ -14,3 +14,29 @@ keystore.properties
 /capture-output/
 node_modules/
 .kotlin/
+
+# System caches & OS metadata
+Thumbs.db
+Desktop.ini
+._*
+.Spotlight-V100
+.Trashes
+.cache/
+
+# Editor & tool directories
+.vscode/
+.fleet/
+.cursor/
+.claude/
+.gemini/
+
+# Debug, temporary & crash log files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+*.orig
+*~
+hs_err_pid*.log
+replay_pid*.log

@@ -19,12 +19,16 @@ import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
 import com.labteto.dshmobile.core.wire.TransportFailure
 import com.labteto.dshmobile.core.wire.TransportFailures
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,8 +45,13 @@ class ConnectionManager @Inject constructor(
     override val state: StateFlow<ConnectionUiState> = _state.asStateFlow()
 
     private var loop: ConnectionLoop? = null
+    private var reconnectJob: Job? = null
+    @Volatile
     private var api: DshApiClient? = null
+    @Volatile
     private var activeHost: HostConfig? = null
+    private val generationsOpened = AtomicInteger(0)
+    private val sessionToken = AtomicLong(0L)
 
     /**
      * The current generation, or null while disconnected.
@@ -66,60 +75,72 @@ class ConnectionManager @Inject constructor(
      */
     override val eventFrames = kotlinx.coroutines.flow.MutableSharedFlow<RemoteEventFrame>(extraBufferCapacity = 256)
 
-    private val sinks = object : LoopSinks {
+    private fun sinksFor(token: Long): LoopSinks = object : LoopSinks {
+        private fun isCurrent(): Boolean = sessionToken.get() == token
+
         override fun onEventFrame(frame: RemoteEventFrame) {
+            if (!isCurrent()) return
             eventFrames.tryEmit(frame)
         }
 
         override fun onConnected(generation: HostGeneration) {
+            if (!isCurrent()) return
             com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("onConnected version=${generation.description}")
             this@ConnectionManager.generation = generation
             val host = activeHost
             if (host != null) scope.launch { hostsStore.touchHost(host.id) }
+            val genId = generationsOpened.incrementAndGet()
             _state.value = ConnectionUiState(
                 phase = ConnectionPhase.CONNECTED,
-                host = activeHost,
+                host = host,
                 description = generation.description,
                 stage = ConnectStage.Connected,
                 failure = null,
                 attempts = 0,
                 hasConnected = true,
+                connectedGeneration = genId,
             )
             maybeStartService()
         }
 
         override fun onStateChange(state: ConnectionState) {
+            if (!isCurrent()) return
             com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("loop state=$state")
-            val current = _state.value
-            val phase = when {
-                state == ConnectionState.CONNECTED -> ConnectionPhase.CONNECTED
-                // The loop opens every generation the same way, but the first one is not a
-                // *re*connect — calling it that is what let a never-connected attempt look like a
-                // healthy session dropping, and hid it from the connect screen entirely.
-                current.hasConnected -> ConnectionPhase.RECONNECTING
-                else -> ConnectionPhase.CONNECTING
+            _state.update { current ->
+                val phase = when {
+                    state == ConnectionState.CONNECTED -> ConnectionPhase.CONNECTED
+                    // The loop opens every generation the same way, but the first one is not a
+                    // *re*connect — calling it that is what let a never-connected attempt look like a
+                    // healthy session dropping, and hid it from the connect screen entirely.
+                    current.hasConnected -> ConnectionPhase.RECONNECTING
+                    else -> ConnectionPhase.CONNECTING
+                }
+                // Note: does not clear `failure`. The loop emits this on every retry, so clearing here
+                // would erase the explanation a fraction of a second after showing it.
+                current.copy(phase = phase)
             }
-            // Note: does not clear `failure`. The loop emits this on every retry, so clearing here
-            // would erase the explanation a fraction of a second after showing it.
-            _state.value = current.copy(phase = phase)
         }
 
         override fun onHandshakeStep(step: HandshakeStep) {
+            if (!isCurrent()) return
             com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("handshake step=$step")
             val stage = when (step) {
                 HandshakeStep.OPENING_MUX -> ConnectStage.OpeningStreams
                 HandshakeStep.AWAITING_READY -> ConnectStage.Verifying
             }
-            _state.value = _state.value.copy(stage = stage)
+            _state.update { it.copy(stage = stage) }
         }
 
         override fun onGenerationFailed(attempt: Int, failure: GenerationFailure) {
+            if (!isCurrent()) return
             com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("generation failed attempt=$attempt failure=${failure}")
             val host = activeHost
-            _state.value = _state.value.copy(
-                failure = ConnectFailure.from(failure, relay = host?.isRelay == true),
-                attempts = attempt,
-            )
+            _state.update {
+                it.copy(
+                    failure = ConnectFailure.from(failure, relay = host?.isRelay == true),
+                    attempts = attempt,
+                )
+            }
             if (host != null && isTerminalForRelay(host, failure)) stopRetrying()
         }
     }
@@ -138,24 +159,30 @@ class ConnectionManager @Inject constructor(
     override suspend fun connect(config: HostConfig) {
         com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("connect() host=${config.authority} relay=${config.isRelay}")
         disconnect()
+        val token = sessionToken.incrementAndGet()
         activeHost = config
         _state.value = ConnectionUiState(
             phase = ConnectionPhase.CONNECTING,
             host = config,
             stage = ConnectStage.OpeningStreams,
         )
-        api = runCatching { clientFactory.clientFor(config) }
+        val builtApi = runCatching { clientFactory.clientFor(config) }
             .onFailure { com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("clientFor failed: ${it.javaClass.simpleName}: ${it.message}") }
             .getOrNull()
+        if (sessionToken.get() != token) return
+        api = builtApi
         com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("api client ready=${api != null}")
-        val loop = ConnectionLoop(muxFactory(config), sinks, LoopConfig())
-        this.loop = loop
-        loop.start()
+        val newLoop = ConnectionLoop(muxFactory(config), sinksFor(token), LoopConfig())
+        this.loop = newLoop
+        newLoop.start()
         com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("loop started")
         hostsStore.upsertHost(config)
     }
 
     override fun disconnect() {
+        sessionToken.incrementAndGet()
+        reconnectJob?.cancel()
+        reconnectJob = null
         loop?.stop()
         loop = null
         api = null
@@ -167,14 +194,27 @@ class ConnectionManager @Inject constructor(
 
     override fun reconnectIfNeeded() {
         val host = activeHost ?: return
+        val token = sessionToken.incrementAndGet()
+        reconnectJob?.cancel()
         loop?.stop()
-        scope.launch {
+        loop = null
+        reconnectJob = scope.launch {
             // Rebuilding through the factory rather than reusing `api` blindly: a relay token can be
             // rotated or dropped while the app is backgrounded, and the credential is baked into the
             // client at construction. This is the path [KeepAliveWorker] takes, which is exactly
             // when that is most likely to have happened.
-            api = clientFactory.clientFor(host)
-            loop = ConnectionLoop(muxFactory(host), sinks, LoopConfig()).also { it.start() }
+            val rebuiltApi = runCatching { clientFactory.clientFor(host) }
+                .onFailure {
+                    com.labteto.dshmobile.desktop.DesktopRuntime.logEvent(
+                        "reconnectIfNeeded clientFor failed: ${it.javaClass.simpleName}: ${it.message}",
+                    )
+                }
+                .getOrNull()
+            if (sessionToken.get() != token) return@launch
+            api = rebuiltApi
+            val newLoop = ConnectionLoop(muxFactory(host), sinksFor(token), LoopConfig())
+            loop = newLoop
+            newLoop.start()
         }
     }
 
@@ -231,15 +271,17 @@ class ConnectionManager @Inject constructor(
     private fun stopRetrying() {
         loop?.stop()
         loop = null
-        _state.value = _state.value.copy(
-            phase = ConnectionPhase.DISCONNECTED,
-            // Back to Idle, not left on whatever handshake step the last generation died at. The
-            // connect screen derives "still connecting" from the stage, so a stage frozen mid-
-            // handshake leaves the Connect button disabled with a spinner that will never finish —
-            // which is precisely the failure this screen already learned once.
-            stage = ConnectStage.Idle,
-            attempts = 0,
-        )
+        _state.update {
+            it.copy(
+                phase = ConnectionPhase.DISCONNECTED,
+                // Back to Idle, not left on whatever handshake step the last generation died at. The
+                // connect screen derives "still connecting" from the stage, so a stage frozen mid-
+                // handshake leaves the Connect button disabled with a spinner that will never finish —
+                // which is precisely the failure this screen already learned once.
+                stage = ConnectStage.Idle,
+                attempts = 0,
+            )
+        }
     }
 
     private fun maybeStartService() {

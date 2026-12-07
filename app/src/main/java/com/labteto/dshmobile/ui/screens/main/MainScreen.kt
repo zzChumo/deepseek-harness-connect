@@ -141,7 +141,7 @@ fun MainScreen(onOpenSettings: () -> Unit) {
     // open and close goes through `settleDetails`, so a fling's velocity carries into the settle.
     // Where Details is a docked pane there is no overlay, and `detailsShown` is the pane's own switch.
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
-    var detailsShown by rememberSaveable { mutableStateOf(true) }
+    var detailsShown by rememberSaveable { mutableStateOf(false) }
     // The docked chat list's switch. Only the reader sets it; the plan decides whether it applies.
     var listShown by rememberSaveable { mutableStateOf(true) }
     val reveal = remember { Animatable(if (detailsOpen) 1f else 0f) }
@@ -391,10 +391,10 @@ private fun ChatWithDetailsOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(detailsOpen, panelPx) {
-                    val width = size.width.toFloat()
+                .pointerInput(detailsOpen, panelPx, maxWidth, rtl) {
                     val edgeBandPx = 28.dp.toPx()
                     awaitEachGesture {
+                        val width = size.width.toFloat()
                         val down = awaitFirstDown(requireUnconsumed = false)
                         // Measured from the panel's own edge, so the same code serves RTL, where
                         // the panel and its edge band sit on the left.

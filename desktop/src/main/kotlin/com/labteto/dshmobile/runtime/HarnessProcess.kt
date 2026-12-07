@@ -18,6 +18,7 @@ class HarnessProcess(
     private val extraEnv: Map<String, String> = emptyMap(),
     private val readyTimeoutMs: Long = 240_000,
     private val onOutputLine: (String) -> Unit = {},
+    private val onStopHook: () -> Unit = {},
 ) {
 
     sealed interface Outcome {
@@ -32,6 +33,7 @@ class HarnessProcess(
     private val tail = StringBuilder()
 
     val pid: Long? get() = processRef.get()?.let { runCatching { it.pid() }.getOrNull() }
+    val wasStopped: Boolean get() = stopped.get()
 
     fun start(
         onStarted: (pid: Long) -> Unit = {},
@@ -130,6 +132,7 @@ class HarnessProcess(
 
     fun stop() {
         stopped.set(true)
+        runCatching { onStopHook() }
         val process = processRef.get() ?: return
         // Terminate child processes too (Java 9+ ProcessHandle) so no orphan node.exe lingers.
         runCatching {

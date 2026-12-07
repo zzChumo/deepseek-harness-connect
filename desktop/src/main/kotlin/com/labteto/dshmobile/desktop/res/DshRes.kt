@@ -44,14 +44,44 @@ object DshRes {
         available = (strings.keys + plurals.keys).filter { it != DEFAULT_LOCALE }.toSet()
     }
 
+    private val initialJvmLocale: Locale = Locale.getDefault()
+
     /** The language tag the process starts with, mapped onto one of the shipped locales. */
     val deviceLocale: String by lazy {
-        val tag = Locale.getDefault().toLanguageTag()
-        when {
+        resolveLocaleTag(initialJvmLocale)
+    }
+
+    /** Currently active locale tag (updated whenever the user changes the in-app language). */
+    @Volatile
+    var activeLocale: String = deviceLocale
+        private set
+
+    fun resolveLocaleTag(locale: Locale): String {
+        val tag = locale.toLanguageTag()
+        return when {
             available.contains(tag) -> tag
-            tag.startsWith("zh") -> "zh-CN"
-            else -> available.firstOrNull { it == Locale.getDefault().language } ?: DEFAULT_LOCALE
+            tag.startsWith("zh", ignoreCase = true) -> "zh-CN"
+            else -> available.firstOrNull { it.equals(locale.language, ignoreCase = true) } ?: DEFAULT_LOCALE
         }
+    }
+
+    /**
+     * Applies an optional BCP-47 language tag override (or `null`/blank to follow the OS locale),
+     * updating both [activeLocale] and JVM default [Locale] so Compose Resources and formatters agree.
+     */
+    fun applyLocaleOverride(overrideTag: String?): Locale {
+        val effective = if (overrideTag.isNullOrBlank()) {
+            initialJvmLocale
+        } else {
+            val normalized = overrideTag.trim().replace('_', '-')
+            val parsed = Locale.forLanguageTag(normalized)
+            if (parsed.language.isNullOrBlank()) initialJvmLocale else parsed
+        }
+        activeLocale = resolveLocaleTag(effective)
+        if (Locale.getDefault() != effective) {
+            Locale.setDefault(effective)
+        }
+        return effective
     }
 
     fun string(id: Int, locale: String, args: Array<out Any?>): String {
@@ -63,8 +93,8 @@ object DshRes {
         val groups = lookup(plurals, locale, id) ?: return "«plurals:$id»"
         val quantity = pluralQuantity(count, languageOf(locale))
         val raw = groups[quantity] ?: groups["other"] ?: groups.values.firstOrNull() ?: return "«plurals:$id»"
-        val all = arrayOf<Any?>(count, *args)
-        return format(raw, locale, all)
+        val effectiveArgs: Array<out Any?> = if (args.isEmpty()) arrayOf(count) else args
+        return format(raw, locale, effectiveArgs)
     }
 
     fun fontFile(id: Int): String? = fontFiles[id]
@@ -83,7 +113,7 @@ object DshRes {
 
     private fun format(raw: String, locale: String, args: Array<out Any?>): String =
         try {
-            String.format(Locale.forLanguageTag(locale.replace('-', '_')), raw, *args)
+            String.format(Locale.forLanguageTag(locale.replace('_', '-')), raw, *args)
         } catch (_: Exception) {
             raw
         }

@@ -14,8 +14,8 @@ object DesktopSpeechEngineFactory {
 
 class DesktopDictationClock : DictationClock {
     override fun after(delayMs: Long, action: () -> Unit): () -> Unit {
-        // Offline ONNX cold-start (loading 229 MB model + inference) can exceed 4s on first run.
-        val effectiveDelay = if (delayMs in 1L..5_000L) 15_000L else delayMs.coerceAtLeast(1L)
+        // Offline ONNX cold-start (loading 239 MB model + inference) can exceed 15s on slower CPUs/HDDs.
+        val effectiveDelay = if (delayMs in 1L..5_000L) 45_000L else delayMs.coerceAtLeast(1L)
         val timer = javax.swing.Timer(effectiveDelay.toInt()) {
             action()
         }

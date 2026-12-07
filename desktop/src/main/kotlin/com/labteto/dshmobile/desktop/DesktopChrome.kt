@@ -161,6 +161,11 @@ internal fun WindowChrome(
             })
         }
 
+        androidx.compose.runtime.DisposableEffect(window) {
+            val disposeXimBridge = LinuxXimSpotBridge.install(window)
+            onDispose { disposeXimBridge() }
+        }
+
         // Windows: install the native hit-test hook and mirror the window's own maximise state
         // (snap, Win+Up, double-click and the caption buttons all change it without Compose being
         // in the loop), so the glyph, DWM corners and layout state follow the system.
@@ -260,7 +265,9 @@ private fun chromeThemeCustomization(): ThemeCustomization {
             accent = AccentPalette.of(settings.themeAccent),
             customAccent = resolveCustomAccent(settings.themeAccent, settings.themeCustomAccent),
             amoled = settings.amoledBlack,
-            fontSize = FontSizeOption.of(settings.fontSize),
+            // AppRoot applies the user's FontSizeOption inside the client area; keep Default here
+            // so nested DshTheme does not square fontSize.scale (scale^2).
+            fontSize = FontSizeOption.Default,
             haptics = settings.hapticsEnabled,
             hapticStrength = HapticStrength.of(settings.hapticStrength),
         )
@@ -541,9 +548,9 @@ private enum class Edge { Left, Right, Top, Bottom, TopLeft, TopRight, BottomLef
 
 @Composable
 private fun ResizeHandles(window: ComposeWindow, maximized: Boolean, modifier: Modifier = Modifier) {
-    val density = LocalDensity.current
-    val minWidth = with(density) { 900.dp.toPx() }
-    val minHeight = with(density) { 560.dp.toPx() }
+    // AWT window bounds (x, y, width, height) are in logical units (dp), matching window.minimumSize.
+    val minWidth = 900
+    val minHeight = 560
     Box(modifier) {
         Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(5.dp)
             .resizeDrag(window, maximized, Edge.Left, minWidth, minHeight))
@@ -568,52 +575,67 @@ private fun Modifier.resizeDrag(
     window: ComposeWindow,
     maximized: Boolean,
     edge: Edge,
-    minWidth: Float,
-    minHeight: Float,
+    minWidth: Int,
+    minHeight: Int,
 ): Modifier = pointerInput(window, edge, maximized) {
     var startX = 0
     var startY = 0
     var startW = 0
     var startH = 0
-    var dx = 0f
-    var dy = 0f
+    var startPointerX = 0
+    var startPointerY = 0
+    var active = false
     detectDragGestures(
         onDragStart = {
             // A maximised window has no meaningful edge to drag; require a restore first.
-            if (maximized) return@detectDragGestures
+            if (maximized) {
+                active = false
+                return@detectDragGestures
+            }
+            val pointer = screenPointer()
+            if (pointer == null) {
+                active = false
+                return@detectDragGestures
+            }
             startX = window.x
             startY = window.y
             startW = window.width
             startH = window.height
-            dx = 0f
-            dy = 0f
+            startPointerX = pointer.x
+            startPointerY = pointer.y
+            active = true
         },
-        onDrag = { change, dragAmount ->
-            if (maximized) return@detectDragGestures
+        onDragEnd = { active = false },
+        onDragCancel = { active = false },
+        onDrag = { change, _ ->
+            if (maximized || !active) return@detectDragGestures
             change.consume()
-            dx += dragAmount.x
-            dy += dragAmount.y
+            val pointer = screenPointer() ?: return@detectDragGestures
+            val dx = pointer.x - startPointerX
+            val dy = pointer.y - startPointerY
             var x = startX
             var y = startY
             var w = startW
             var h = startH
             when (edge) {
-                Edge.Left, Edge.TopLeft, Edge.BottomLeft -> { w = (startW - dx).toInt(); x = startX + (startW - w) }
-                Edge.Right, Edge.TopRight, Edge.BottomRight -> w = (startW + dx).toInt()
+                Edge.Left, Edge.TopLeft, Edge.BottomLeft -> {
+                    w = (startW - dx).coerceAtLeast(minWidth)
+                    x = startX + (startW - w)
+                }
+                Edge.Right, Edge.TopRight, Edge.BottomRight -> {
+                    w = (startW + dx).coerceAtLeast(minWidth)
+                }
                 else -> Unit
             }
             when (edge) {
-                Edge.Top, Edge.TopLeft, Edge.TopRight -> { h = (startH - dy).toInt(); y = startY + (startH - h) }
-                Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> h = (startH + dy).toInt()
+                Edge.Top, Edge.TopLeft, Edge.TopRight -> {
+                    h = (startH - dy).coerceAtLeast(minHeight)
+                    y = startY + (startH - h)
+                }
+                Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> {
+                    h = (startH + dy).coerceAtLeast(minHeight)
+                }
                 else -> Unit
-            }
-            if (w < minWidth) {
-                if (edge == Edge.Left || edge == Edge.TopLeft || edge == Edge.BottomLeft) x = startX + (startW - minWidth.toInt())
-                w = minWidth.toInt()
-            }
-            if (h < minHeight) {
-                if (edge == Edge.Top || edge == Edge.TopLeft || edge == Edge.TopRight) y = startY + (startH - minHeight.toInt())
-                h = minHeight.toInt()
             }
             window.setBounds(x, y, w, h)
         },

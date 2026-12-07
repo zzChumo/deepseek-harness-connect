@@ -6,6 +6,7 @@ import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
 import kotlin.concurrent.Volatile
 import kotlin.math.pow
 import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -228,7 +229,15 @@ class ConnectionLoop(
      */
     private suspend fun openGeneration(): Opened {
         safeSink { sinks.onHandshakeStep(HandshakeStep.OPENING_MUX) }
-        val mux = muxFactory()
+        val mux = try {
+            muxFactory()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return Opened.Failed(
+                GenerationFailure.MuxFailed(TransportFailures.classify(e), e.message),
+            )
+        }
         current = mux
         mux.start()
 
@@ -236,6 +245,8 @@ class ConnectionLoop(
             withTimeout(config.streamOpenTimeoutMs) { mux.awaitOpen() }
         } catch (e: TimeoutCancellationException) {
             return Opened.Failed(GenerationFailure.MuxTimedOut(config.streamOpenTimeoutMs))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             return Opened.Failed(
                 GenerationFailure.MuxFailed(TransportFailures.classify(e), e.message),
@@ -256,6 +267,8 @@ class ConnectionLoop(
                     RpcError("internal", "no ready frame within ${config.readyTimeoutMs}ms"),
                 ),
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: RemoteStreamException) {
             return Opened.Failed(GenerationFailure.ReadyFailed(e.error))
         } catch (e: Throwable) {
