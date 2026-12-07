@@ -37,6 +37,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -95,6 +97,7 @@ internal fun WindowChrome(
         // caption's own drag/buttons still work. Nothing here is switched off by installing the
         // hook.
         val isWindows = JnaPlatform.isWindows()
+        val isLinux = JnaPlatform.isLinux()
         var nativeChromeInstalled by remember { mutableStateOf(false) }
         var maximized by remember {
             mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
@@ -103,18 +106,60 @@ internal fun WindowChrome(
         var nativeHoverCode by remember { mutableStateOf(WindowsNativeChrome.HTCLIENT) }
         val captionHeight = 42.dp
 
+        fun applyLinuxUnmaximize(target: Rectangle) {
+            maximized = false
+            runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+            LinuxX11WindowMoveResize.setMaximized(window, false)
+            runCatching { window.bounds = target }
+            // GNOME/Mutter processes _NET_WM_STATE_REMOVE asynchronously over XWayland and can
+            // ignore an XMoveResizeWindow sent in the same frame; re-apply once Mutter finishes.
+            val timer = javax.swing.Timer(90) {
+                if (!maximized) {
+                    val work = currentWorkArea(window)
+                    val stillFull = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                        (window.width >= work.width - 8 && window.height >= work.height - 8)
+                    if (stillFull) {
+                        runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+                        LinuxX11WindowMoveResize.setMaximized(window, false)
+                        runCatching { window.bounds = target }
+                    }
+                }
+            }
+            timer.isRepeats = false
+            timer.start()
+        }
+
         fun toggleMaximize() {
             // Windows: use the native maximise so the frame really is maximised (drag-restore,
-            // snap and the taskbar all agree); Linux keeps the work-area maximise below.
+            // snap and the taskbar all agree).
             if (isWindows && WindowsNativeChrome.toggleMaximize()) return
-            val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
-            if (!maximized) {
-                normalBounds = window.bounds
-                window.bounds = environment.maximumWindowBounds
+            val work = currentWorkArea(window)
+            val currentlyMaximized = maximized ||
+                (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                (isLinux && window.width >= work.width - 8 && window.height >= work.height - 8)
+            if (!currentlyMaximized) {
+                val b = window.bounds
+                if (isReasonableWindowedBounds(b, work)) {
+                    normalBounds = b
+                }
                 maximized = true
+                if (isLinux) {
+                    runCatching { window.extendedState = window.extendedState or Frame.MAXIMIZED_BOTH }
+                    if (!LinuxX11WindowMoveResize.setMaximized(window, true)) {
+                        runCatching { window.bounds = work }
+                    }
+                } else {
+                    window.bounds = work
+                }
             } else {
-                window.bounds = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
-                maximized = false
+                val target = safeRestoredBounds(window, normalBounds, work)
+                if (isLinux) {
+                    applyLinuxUnmaximize(target)
+                } else {
+                    window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
+                    window.bounds = target
+                    maximized = false
+                }
             }
         }
 
@@ -122,23 +167,29 @@ internal fun WindowChrome(
         // restored window keeps the pointer over roughly the same relative spot on the caption,
         // the maximise glyph flips back to maximise, and the drag continues from there.
         fun restoreForDrag(pointerX: Int, pointerY: Int) {
-            if (!maximized) return
+            if (!maximized && (window.extendedState and Frame.MAXIMIZED_BOTH == 0)) return
             if (isWindows && WindowsNativeChrome.isMaximized()) {
                 WindowsNativeChrome.toggleMaximize()
             }
-            val restored = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
+            val work = currentWorkArea(window)
+            val restored = safeRestoredBounds(window, normalBounds, work)
             val width = window.width.takeIf { it > 0 } ?: 1
             val ratio = ((pointerX - window.x).toFloat() / width.toFloat()).coerceIn(0.03f, 0.97f)
             val captionOffset = (pointerY - window.y).coerceIn(0, 42)
-            window.bounds = restored
-            maximized = false
             val placed = clampToScreens(
                 pointerX - (restored.width * ratio).toInt(),
                 pointerY - captionOffset,
                 restored.width,
                 restored.height,
             )
-            window.setLocation(placed.x, placed.y)
+            val target = Rectangle(placed.x, placed.y, restored.width, restored.height)
+            if (isLinux) {
+                applyLinuxUnmaximize(target)
+            } else {
+                window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
+                window.bounds = target
+                maximized = false
+            }
         }
 
         // An undecorated window can end up without AWT keyboard focus, and a text field that has
@@ -163,7 +214,39 @@ internal fun WindowChrome(
 
         androidx.compose.runtime.DisposableEffect(window) {
             val disposeXimBridge = LinuxXimSpotBridge.install(window)
-            onDispose { disposeXimBridge() }
+            val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
+            runCatching { window.minimumSize = minSize }
+
+            val stateListener = java.awt.event.WindowStateListener { event ->
+                val isMax = (isWindows && WindowsNativeChrome.isMaximized()) ||
+                    (event.newState and Frame.MAXIMIZED_BOTH != 0)
+                maximized = isMax
+            }
+            val componentListener = object : java.awt.event.ComponentAdapter() {
+                private fun syncBounds() {
+                    val work = currentWorkArea(window)
+                    val extMax = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                        (isWindows && WindowsNativeChrome.isMaximized())
+                    if (extMax) {
+                        maximized = true
+                    } else {
+                        val b = window.bounds
+                        if (isReasonableWindowedBounds(b, work)) {
+                            normalBounds = b
+                            if (isLinux && maximized) maximized = false
+                        }
+                    }
+                }
+                override fun componentResized(e: java.awt.event.ComponentEvent?) = syncBounds()
+                override fun componentMoved(e: java.awt.event.ComponentEvent?) = syncBounds()
+            }
+            window.addWindowStateListener(stateListener)
+            window.addComponentListener(componentListener)
+            onDispose {
+                window.removeWindowStateListener(stateListener)
+                window.removeComponentListener(componentListener)
+                disposeXimBridge()
+            }
         }
 
         // Windows: install the native hit-test hook and mirror the window's own maximise state
@@ -171,12 +254,7 @@ internal fun WindowChrome(
         // in the loop), so the glyph, DWM corners and layout state follow the system.
         LaunchedEffect(window) {
             if (!isWindows) return@LaunchedEffect
-            runCatching { window.minimumSize = java.awt.Dimension(900, 560) }
             WindowsNativeChrome.setHoverListener { code -> nativeHoverCode = code }
-            window.addWindowStateListener {
-                maximized = WindowsNativeChrome.isMaximized() ||
-                    (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
-            }
             // Wait briefly for Skiko's child HWND to attach, then install both parent and child hooks.
             kotlinx.coroutines.delay(100)
             val ok = WindowsNativeChrome.install(window)
@@ -338,6 +416,8 @@ private fun CaptionBar(
     var startWindowX by remember { mutableStateOf(0) }
     var startWindowY by remember { mutableStateOf(0) }
     var pendingRestore by remember { mutableStateOf(false) }
+    var nativeMoveActive by remember { mutableStateOf(false) }
+    val isLinux = JnaPlatform.isLinux()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,6 +430,13 @@ private fun CaptionBar(
             .pointerInput(window) {
                 detectDragGestures(
                     onDragStart = {
+                        nativeMoveActive = false
+                        if (isLinux && !currentMaximized &&
+                            LinuxX11WindowMoveResize.beginMoveResize(window, LinuxX11WindowMoveResize.MOVE)
+                        ) {
+                            nativeMoveActive = true
+                            return@detectDragGestures
+                        }
                         val pointer = screenPointer()
                         startPointerX = pointer?.x ?: 0
                         startPointerY = pointer?.y ?: 0
@@ -357,7 +444,10 @@ private fun CaptionBar(
                         startWindowY = window.y
                         pendingRestore = currentMaximized
                     },
+                    onDragEnd = { nativeMoveActive = false },
+                    onDragCancel = { nativeMoveActive = false },
                     onDrag = { change, _ ->
+                        if (nativeMoveActive) return@detectDragGestures
                         change.consume()
                         if (pendingRestore) {
                             // First movement off a maximised caption: restore, then keep dragging
@@ -445,6 +535,7 @@ private fun CaptionButton(
     hitCode: Int = 0,
 ) {
     val colors = DsTheme.colors
+    val currentOnClick by rememberUpdatedState(onClick)
     val interaction = remember { MutableInteractionSource() }
     val composeHovered by interaction.collectIsHoveredAsState()
     // With native chrome the caption is non-client, so Compose never sees the hover: the hit-test
@@ -465,7 +556,7 @@ private fun CaptionButton(
             // the tap itself stays a plain gesture so the buttons show no ripple.
             .hoverable(interaction)
             .pointerInput(interaction) {
-                detectTapGestures(onTap = { onClick() })
+                detectTapGestures(onTap = { currentOnClick() })
             }
             .then(
                 if (nativeChrome) {
@@ -544,21 +635,74 @@ private fun CaptionIcon(glyph: CaptionGlyph, color: Color) {
     }
 }
 
-private enum class Edge { Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+private enum class Edge(val x11Direction: Int, val awtCursor: Int) {
+    Left(LinuxX11WindowMoveResize.SIZE_LEFT, java.awt.Cursor.W_RESIZE_CURSOR),
+    Right(LinuxX11WindowMoveResize.SIZE_RIGHT, java.awt.Cursor.E_RESIZE_CURSOR),
+    Top(LinuxX11WindowMoveResize.SIZE_TOP, java.awt.Cursor.N_RESIZE_CURSOR),
+    Bottom(LinuxX11WindowMoveResize.SIZE_BOTTOM, java.awt.Cursor.S_RESIZE_CURSOR),
+    TopLeft(LinuxX11WindowMoveResize.SIZE_TOPLEFT, java.awt.Cursor.NW_RESIZE_CURSOR),
+    TopRight(LinuxX11WindowMoveResize.SIZE_TOPRIGHT, java.awt.Cursor.NE_RESIZE_CURSOR),
+    BottomLeft(LinuxX11WindowMoveResize.SIZE_BOTTOMLEFT, java.awt.Cursor.SW_RESIZE_CURSOR),
+    BottomRight(LinuxX11WindowMoveResize.SIZE_BOTTOMRIGHT, java.awt.Cursor.SE_RESIZE_CURSOR),
+}
+
+/** Usable logical work area on the monitor containing [window], excluding panels/taskbars. */
+private fun currentWorkArea(window: ComposeWindow): Rectangle {
+    val gc = runCatching { window.graphicsConfiguration }.getOrNull()
+    if (gc != null) {
+        val b = gc.bounds
+        val insets = runCatching { java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc) }.getOrNull()
+        val w = b.width - (insets?.left ?: 0) - (insets?.right ?: 0)
+        val h = b.height - (insets?.top ?: 0) - (insets?.bottom ?: 0)
+        if (w >= 400 && h >= 300) {
+            return Rectangle(b.x + (insets?.left ?: 0), b.y + (insets?.top ?: 0), w, h)
+        }
+    }
+    val maxBounds = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
+    if (maxBounds != null && maxBounds.width >= 400 && maxBounds.height >= 300) {
+        return maxBounds
+    }
+    return Rectangle(0, 0, 1280, 800)
+}
+
+/**
+ * True when [bounds] represents a genuine non-maximized window smaller than GNOME Mutter's ~80-85%
+ * auto-maximize threshold in at least one axis.
+ */
+private fun isReasonableWindowedBounds(bounds: Rectangle, work: Rectangle): Boolean {
+    if (bounds.width < 500 || bounds.height < 360) return false
+    return bounds.width < (work.width * 0.90).toInt() || bounds.height < (work.height * 0.90).toInt()
+}
+
+private fun safeRestoredBounds(window: ComposeWindow, saved: Rectangle?, work: Rectangle): Rectangle {
+    if (saved != null && isReasonableWindowedBounds(saved, work)) {
+        val w = saved.width.coerceAtMost((work.width * 0.88).toInt()).coerceAtLeast(minOf(640, work.width))
+        val h = saved.height.coerceAtMost((work.height * 0.88).toInt()).coerceAtLeast(minOf(480, work.height))
+        val clamped = clampToScreens(saved.x, saved.y, w, h)
+        return Rectangle(clamped.x, clamped.y, w, h)
+    }
+    // Keep default restored size comfortably under GNOME Mutter's auto-maximize area threshold (~80%).
+    val w = minOf(1080, (work.width * 0.78).toInt()).coerceAtLeast(minOf(640, work.width))
+    val h = minOf(760, (work.height * 0.78).toInt()).coerceAtLeast(minOf(480, work.height))
+    val x = work.x + (work.width - w) / 2
+    val y = work.y + (work.height - h) / 2
+    return Rectangle(x, y, w, h)
+}
 
 @Composable
 private fun ResizeHandles(window: ComposeWindow, maximized: Boolean, modifier: Modifier = Modifier) {
     // AWT window bounds (x, y, width, height) are in logical units (dp), matching window.minimumSize.
-    val minWidth = 900
-    val minHeight = 560
+    val minWidth = if (JnaPlatform.isWindows()) 900 else 720
+    val minHeight = if (JnaPlatform.isWindows()) 560 else 480
+    if (maximized) return
     Box(modifier) {
-        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(5.dp)
+        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(6.dp)
             .resizeDrag(window, maximized, Edge.Left, minWidth, minHeight))
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(5.dp)
+        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(6.dp)
             .resizeDrag(window, maximized, Edge.Right, minWidth, minHeight))
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(5.dp)
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(6.dp)
             .resizeDrag(window, maximized, Edge.Top, minWidth, minHeight))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(6.dp)
             .resizeDrag(window, maximized, Edge.Bottom, minWidth, minHeight))
         Box(Modifier.align(Alignment.TopStart).size(12.dp)
             .resizeDrag(window, maximized, Edge.TopLeft, minWidth, minHeight))
@@ -577,67 +721,73 @@ private fun Modifier.resizeDrag(
     edge: Edge,
     minWidth: Int,
     minHeight: Int,
-): Modifier = pointerInput(window, edge, maximized) {
-    var startX = 0
-    var startY = 0
-    var startW = 0
-    var startH = 0
-    var startPointerX = 0
-    var startPointerY = 0
-    var active = false
-    detectDragGestures(
-        onDragStart = {
-            // A maximised window has no meaningful edge to drag; require a restore first.
-            if (maximized) {
-                active = false
-                return@detectDragGestures
-            }
-            val pointer = screenPointer()
-            if (pointer == null) {
-                active = false
-                return@detectDragGestures
-            }
-            startX = window.x
-            startY = window.y
-            startW = window.width
-            startH = window.height
-            startPointerX = pointer.x
-            startPointerY = pointer.y
-            active = true
-        },
-        onDragEnd = { active = false },
-        onDragCancel = { active = false },
-        onDrag = { change, _ ->
-            if (maximized || !active) return@detectDragGestures
-            change.consume()
-            val pointer = screenPointer() ?: return@detectDragGestures
-            val dx = pointer.x - startPointerX
-            val dy = pointer.y - startPointerY
-            var x = startX
-            var y = startY
-            var w = startW
-            var h = startH
-            when (edge) {
-                Edge.Left, Edge.TopLeft, Edge.BottomLeft -> {
-                    w = (startW - dx).coerceAtLeast(minWidth)
-                    x = startX + (startW - w)
+): Modifier = this
+    .pointerHoverIcon(PointerIcon(java.awt.Cursor.getPredefinedCursor(edge.awtCursor)))
+    .pointerInput(window, edge, maximized) {
+        if (maximized) return@pointerInput
+        val isLinux = JnaPlatform.isLinux()
+        var startX = 0
+        var startY = 0
+        var startW = 0
+        var startH = 0
+        var startPointerX = 0
+        var startPointerY = 0
+        var active = false
+        var nativeResizeActive = false
+        detectDragGestures(
+            onDragStart = {
+                nativeResizeActive = false
+                if (isLinux && LinuxX11WindowMoveResize.beginMoveResize(window, edge.x11Direction)) {
+                    nativeResizeActive = true
+                    active = false
+                    return@detectDragGestures
                 }
-                Edge.Right, Edge.TopRight, Edge.BottomRight -> {
-                    w = (startW + dx).coerceAtLeast(minWidth)
+                val pointer = screenPointer()
+                if (pointer == null) {
+                    active = false
+                    return@detectDragGestures
                 }
-                else -> Unit
-            }
-            when (edge) {
-                Edge.Top, Edge.TopLeft, Edge.TopRight -> {
-                    h = (startH - dy).coerceAtLeast(minHeight)
-                    y = startY + (startH - h)
+                startX = window.x
+                startY = window.y
+                startW = window.width
+                startH = window.height
+                startPointerX = pointer.x
+                startPointerY = pointer.y
+                active = true
+            },
+            onDragEnd = { active = false; nativeResizeActive = false },
+            onDragCancel = { active = false; nativeResizeActive = false },
+            onDrag = { change, _ ->
+                if (nativeResizeActive || !active) return@detectDragGestures
+                change.consume()
+                val pointer = screenPointer() ?: return@detectDragGestures
+                val dx = pointer.x - startPointerX
+                val dy = pointer.y - startPointerY
+                var x = startX
+                var y = startY
+                var w = startW
+                var h = startH
+                when (edge) {
+                    Edge.Left, Edge.TopLeft, Edge.BottomLeft -> {
+                        w = (startW - dx).coerceAtLeast(minWidth)
+                        x = startX + (startW - w)
+                    }
+                    Edge.Right, Edge.TopRight, Edge.BottomRight -> {
+                        w = (startW + dx).coerceAtLeast(minWidth)
+                    }
+                    else -> Unit
                 }
-                Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> {
-                    h = (startH + dy).coerceAtLeast(minHeight)
+                when (edge) {
+                    Edge.Top, Edge.TopLeft, Edge.TopRight -> {
+                        h = (startH - dy).coerceAtLeast(minHeight)
+                        y = startY + (startH - h)
+                    }
+                    Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> {
+                        h = (startH + dy).coerceAtLeast(minHeight)
+                    }
+                    else -> Unit
                 }
-                else -> Unit
-            }
-            window.setBounds(x, y, w, h)
-        },
-    )
-}
+                window.setBounds(x, y, w, h)
+            },
+        )
+    }

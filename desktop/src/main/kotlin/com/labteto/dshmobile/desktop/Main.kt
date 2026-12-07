@@ -327,8 +327,12 @@ private fun initialWindowSize(): DpSize {
         availableWidth = ((mode?.width ?: 1280) / scale).toInt()
         availableHeight = ((mode?.height ?: 902) / scale).toInt()
     }
-    val width = minOf(1280, ((availableWidth * 0.92).toInt()).coerceAtLeast(800))
-    val height = minOf(902, ((availableHeight * 0.92).toInt()).coerceAtLeast(560))
+    // Keep initial Linux window area below GNOME Mutter's ~80% auto-maximize threshold so the
+    // app opens in a resizable windowed state instead of being immediately forced full-screen.
+    val isLinux = System.getProperty("os.name", "").lowercase().contains("linux")
+    val ratio = if (isLinux) 0.82 else 0.92
+    val width = minOf(1280, ((availableWidth * ratio).toInt()).coerceAtLeast(minOf(800, availableWidth)))
+    val height = minOf(902, ((availableHeight * ratio).toInt()).coerceAtLeast(minOf(560, availableHeight)))
     return DpSize(width.dp, height.dp)
 }
 

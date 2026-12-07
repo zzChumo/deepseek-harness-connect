@@ -33,7 +33,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.core.session.AssistantMessageNode
@@ -451,7 +459,60 @@ private fun AssistantMessage(node: AssistantMessageNode, context: ChatNodeContex
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = !streaming) { actionsVisible = !actionsVisible },
+            .then(
+                if (streaming) {
+                    Modifier
+                } else {
+                    // Reveal message actions on a plain unconsumed tap without wrapping the
+                    // prose in `clickable` (which consumes pointer-down on desktop and blocks
+                    // SelectionContainer mouse drag selection and text I-beam cursors).
+                    Modifier
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                var prevTapUptime = Long.MIN_VALUE / 2
+                                while (true) {
+                                    val downEvent = awaitPointerEvent(PointerEventPass.Final)
+                                    if (downEvent.type != PointerEventType.Press) continue
+                                    val down = downEvent.changes.firstOrNull() ?: continue
+                                    if (down.isConsumed || downEvent.changes.size > 1) continue
+                                    if (down.type == PointerType.Mouse && !downEvent.buttons.isPrimaryPressed) continue
+                                    val slopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
+                                    val longPressMs = viewConfiguration.longPressTimeoutMillis
+                                    var tapped = false
+                                    var upTime = down.uptimeMillis
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Final)
+                                        if (ev.changes.size > 1) break
+                                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        val dx = c.position.x - down.position.x
+                                        val dy = c.position.y - down.position.y
+                                        if (dx * dx + dy * dy > slopSq) break
+                                        if (c.uptimeMillis - down.uptimeMillis >= longPressMs) break
+                                        if (c.changedToUpIgnoreConsumed()) {
+                                            tapped = !c.isConsumed
+                                            upTime = c.uptimeMillis
+                                            break
+                                        }
+                                        if (c.isConsumed) break
+                                    }
+                                    if (tapped) {
+                                        val isDoubleTap = (down.uptimeMillis - prevTapUptime) in 0..viewConfiguration.doubleTapTimeoutMillis
+                                        prevTapUptime = upTime
+                                        if (!isDoubleTap) {
+                                            actionsVisible = !actionsVisible
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .semantics {
+                            onClick {
+                                actionsVisible = !actionsVisible
+                                true
+                            }
+                        }
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         node.blocks.forEachIndexed { index, block ->
