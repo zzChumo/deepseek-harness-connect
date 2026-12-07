@@ -93,60 +93,11 @@ while [ "$i" -lt "$TOTAL_ARGS" ]; do
   esac
 done
 
-detect_ui_scale() {
-  if [ -n "$SCALE_OVERRIDE" ]; then echo "$SCALE_OVERRIDE"; return; fi
-  if [ -n "${DSH_UI_SCALE:-}" ]; then echo "$DSH_UI_SCALE"; return; fi
-  if [ -n "${GDK_SCALE:-}" ]; then echo "$GDK_SCALE"; return; fi
-  if [ -n "${QT_SCALE_FACTOR:-}" ]; then echo "$QT_SCALE_FACTOR"; return; fi
-  if command -v kreadconfig6 >/dev/null 2>&1; then
-    s=$(kreadconfig6 --file kscreenrc --group KScreen --key ScaleFactor 2>/dev/null) && [ -n "$s" ] && echo "$s" && return
-  fi
-  if command -v kreadconfig5 >/dev/null 2>&1; then
-    s=$(kreadconfig5 --file kscreenrc --group KScreen --key ScaleFactor 2>/dev/null) && [ -n "$s" ] && echo "$s" && return
-  fi
-  if command -v gsettings >/dev/null 2>&1; then
-    s=$(gsettings get org.gnome.desktop.interface text-scaling-factor 2>/dev/null) && [ -n "$s" ] && echo "$s" && return
-  fi
-  if command -v xrdb >/dev/null 2>&1; then
-    s=$(xrdb -query 2>/dev/null | awk '/Xft\.dpi/ {printf "%.2f", $2/96; exit}') && [ -n "$s" ] && echo "$s" && return
-  fi
-  # Plasma 6 keeps per-screen scale in ~/.local/share/kscreen/*.json
-  s=$(find "$HOME/.local/share/kscreen" -name '*.json' -exec grep -ho '"scale": *[0-9.]*' {} + 2>/dev/null | sed 's/.*: *//' | sort -n | tail -1)
-  [ -n "$s" ] && [ "$s" != "0" ] && echo "$s" && return
-  # Connected DRM panel heuristic for Wayland/XWayland sessions with no desktop scale exported.
-  # Only upscale genuinely high-density panels; never force 1.5x/2x on standard 1080p/1440p monitors.
-  max_w=0
-  max_h=0
-  for status_file in /sys/class/drm/card*/card*/status; do
-    [ -f "$status_file" ] || continue
-    [ "$(cat "$status_file" 2>/dev/null)" = "connected" ] || continue
-    modes_file="$(dirname "$status_file")/modes"
-    [ -f "$modes_file" ] || continue
-    native=$(head -1 "$modes_file" 2>/dev/null)
-    case "$native" in
-      [0-9]*x[0-9]*)
-        w=${native%x*}; h=${native#*x}
-        case "$w" in *[!0-9]*) w=0 ;; esac
-        case "$h" in *[!0-9]*) h=0 ;; esac
-        if [ "$w" -gt "$max_w" ]; then max_w=$w; max_h=$h; fi ;;
-    esac
-  done
-  if [ "$max_w" -ge 3200 ]; then echo "2"; return; fi
-  if [ "$max_w" -ge 2500 ] && [ "$max_h" -ge 1500 ]; then echo "1.5"; return; fi
-  echo "1"
-}
-UI_SCALE=$(detect_ui_scale)
-case "$UI_SCALE" in
-  ''|*[!0-9.]*) UI_SCALE=1 ;;
-esac
+# Explicit `--scale <N>` sets `DSH_UI_SCALE` so Main.kt's unified GNOME/Wayland/KDE/X11 scale
+# detection applies it before AWT initializes (and rounds fractional values safely for OpenJDK X11).
 if [ -n "$SCALE_OVERRIDE" ]; then
-  DSH_UI_SCALE="$UI_SCALE"
+  DSH_UI_SCALE="$SCALE_OVERRIDE"
   export DSH_UI_SCALE
-  UI_SCALE_ARG="-Dsun.java2d.uiScale=$UI_SCALE"
-elif awk "BEGIN{exit !($UI_SCALE > 1.05)}" 2>/dev/null; then
-  UI_SCALE_ARG="-Dsun.java2d.uiScale=$UI_SCALE"
-else
-  UI_SCALE_ARG=""
 fi
 
 if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
@@ -161,7 +112,7 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   fi
 fi
 
-exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false $UI_SCALE_ARG -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false -cp "$DIR/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$ROOT/opt/dsh-connect/bin/dsh-connect"
 ln -s /opt/dsh-connect/bin/dsh-connect "$ROOT/usr/bin/dsh-connect"

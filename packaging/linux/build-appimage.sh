@@ -75,11 +75,9 @@ while [ "$i" -lt "$TOTAL_ARGS" ]; do
       ;;
   esac
 done
-UI_SCALE_ARG=""
 if [ -n "$SCALE_OVERRIDE" ]; then
   DSH_UI_SCALE="$SCALE_OVERRIDE"
   export DSH_UI_SCALE
-  UI_SCALE_ARG="-Dsun.java2d.uiScale=$SCALE_OVERRIDE"
 fi
 if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   for socket in /tmp/.X11-unix/X*; do
@@ -92,7 +90,7 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     exit 1
   fi
 fi
-exec "$JAVA" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false $UI_SCALE_ARG -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Djava.awt.headless=false -cp "$APPDIR/usr/lib/dsh-connect/lib/*" com.labteto.dshmobile.desktop.MainKt "$@"
 LAUNCH
 chmod 755 "$APPDIR/AppRun"
 
