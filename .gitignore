@@ -40,3 +40,6 @@ Desktop.ini
 *~
 hs_err_pid*.log
 replay_pid*.log
+
+# Local release notes draft
+/RELEASE_NOTES.md
