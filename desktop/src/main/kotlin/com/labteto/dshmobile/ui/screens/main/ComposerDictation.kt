@@ -201,7 +201,7 @@ internal fun rememberComposerDictation(
     LaunchedEffect(notice?.serial) {
         val shown = notice ?: return@LaunchedEffect
         delay(shown.problem.noticeMillis())
-        controller?.clearNotice(shown.serial)
+        controller.clearNotice(shown.serial)
     }
 
     val tap: () -> Unit = {
