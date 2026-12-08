@@ -59,6 +59,9 @@ dependencies {
     // AndroidX DataStore's preferences core is KMP; the desktop module supplies the file-backed
     // DataStore itself, so the app's HostsStore/SessionStore data classes compile unchanged.
     implementation("androidx.datastore:datastore-preferences-core:1.1.1")
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 /**
@@ -140,6 +143,13 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
 }
 kotlin.sourceSets["main"].kotlin.srcDir(reusedAppSources)
 tasks.named("compileKotlin") { dependsOn(syncReusedAppSources) }
+
+tasks.test {
+    systemProperty("java.awt.headless", "true")
+    testLogging {
+        events("passed", "skipped", "failed")
+    }
+}
 
 /** Renders the ported root offscreen to a PNG — the headless way to verify the desktop UI. */
 tasks.register<JavaExec>("renderSmoke") {
