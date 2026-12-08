@@ -145,16 +145,12 @@ private fun detectLinuxDesktopScale(): Pair<String, Double?> {
     return "none" to null
 }
 
-private fun runQuickCommand(vararg cmd: String, timeoutMs: Long = 800L): String? = runCatching {
-    val proc = ProcessBuilder(*cmd).redirectErrorStream(false).start()
-    val finished = proc.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-    if (!finished) {
-        proc.destroyForcibly()
-        return null
-    }
-    if (proc.exitValue() != 0) return null
-    proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
-}.getOrNull()
+private fun runQuickCommand(vararg cmd: String, timeoutMs: Long = 800L): String? =
+    com.labteto.dshmobile.runtime.ProcessUtils.runSilently(
+        cmd = cmd.toList(),
+        timeoutMs = timeoutMs,
+        mergeStderr = false,
+    )
 
 internal fun parseMutterDisplayConfigScale(output: String): Double? {
     // Logical monitor tuple in org.gnome.Mutter.DisplayConfig.GetCurrentState GVariant output:
@@ -339,7 +335,7 @@ fun main() {
     // GNOME Shell and X11/XWayland window managers match windows and display their name in the
     // top panel using WM_CLASS. Set AWT's app class name before any window is created so GNOME
     // displays "DSH-Connect" instead of "com-labteto-dshmobile-desktop-MainKt".
-    applyX11AppClassName("DSH-Connect")
+    LinuxX11Support.setAppClassName("DSH-Connect")
     application {
         DesktopRuntime.installExceptionHandlers()
         // The Android app constructs the SessionStore at process start (Hilt injects it into
@@ -410,45 +406,6 @@ fun main() {
                 }
             }
         }
-    }
-}
-
-/**
- * X11 / XWayland application class name: GNOME Shell, KDE, and other desktop environments match
- * windows to their `.desktop` launcher and display the application name in the top panel using
- * `WM_CLASS`.
- *
- * OpenJDK's `XToolkit` defaults `awtAppClassName` to the main class name with dots replaced by
- * hyphens (`com-labteto-dshmobile-desktop-MainKt`). Here we set it to `DSH-Connect` so GNOME
- * Shell's top bar displays `DSH-Connect` instead of the ugly class name.
- */
-private fun applyX11AppClassName(name: String = "DSH-Connect") {
-    if (!System.getProperty("os.name", "").lowercase().contains("linux")) return
-    runCatching {
-        val toolkit = java.awt.Toolkit.getDefaultToolkit()
-        val xToolkitClass = Class.forName("sun.awt.X11.XToolkit")
-        if (xToolkitClass.isInstance(toolkit)) {
-            val field = xToolkitClass.getDeclaredField("awtAppClassName")
-            runCatching {
-                field.isAccessible = true
-                field.set(null, name)
-            }.onFailure {
-                // If module boundary blocks setAccessible, fall back to Unsafe
-                val unsafeClass = Class.forName("sun.misc.Unsafe")
-                val theUnsafeField = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
-                val unsafe = theUnsafeField.get(null)
-                val staticFieldBase = unsafeClass.getMethod("staticFieldBase", java.lang.reflect.Field::class.java)
-                val staticFieldOffset = unsafeClass.getMethod("staticFieldOffset", java.lang.reflect.Field::class.java)
-                val putObject = unsafeClass.getMethod("putObject", Any::class.java, Long::class.javaPrimitiveType, Any::class.java)
-
-                val base = staticFieldBase.invoke(unsafe, field)
-                val offset = staticFieldOffset.invoke(unsafe, field) as Long
-                putObject.invoke(unsafe, base, offset, name)
-            }
-            DesktopRuntime.logEvent("x11 wm_class: set to $name")
-        }
-    }.onFailure {
-        DesktopRuntime.logEvent("x11 wm_class failed: ${it.javaClass.simpleName}: ${it.message}")
     }
 }
 

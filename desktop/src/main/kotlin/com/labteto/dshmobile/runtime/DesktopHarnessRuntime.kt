@@ -300,23 +300,9 @@ class DesktopHarnessRuntime(
         if (record != null) _runtime.value = RuntimeState.Stopping(lastPort, record)
         process?.stop()
         process = null
-        provisioningProcess?.let { p ->
-            runCatching { p.descendants().forEach { it.destroyForcibly() } }
-            runCatching { p.destroyForcibly() }
-        }
+        provisioningProcess?.let { ProcessUtils.destroyTreeForcibly(it) }
         provisioningProcess = null
-        adoptedHandle?.let { h ->
-            if (h.isAlive) {
-                runCatching { h.descendants().forEach { it.destroy() } }
-                runCatching { h.destroy() }
-                val deadline = System.currentTimeMillis() + 1_500L
-                while (h.isAlive && System.currentTimeMillis() < deadline) Thread.sleep(50)
-                if (h.isAlive) {
-                    runCatching { h.descendants().forEach { it.destroyForcibly() } }
-                    runCatching { h.destroyForcibly() }
-                }
-            }
-        }
+        adoptedHandle?.let { ProcessUtils.terminateTree(it, gracefulTimeoutMs = 1_500L) }
         adoptedHandle = null
         runCatching { pidFile.delete() }
         runCatching { instanceFile.delete() }
@@ -537,16 +523,7 @@ class DesktopHarnessRuntime(
                 if (handle != null && handle.isAlive) {
                     if (isVerifiedHarnessProcess(handle, fromRecordedPid = true)) {
                         appendLog("local harness: stopping stale process from previous run (pid=$pid)")
-                        runCatching { handle.descendants().forEach { it.destroy() } }
-                        runCatching { handle.destroy() }
-                        val deadline = System.currentTimeMillis() + 1_500L
-                        while (handle.isAlive && System.currentTimeMillis() < deadline) {
-                            Thread.sleep(50)
-                        }
-                        if (handle.isAlive) {
-                            runCatching { handle.descendants().forEach { it.destroyForcibly() } }
-                            runCatching { handle.destroyForcibly() }
-                        }
+                        ProcessUtils.terminateTree(handle, gracefulTimeoutMs = 1_500L)
                         stoppedAny = true
                     }
                 }
@@ -900,13 +877,7 @@ class DesktopHarnessRuntime(
         }
     }
 
-    private fun runSilently(cmd: List<String>): String? = try {
-        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText().trim()
-        if (p.waitFor() == 0) out else null
-    } catch (_: Exception) {
-        null
-    }
+    private fun runSilently(cmd: List<String>): String? = ProcessUtils.runSilently(cmd)
 
     private fun dirSize(dir: File): Long {
         if (!dir.exists()) return 0L

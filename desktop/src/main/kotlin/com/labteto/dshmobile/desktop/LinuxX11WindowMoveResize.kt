@@ -1,17 +1,12 @@
 package com.labteto.dshmobile.desktop
 
 import com.sun.jna.Library
-import com.sun.jna.Native
 import com.sun.jna.NativeLong
-import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.NativeLongByReference
-import java.awt.GraphicsEnvironment
 import java.awt.Window
-import java.lang.reflect.Method
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Freedesktop EWMH X11/XWayland window operations for undecorated Compose Desktop windows on Linux.
@@ -92,55 +87,9 @@ internal object LinuxX11WindowMoveResize {
         fun XFlush(display: Pointer): Int
     }
 
-    private class Bridge(
-        val x11: X11Wm,
-        val awtLock: Method,
-        val awtUnlock: Method,
-        val getDisplay: Method,
-        val getComponentAccessor: Method,
-        val getPeer: Method,
-    )
-
-    private val initialized = AtomicBoolean(false)
-    @Volatile
-    private var bridge: Bridge? = null
-
-    private fun ensureBridge(): Bridge? {
-        if (initialized.compareAndSet(false, true)) {
-            bridge = createBridge()
-        }
-        return bridge
-    }
-
-    private fun createBridge(): Bridge? {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
-        return runCatching {
-            val xToolkitClass = Class.forName("sun.awt.X11.XToolkit")
-            val awtLock = xToolkitClass.getMethod("awtLock").apply { isAccessible = true }
-            val awtUnlock = xToolkitClass.getMethod("awtUnlock").apply { isAccessible = true }
-            val getDisplay = xToolkitClass.getMethod("getDisplay").apply { isAccessible = true }
-            val awtAccessorClass = Class.forName("sun.awt.AWTAccessor")
-            val getComponentAccessor = awtAccessorClass.getMethod("getComponentAccessor").apply { isAccessible = true }
-            val accessor = getComponentAccessor.invoke(null)
-            val getPeer = accessor.javaClass.getMethod("getPeer", java.awt.Component::class.java).apply {
-                isAccessible = true
-            }
-            val x11 = runCatching { Native.load("X11", X11Wm::class.java) }.getOrNull()
-                ?: Native.load("libX11.so.6", X11Wm::class.java)
-            Bridge(x11, awtLock, awtUnlock, getDisplay, getComponentAccessor, getPeer)
-        }.onFailure {
-            DesktopRuntime.logEvent("x11 wm bridge unavailable: ${it.javaClass.simpleName}: ${it.message}")
-        }.getOrNull()
-    }
-
-    private fun resolveXid(b: Bridge, window: Window): Long? {
-        val accessor = b.getComponentAccessor.invoke(null) ?: return null
-        val peer = b.getPeer.invoke(accessor, window) ?: return null
-        val getWindow = peer.javaClass.methods.firstOrNull {
-            it.name == "getWindow" && it.parameterCount == 0
-        } ?: return null
-        getWindow.isAccessible = true
-        return (getWindow.invoke(peer) as? Long)?.takeIf { it != 0L }
+    private val x11: X11Wm? by lazy {
+        if (!LinuxX11Support.isAvailable) null
+        else LinuxX11Support.loadX11Library(X11Wm::class.java)
     }
 
     /**
@@ -149,57 +98,49 @@ internal object LinuxX11WindowMoveResize {
      * screen-sized window to fullscreen).
      */
     fun setMaximized(window: Window, maximized: Boolean): Boolean {
-        val b = ensureBridge() ?: return false
-        return runCatching {
-            val xid = resolveXid(b, window) ?: return@runCatching false
-            b.awtLock.invoke(null)
-            try {
-                val displayAddr = (b.getDisplay.invoke(null) as? Long) ?: return@runCatching false
-                if (displayAddr == 0L) return@runCatching false
-                val display = Pointer(displayAddr)
-                val root = b.x11.XDefaultRootWindow(display)
-                val netWmState = b.x11.XInternAtom(display, "_NET_WM_STATE", 0)
-                val maxHorz = b.x11.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_HORZ", 0)
-                val maxVert = b.x11.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_VERT", 0)
-                if (netWmState.toLong() == 0L || maxHorz.toLong() == 0L || maxVert.toLong() == 0L) {
-                    return@runCatching false
-                }
-                val action = if (maximized) NET_WM_STATE_ADD else NET_WM_STATE_REMOVE
-                sendClientMessage(
-                    b.x11,
-                    display,
-                    root,
-                    xid,
-                    netWmState,
-                    action,
-                    maxHorz.toLong(),
-                    maxVert.toLong(),
-                    1L,
-                    0L,
-                )
-                if (!maximized) {
-                    val fullscreen = b.x11.XInternAtom(display, "_NET_WM_STATE_FULLSCREEN", 0)
-                    if (fullscreen.toLong() != 0L) {
-                        sendClientMessage(
-                            b.x11,
-                            display,
-                            root,
-                            xid,
-                            netWmState,
-                            NET_WM_STATE_REMOVE,
-                            fullscreen.toLong(),
-                            0L,
-                            1L,
-                            0L,
-                        )
-                    }
-                }
-                b.x11.XFlush(display)
-                true
-            } finally {
-                b.awtUnlock.invoke(null)
+        val lib = x11 ?: return false
+        val xid = LinuxX11Support.resolveWindowXid(window) ?: return false
+        return LinuxX11Support.withAwtDisplayLock { display ->
+            val root = lib.XDefaultRootWindow(display)
+            val netWmState = lib.XInternAtom(display, "_NET_WM_STATE", 0)
+            val maxHorz = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_HORZ", 0)
+            val maxVert = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_VERT", 0)
+            if (netWmState.toLong() == 0L || maxHorz.toLong() == 0L || maxVert.toLong() == 0L) {
+                return@withAwtDisplayLock false
             }
-        }.getOrDefault(false)
+            val action = if (maximized) NET_WM_STATE_ADD else NET_WM_STATE_REMOVE
+            sendClientMessage(
+                lib,
+                display,
+                root,
+                xid,
+                netWmState,
+                action,
+                maxHorz.toLong(),
+                maxVert.toLong(),
+                1L,
+                0L,
+            )
+            if (!maximized) {
+                val fullscreen = lib.XInternAtom(display, "_NET_WM_STATE_FULLSCREEN", 0)
+                if (fullscreen.toLong() != 0L) {
+                    sendClientMessage(
+                        lib,
+                        display,
+                        root,
+                        xid,
+                        netWmState,
+                        NET_WM_STATE_REMOVE,
+                        fullscreen.toLong(),
+                        0L,
+                        1L,
+                        0L,
+                    )
+                }
+            }
+            lib.XFlush(display)
+            true
+        } ?: false
     }
 
     /**
@@ -207,58 +148,50 @@ internal object LinuxX11WindowMoveResize {
      * Returns true if the message was sent to the window manager.
      */
     fun beginMoveResize(window: Window, direction: Int): Boolean {
-        val b = ensureBridge() ?: return false
-        return runCatching {
-            val xid = resolveXid(b, window) ?: return@runCatching false
-            b.awtLock.invoke(null)
-            try {
-                val displayAddr = (b.getDisplay.invoke(null) as? Long) ?: return@runCatching false
-                if (displayAddr == 0L) return@runCatching false
-                val display = Pointer(displayAddr)
-                val root = b.x11.XDefaultRootWindow(display)
-                val moveResizeAtom = b.x11.XInternAtom(display, "_NET_WM_MOVERESIZE", 0)
-                if (moveResizeAtom.toLong() == 0L) return@runCatching false
+        val lib = x11 ?: return false
+        val xid = LinuxX11Support.resolveWindowXid(window) ?: return false
+        return LinuxX11Support.withAwtDisplayLock { display ->
+            val root = lib.XDefaultRootWindow(display)
+            val moveResizeAtom = lib.XInternAtom(display, "_NET_WM_MOVERESIZE", 0)
+            if (moveResizeAtom.toLong() == 0L) return@withAwtDisplayLock false
 
-                val rootRet = NativeLongByReference()
-                val childRet = NativeLongByReference()
-                val rootX = IntByReference()
-                val rootY = IntByReference()
-                val winX = IntByReference()
-                val winY = IntByReference()
-                val mask = IntByReference()
-                val queried = b.x11.XQueryPointer(
-                    display,
-                    root,
-                    rootRet,
-                    childRet,
-                    rootX,
-                    rootY,
-                    winX,
-                    winY,
-                    mask,
-                )
-                if (queried == 0) return@runCatching false
+            val rootRet = NativeLongByReference()
+            val childRet = NativeLongByReference()
+            val rootX = IntByReference()
+            val rootY = IntByReference()
+            val winX = IntByReference()
+            val winY = IntByReference()
+            val mask = IntByReference()
+            val queried = lib.XQueryPointer(
+                display,
+                root,
+                rootRet,
+                childRet,
+                rootX,
+                rootY,
+                winX,
+                winY,
+                mask,
+            )
+            if (queried == 0) return@withAwtDisplayLock false
 
-                // EWMH requires releasing any active/passive pointer grab before _NET_WM_MOVERESIZE.
-                b.x11.XUngrabPointer(display, NativeLong(0L))
-                sendClientMessage(
-                    b.x11,
-                    display,
-                    root,
-                    xid,
-                    moveResizeAtom,
-                    rootX.value.toLong(),
-                    rootY.value.toLong(),
-                    direction.toLong(),
-                    1L, // Button1
-                    1L, // Normal application
-                )
-                b.x11.XFlush(display)
-                true
-            } finally {
-                b.awtUnlock.invoke(null)
-            }
-        }.getOrDefault(false)
+            // EWMH requires releasing any active/passive pointer grab before _NET_WM_MOVERESIZE.
+            lib.XUngrabPointer(display, NativeLong(0L))
+            sendClientMessage(
+                lib,
+                display,
+                root,
+                xid,
+                moveResizeAtom,
+                rootX.value.toLong(),
+                rootY.value.toLong(),
+                direction.toLong(),
+                1L, // Button1
+                1L, // Normal application
+            )
+            lib.XFlush(display)
+            true
+        } ?: false
     }
 
     private fun sendClientMessage(

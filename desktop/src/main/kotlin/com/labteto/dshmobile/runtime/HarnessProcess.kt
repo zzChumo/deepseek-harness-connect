@@ -135,24 +135,6 @@ class HarnessProcess(
         runCatching { onStopHook() }
         val process = processRef.get() ?: return
         // Terminate child processes too (Java 9+ ProcessHandle) so no orphan node.exe lingers.
-        runCatching {
-            process.descendants().forEach { child -> runCatching { child.destroy() } }
-        }
-        runCatching { process.destroy() }
-        val deadline = System.currentTimeMillis() + 1500
-        while (process.isAlive && System.currentTimeMillis() < deadline) {
-            try {
-                Thread.sleep(50)
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                break
-            }
-        }
-        if (process.isAlive) {
-            runCatching {
-                process.descendants().forEach { child -> runCatching { child.destroyForcibly() } }
-            }
-            runCatching { process.destroyForcibly() }
-        }
+        ProcessUtils.terminateTree(process, gracefulTimeoutMs = 1_500L)
     }
 }

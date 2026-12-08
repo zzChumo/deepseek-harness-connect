@@ -18,7 +18,6 @@ import java.awt.event.InputMethodEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.lang.reflect.Field
-import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 import javax.swing.Timer
@@ -54,9 +53,6 @@ internal object LinuxXimSpotBridge {
     private class ReflectionBridge(
         val inputMethodField: Field,
         val pDataField: Field,
-        val awtLockMethod: Method,
-        val awtUnlockMethod: Method,
-        val getDisplayMethod: Method,
         val x11: X11Ime,
     )
 
@@ -78,6 +74,7 @@ internal object LinuxXimSpotBridge {
             DesktopRuntime.logEvent("xim spot bridge: skipped on JetBrains Runtime ($vendor)")
             return null
         }
+        if (!LinuxX11Support.isAvailable) return null
         return runCatching {
             val inputContextClass = Class.forName("sun.awt.im.InputContext")
             val inputMethodField = inputContextClass.getDeclaredField("inputMethod").apply {
@@ -87,19 +84,12 @@ internal object LinuxXimSpotBridge {
             val pDataField = x11ImBaseClass.getDeclaredField("pData").apply {
                 isAccessible = true
             }
-            val xToolkitClass = Class.forName("sun.awt.X11.XToolkit")
-            val awtLockMethod = xToolkitClass.getMethod("awtLock").apply { isAccessible = true }
-            val awtUnlockMethod = xToolkitClass.getMethod("awtUnlock").apply { isAccessible = true }
-            val getDisplayMethod = xToolkitClass.getMethod("getDisplay").apply { isAccessible = true }
-            val x11 = runCatching { Native.load("X11", X11Ime::class.java) }.getOrNull()
-                ?: Native.load("libX11.so.6", X11Ime::class.java)
+            val x11 = LinuxX11Support.loadX11Library(X11Ime::class.java)
+                ?: error("libX11 not available")
             DesktopRuntime.logEvent("xim spot bridge: initialized for Linux OpenJDK XIM")
             ReflectionBridge(
                 inputMethodField = inputMethodField,
                 pDataField = pDataField,
-                awtLockMethod = awtLockMethod,
-                awtUnlockMethod = awtUnlockMethod,
-                getDisplayMethod = getDisplayMethod,
                 x11 = x11,
             )
         }.onFailure { err ->
@@ -144,44 +134,36 @@ internal object LinuxXimSpotBridge {
             val pData = runCatching { activeBridge.pDataField.getLong(inputMethod) }.getOrDefault(0L)
             if (pData == 0L) return
 
-            runCatching {
-                activeBridge.awtLockMethod.invoke(null)
-                try {
-                    val dataPtr = Pointer(pData)
-                    val ptrSize = Native.POINTER_SIZE.toLong()
-                    // X11InputMethodData starts with: XIC current_ic; XIC ic_active; XIC ic_passive;
-                    val currentIc = dataPtr.getPointer(0L) ?: return
-                    val icActive = dataPtr.getPointer(ptrSize)
-                    val icPassive = dataPtr.getPointer(ptrSize * 2L)
-                    // Self-validation guard: only call XSetICValues if struct invariant holds.
-                    if (currentIc != icActive && currentIc != icPassive) return
+            LinuxX11Support.withAwtLock { getDisplay ->
+                val dataPtr = Pointer(pData)
+                val ptrSize = Native.POINTER_SIZE.toLong()
+                // X11InputMethodData starts with: XIC current_ic; XIC ic_active; XIC ic_passive;
+                val currentIc = dataPtr.getPointer(0L) ?: return@withAwtLock
+                val icActive = dataPtr.getPointer(ptrSize)
+                val icPassive = dataPtr.getPointer(ptrSize * 2L)
+                // Self-validation guard: only call XSetICValues if struct invariant holds.
+                if (currentIc != icActive && currentIc != icPassive) return@withAwtLock
 
-                    val icAddr = Pointer.nativeValue(currentIc)
-                    if (icAddr == lastIcAddr && relX == lastX && relY == lastY) return
+                val icAddr = Pointer.nativeValue(currentIc)
+                if (icAddr == lastIcAddr && relX == lastX && relY == lastY) return@withAwtLock
 
-                    val spot = XPoint(relX.toShort(), relY.toShort())
-                    spot.write()
-                    val nestedList = activeBridge.x11.XVaCreateNestedList(0, "spotLocation", spot.pointer, null)
-                    if (nestedList != null) {
-                        try {
-                            activeBridge.x11.XSetICValues(currentIc, "preeditAttributes", nestedList, null)
-                            val displayAddr = (activeBridge.getDisplayMethod.invoke(null) as? Long) ?: 0L
-                            if (displayAddr != 0L) {
-                                activeBridge.x11.XFlush(Pointer(displayAddr))
-                            }
-                            lastIcAddr = icAddr
-                            lastX = relX
-                            lastY = relY
-                            if (!loggedOnce) {
-                                loggedOnce = true
-                                DesktopRuntime.logEvent("xim spot bridge: updated XNSpotLocation=($relX,$relY) scale=${scaleX}x$scaleY")
-                            }
-                        } finally {
-                            activeBridge.x11.XFree(nestedList)
+                val spot = XPoint(relX.toShort(), relY.toShort())
+                spot.write()
+                val nestedList = activeBridge.x11.XVaCreateNestedList(0, "spotLocation", spot.pointer, null)
+                if (nestedList != null) {
+                    try {
+                        activeBridge.x11.XSetICValues(currentIc, "preeditAttributes", nestedList, null)
+                        getDisplay()?.let { display -> activeBridge.x11.XFlush(display) }
+                        lastIcAddr = icAddr
+                        lastX = relX
+                        lastY = relY
+                        if (!loggedOnce) {
+                            loggedOnce = true
+                            DesktopRuntime.logEvent("xim spot bridge: updated XNSpotLocation=($relX,$relY) scale=${scaleX}x$scaleY")
                         }
+                    } finally {
+                        activeBridge.x11.XFree(nestedList)
                     }
-                } finally {
-                    activeBridge.awtUnlockMethod.invoke(null)
                 }
             }
         }

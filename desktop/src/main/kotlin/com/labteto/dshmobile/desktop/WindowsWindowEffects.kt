@@ -3,9 +3,7 @@ package com.labteto.dshmobile.desktop
 import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Platform
-import com.sun.jna.Pointer
 import com.sun.jna.platform.win32.WinDef.HWND
-import com.sun.jna.win32.StdCallLibrary
 import java.awt.Window
 import java.util.WeakHashMap
 
@@ -27,14 +25,6 @@ internal object WindowsWindowEffects {
     private const val DWMWCP_DONOTROUND = 1
     private const val DWMWCP_ROUND = 2
 
-    private interface Dwmapi : StdCallLibrary {
-        fun DwmSetWindowAttribute(hwnd: HWND, attribute: Int, value: Pointer, size: Int): Int
-    }
-
-    private val dwmapi: Dwmapi? by lazy {
-        runCatching { Native.load("dwmapi", Dwmapi::class.java) as Dwmapi }.getOrNull()
-    }
-
     /** Last value handed to DWM per window, so repeated compositions do not re-issue the call. */
     private val applied = WeakHashMap<Window, Boolean>()
 
@@ -42,7 +32,7 @@ internal object WindowsWindowEffects {
         if (!Platform.isWindows()) return
         if (applied[window] == rounded) return
         runCatching {
-            val api = dwmapi ?: return
+            val api = Win32Dwmapi.api ?: return
             val handle = Native.getWindowPointer(window) ?: return
             val preference = Memory(4)
             preference.setInt(0, if (rounded) DWMWCP_ROUND else DWMWCP_DONOTROUND)

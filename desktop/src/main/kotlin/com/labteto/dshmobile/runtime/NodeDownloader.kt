@@ -88,12 +88,7 @@ object NodeDownloader {
     }
 
     /** Best-effort app installation directory (parent of `lib/` containing desktop.jar). */
-    fun appInstallDir(): File? = runCatching {
-        val loc = NodeDownloader::class.java.protectionDomain?.codeSource?.location?.toURI() ?: return@runCatching null
-        val jarOrDir = File(loc)
-        val libDir = if (jarOrDir.isFile) jarOrDir.parentFile else jarOrDir
-        if (libDir?.name == "lib") libDir.parentFile else libDir
-    }.getOrNull()
+    fun appInstallDir(): File? = ProcessUtils.appInstallDir()
 
     /**
      * The absolute node executable. A bare `node` is resolved through `process.execPath`, which is
@@ -363,11 +358,5 @@ object NodeDownloader {
         }
     }
 
-    private fun runSilently(cmd: List<String>): String? = try {
-        val p = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText().trim()
-        if (p.waitFor() == 0) out else null
-    } catch (_: Exception) {
-        null
-    }
+    private fun runSilently(cmd: List<String>): String? = ProcessUtils.runSilently(cmd)
 }

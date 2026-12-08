@@ -358,7 +358,7 @@ PY
       LAUNCHER_ICON=$LAUNCHER
     fi
   fi
-  if [[ -f "$APP_STAGE/runtime/bin/javaw.exe" && ! -f "$APP_STAGE/$PLACEHOLDER_EXE" ]]; then
+  if [[ $LAUNCHER == "app\\$PLACEHOLDER_EXE" && -f "$APP_STAGE/runtime/bin/javaw.exe" && ! -f "$APP_STAGE/$PLACEHOLDER_EXE" ]]; then
     cp -- "$APP_STAGE/runtime/bin/javaw.exe" "$APP_STAGE/$PLACEHOLDER_EXE"
   fi
 else
@@ -384,7 +384,9 @@ PY
 fi
 
 [[ -d $APP_STAGE/runtime ]] || warn "app/runtime/ is missing in stage (real app-image?)"
-[[ -f $APP_STAGE/$PLACEHOLDER_EXE ]] || warn "app/$PLACEHOLDER_EXE is missing in stage"
+if [[ -z $APP_SRC ]]; then
+  [[ -f $APP_STAGE/$PLACEHOLDER_EXE ]] || warn "app/$PLACEHOLDER_EXE is missing in stage"
+fi
 PAYLOAD_FILES=$(find "$APP_STAGE" -type f | wc -l | tr -d ' ')
 PAYLOAD_KB=$(du -sk "$APP_STAGE" | cut -f1)
 log "staged app/: $PAYLOAD_FILES files, ${PAYLOAD_KB} KiB"

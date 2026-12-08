@@ -107,10 +107,6 @@ internal object WindowsNativeChrome {
         fun EnumChildWindows(parent: HWND, callback: EnumWindowsProc, lParam: Long): Boolean
     }
 
-    private interface DwmapiEx : StdCallLibrary {
-        fun DwmExtendFrameIntoClientArea(hwnd: HWND, margins: Pointer): Int
-    }
-
     private interface WndProc : StdCallLibrary.StdCallCallback {
         fun callback(hwnd: HWND, msg: Int, wParam: Long, lParam: Long): Long
     }
@@ -146,7 +142,6 @@ internal object WindowsNativeChrome {
     private val hitTestRectBuf = ThreadLocal.withInitial { Memory(16) }
 
     private var user32: User32Ex? = null
-    private var dwmapi: DwmapiEx? = null
     @Volatile private var hwnd: HWND? = null
     @Volatile private var ourProcPointer: Long = 0
     @Volatile private var originalProc: Long = 0
@@ -181,7 +176,6 @@ internal object WindowsNativeChrome {
         runCatching {
             val api = Native.load("user32", User32Ex::class.java) as User32Ex
             user32 = api
-            dwmapi = runCatching { Native.load("dwmapi", DwmapiEx::class.java) as DwmapiEx }.getOrNull()
 
             val handle = Native.getWindowPointer(target) ?: return@runCatching
             val frameHandle = HWND(handle)
@@ -222,7 +216,7 @@ internal object WindowsNativeChrome {
 
             // 3. Extend DWM frame 1px into the bottom so drop shadow + Win11 rounded corners stay
             //    enabled even though WM_NCCALCSIZE removes all non-client borders.
-            dwmapi?.let { dwm ->
+            Win32Dwmapi.api?.let { dwm ->
                 val margins = Memory(16)
                 margins.clear()
                 margins.setInt(12, 1) // cyBottomHeight = 1

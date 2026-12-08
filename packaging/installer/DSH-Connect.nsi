@@ -72,7 +72,7 @@ OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"
 InstallDirRegKey HKLM "Software\${PRODUCT_NAME}" "InstallDir"
 RequestExecutionLevel admin
-BrandingText "${PRODUCT_NAME} ${PRODUCT_VERSION} (packaging test)"
+BrandingText "${PRODUCT_NAME} ${PRODUCT_VERSION}"
 
 VIProductVersion "${VI_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductName"     "${PRODUCT_NAME}"
@@ -80,7 +80,7 @@ VIAddVersionKey /LANG=1033 "CompanyName"     "${COMPANY_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT_NAME} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion"     "${VI_VERSION}"
 VIAddVersionKey /LANG=1033 "ProductVersion"  "${VI_VERSION}"
-VIAddVersionKey /LANG=1033 "LegalCopyright"  "DSH Connect packaging test"
+VIAddVersionKey /LANG=1033 "LegalCopyright"  "${COMPANY_NAME}"
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${LAUNCHER}"

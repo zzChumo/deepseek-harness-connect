@@ -1,15 +1,14 @@
-// Windows x86_64 port of DSH Mobile.
+// Windows & Linux x86_64 desktop port of DSH Mobile (DSH Connect).
 import java.util.jar.Attributes
 import java.util.jar.JarOutputStream
 import java.util.jar.Manifest
 //
 // This module is the Compose Multiplatform desktop target. It reuses:
-//   * `:core` exactly as the Android app does — the protocol client, wire types and
-//     Markdown rendering are already KMP with a JVM target, so they are not reimplemented here;
-//   * the Android app's UI sources (app/src/main/java) by pointing this module's source set at
-//     them and excluding only the files that are Android-platform code (services, notifications,
-//     DataStore wiring, camera QR, Termux bridge, Android graphics previews). Each excluded file
-//     gets a desktop counterpart under desktop/src/main/kotlin.
+//   * `:core` and `:sharedUi` directly from upstream;
+//   * the Android app's pure-Compose UI/data sources (app/src/main/java) by staging a filtered copy
+//     that excludes Android-platform files (services, notifications, DataStore wiring, camera QR,
+//     Termux bridge, Android graphics previews). Each excluded file has a desktop counterpart under
+//     desktop/src/main/kotlin.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.serialization)
@@ -208,12 +207,11 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     description = "Assembles the Windows x64 app image (jars + bundled JRE + installer icon)."
     dependsOn(tasks.named("jar"))
     into(layout.buildDirectory.dir("windows/app"))
-    from(configurations["windowsRuntime"].filter { !it.name.contains("linux") }) {
+    from(configurations["windowsRuntime"].filter { !it.name.contains("linux") && !it.name.contains("macos") }) {
         into("lib")
     }
     from(tasks.named("jar")) { into("lib") }
     from(layout.buildDirectory.dir("windows/jre")) { into("runtime") }
-    from(rootProject.file("packaging/icon/DSH-Connect.ico")) { rename { "DSH-Connect-0.19.2.ico" } }
     from(rootProject.file("packaging/icon/DSH-Connect.ico"))
     from(rootProject.file("packaging/cache/sherpa-onnx/win-x64")) {
         into("runtime/sherpa-onnx")
