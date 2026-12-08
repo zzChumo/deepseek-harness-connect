@@ -197,6 +197,7 @@ internal fun WindowChrome(
         // The focus listener logs a short stack with every gain, so a focus steal in the wild can
         // be attributed (AWT activation vs. one of this port's own calls).
         androidx.compose.runtime.DisposableEffect(window) {
+            DesktopWindowFocus.register(window)
             val disposeXimBridge = LinuxXimSpotBridge.install(window)
             val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
             runCatching { window.minimumSize = minSize }
@@ -241,6 +242,7 @@ internal fun WindowChrome(
                 window.removeWindowStateListener(stateListener)
                 window.removeComponentListener(componentListener)
                 disposeXimBridge()
+                DesktopWindowFocus.unregister(window)
             }
         }
 
@@ -290,12 +292,14 @@ internal fun WindowChrome(
                             androidx.compose.ui.input.pointer.PointerEventPass.Initial
                         )
                         // Press only: a hover/move event must not be able to pull focus back to the
-                        // app while the person is typing in another window.
+                        // app while the person is typing in another window. Check both window focus
+                        // and AWT focusOwner so an undecorated frame whose inner SkiaLayer lost AWT
+                        // focus (e.g. after a native FileDialog) recovers keyboard input on click.
                         if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press &&
-                            !window.isFocused
+                            DesktopWindowFocus.needsKeyboardFocus(window)
                         ) {
                             DesktopRuntime.logEvent("pointer press requests window focus | ${focusCallSite()}")
-                            runCatching { window.requestFocus() }
+                            DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
                         }
                     }
                 }
