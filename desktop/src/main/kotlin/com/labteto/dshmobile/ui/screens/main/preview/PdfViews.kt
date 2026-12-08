@@ -1,3 +1,9 @@
+/**
+ * Desktop Fork Delta vs upstream `app/.../ui/screens/main/preview/PdfViews.kt`:
+ * - Uses Apache PDFBox (`PDDocument` + `PDFRenderer`) instead of Android `PdfRenderer` + `ParcelFileDescriptor`.
+ * - Converts `BufferedImage` to Compose `ImageBitmap` via Skiko and clamps pixel count (`MAX_PAGE_PIXELS`)
+ *   to prevent OOM on ultra-tall pages.
+ */
 package com.labteto.dshmobile.ui.screens.main.preview
 
 import androidx.compose.foundation.Image

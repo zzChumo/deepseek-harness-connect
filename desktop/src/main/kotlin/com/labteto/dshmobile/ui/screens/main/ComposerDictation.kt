@@ -1,3 +1,9 @@
+/**
+ * Desktop Fork Delta vs upstream `app/.../ui/screens/main/ComposerDictation.kt`:
+ * - Uses [DesktopSpeechEngineFactory] / [DesktopDictationClock] instead of Android `SpeechRecognizer`.
+ * - Removes Android `RECORD_AUDIO` runtime permission prompt (desktop OS handles mic access).
+ * - Adds desktop tooltip/hover affordances while keeping upstream `DictationController` & semantics parity.
+ */
 package com.labteto.dshmobile.ui.screens.main
 
 import android.content.Context
@@ -47,9 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -332,7 +340,10 @@ internal fun DictationStrip(dictation: ComposerDictation, modifier: Modifier = M
     val state = dictation.state
     val notice = dictation.notice
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = DictationButtonSize),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = DictationButtonSize)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
     ) {
