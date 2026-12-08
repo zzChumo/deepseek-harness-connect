@@ -1,0 +1,97 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'desktop/**'
+      - 'packaging/**'
+      - 'core/**'
+      - 'sharedUi/**'
+      - 'app/src/main/java/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/desktop-ci.yml'
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - 'desktop/**'
+      - 'packaging/**'
+      - 'core/**'
+      - 'sharedUi/**'
+      - 'app/src/main/java/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - '.github/workflows/desktop-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-verify:
+    name: Desktop compile, test & smoke render
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Ensure Skiko runtime libs are available
+        run: |
+          if ! ldconfig -p | grep -q 'libGL\.so\.1'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends libgl1 libfontconfig1
+          fi
+
+      - name: Check packaging shell scripts
+        run: |
+          bash -n packaging/linux/build-deb.sh packaging/linux/build-appimage.sh packaging/build-installer.sh
+          sed \
+            -e 's|__DIR_SETUP__|DIR=/opt/dsh-connect|' \
+            -e 's|__LIB_DIR__|$DIR/lib|g' \
+            packaging/linux/dsh-connect-launcher.sh | sh -n
+          sed \
+            -e 's|__DIR_SETUP__|APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"|' \
+            -e 's|__LIB_DIR__|$APPDIR/usr/lib/dsh-connect/lib|g' \
+            packaging/linux/dsh-connect-launcher.sh | sh -n
+
+      - name: Compile, test, and run headless smoke render
+        run: |
+          gradle :desktop:compileKotlin :desktop:test :desktop:renderSmoke \
+            --console=plain \
+            --no-daemon \
+            --configure-on-demand \
+            -Pdsh.iosOnly=true \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            --stacktrace
+          test -s /tmp/dsh-desktop-smoke.png
+
+      - name: Upload smoke screenshot and test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-ci-outputs
+          path: |
+            /tmp/dsh-desktop-smoke.png
+            desktop/build/reports/tests/test
+          retention-days: 7
+          if-no-files-found: ignore
