@@ -90,8 +90,6 @@ internal object WindowsNativeChrome {
     private const val TME_NONCLIENT = 0x00000010
 
     private const val MONITOR_DEFAULTTONEAREST = 2
-    private const val SW_MAXIMIZE = 3
-    private const val SW_RESTORE = 9
 
     private interface User32Ex : StdCallLibrary {
         fun GetWindowLongPtrW(hwnd: HWND, index: Int): Long
@@ -101,7 +99,6 @@ internal object WindowsNativeChrome {
         fun GetClientRect(hwnd: HWND, rect: Pointer): Boolean
         fun SetWindowPos(hwnd: HWND, after: HWND?, x: Int, y: Int, cx: Int, cy: Int, flags: Int): Boolean
         fun TrackMouseEvent(pointer: Pointer): Boolean
-        fun ShowWindow(hwnd: HWND, command: Int): Boolean
         fun IsZoomed(hwnd: HWND): Boolean
         fun IsWindow(hwnd: HWND): Boolean
         fun PostMessageW(hwnd: HWND, msg: Int, wParam: Long, lParam: Long): Boolean
@@ -126,7 +123,7 @@ internal object WindowsNativeChrome {
         val hwnd: HWND,
         val proc: WndProc,
         val procPtr: Long,
-        @Volatile var originalProc: Long,
+        val originalProc: java.util.concurrent.atomic.AtomicLong,
     )
 
     /** Rectangles the Compose caption reports, in Compose window coordinates. */
@@ -154,7 +151,6 @@ internal object WindowsNativeChrome {
     @Volatile private var ourProcPointer: Long = 0
     @Volatile private var originalProc: Long = 0
     @Volatile private var procRef: WndProc? = null
-    @Volatile private var window: Frame? = null
     @Volatile private var installed = false
     @Volatile private var pressedButton = 0
 
@@ -175,15 +171,12 @@ internal object WindowsNativeChrome {
         hoverListener.set(listener)
     }
 
-    fun isInstalled(): Boolean = installed
-
     fun install(target: Frame): Boolean {
         if (!Platform.isWindows()) return false
         if (installed) {
             ensureHook()
             return true
         }
-        window = target
         var success = false
         runCatching {
             val api = Native.load("user32", User32Ex::class.java) as User32Ex
@@ -346,7 +339,7 @@ internal object WindowsNativeChrome {
                     if (existing != null) {
                         val current = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
                         if (current != existing.procPtr) {
-                            existing.originalProc = current
+                            existing.originalProc.set(current)
                             api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, existing.procPtr)
                         }
                         return true
@@ -370,12 +363,11 @@ internal object WindowsNativeChrome {
                         }
                     }
                     val ptr = Pointer.nativeValue(CallbackReference.getFunctionPointer(childProc))
-                    val hook = ChildHook(childHwnd, childProc, ptr, origBefore)
+                    val hook = ChildHook(childHwnd, childProc, ptr, origRef)
                     childHooks[key] = hook
                     val prev = api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, ptr)
                     if (prev != 0L && prev != ptr) {
                         origRef.set(prev)
-                        hook.originalProc = prev
                     }
                     DesktopRuntime.logEvent("native chrome: hooked child hwnd=0x${java.lang.Long.toHexString(key)}")
                     return true

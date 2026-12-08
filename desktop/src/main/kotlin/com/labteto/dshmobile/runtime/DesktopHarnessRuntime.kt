@@ -780,7 +780,7 @@ class DesktopHarnessRuntime(
         }
 
         val harnessVersion = readInstalledDshVersion() ?: "latest"
-        val nodeVersion = runSilently(listOf(node, "--version"))?.removePrefix("v") ?: NodeDownloader.NODE_VERSION
+        val nodeVersion = runSilently(listOf(nodeExe, "--version"))?.removePrefix("v") ?: NodeDownloader.NODE_VERSION
         return InstalledRuntime(
             releaseId = "desktop",
             sequence = 0,

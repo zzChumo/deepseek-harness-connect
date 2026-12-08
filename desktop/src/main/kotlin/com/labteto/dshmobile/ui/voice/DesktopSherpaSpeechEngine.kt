@@ -256,7 +256,6 @@ class DesktopSherpaSpeechEngine(
         try {
             if (take.cancelled.get()) return
             writeWavFile(wavFile, pcmData, format)
-            runCatching { wavFile.deleteOnExit() }
             val cmd = buildSherpaCommand(sherpaBin, modelDir, wavFile, language)
             DesktopRuntime.logEvent("desktop speech: running ${cmd.joinToString(" ")}")
             val pb = ProcessBuilder(cmd)
@@ -1040,6 +1039,3 @@ class DesktopSherpaSpeechEngine(
         const val STALE_WAV_AGE_MS = 5L * 60L * 1000L
     }
 }
-
-typealias LinuxSherpaSpeechEngine = DesktopSherpaSpeechEngine
-typealias WindowsSpeechEngine = DesktopSherpaSpeechEngine

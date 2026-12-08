@@ -43,7 +43,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -200,8 +201,12 @@ internal fun WindowChrome(
         //
         // The focus listener logs a short stack with every gain, so a focus steal in the wild can
         // be attributed (AWT activation vs. one of this port's own calls).
-        LaunchedEffect(window) {
-            window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+        androidx.compose.runtime.DisposableEffect(window) {
+            val disposeXimBridge = LinuxXimSpotBridge.install(window)
+            val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
+            runCatching { window.minimumSize = minSize }
+
+            val focusListener = object : java.awt.event.WindowFocusListener {
                 override fun windowGainedFocus(event: java.awt.event.WindowEvent) {
                     DesktopRuntime.logEvent("window focus gained | ${focusCallSite()}")
                 }
@@ -209,14 +214,7 @@ internal fun WindowChrome(
                 override fun windowLostFocus(event: java.awt.event.WindowEvent) {
                     DesktopRuntime.logEvent("window focus lost")
                 }
-            })
-        }
-
-        androidx.compose.runtime.DisposableEffect(window) {
-            val disposeXimBridge = LinuxXimSpotBridge.install(window)
-            val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
-            runCatching { window.minimumSize = minSize }
-
+            }
             val stateListener = java.awt.event.WindowStateListener { event ->
                 val isMax = (isWindows && WindowsNativeChrome.isMaximized()) ||
                     (event.newState and Frame.MAXIMIZED_BOTH != 0)
@@ -240,9 +238,11 @@ internal fun WindowChrome(
                 override fun componentResized(e: java.awt.event.ComponentEvent?) = syncBounds()
                 override fun componentMoved(e: java.awt.event.ComponentEvent?) = syncBounds()
             }
+            window.addWindowFocusListener(focusListener)
             window.addWindowStateListener(stateListener)
             window.addComponentListener(componentListener)
             onDispose {
+                window.removeWindowFocusListener(focusListener)
                 window.removeWindowStateListener(stateListener)
                 window.removeComponentListener(componentListener)
                 disposeXimBridge()
@@ -576,14 +576,12 @@ private fun CaptionButton(
                     Modifier
                 }
             )
-            .semantics(),
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         CaptionIcon(glyph, tint)
     }
 }
-
-private fun Modifier.semantics(): Modifier = this
 
 /** Window glyphs drawn to a common 10dp optical grid so the three buttons line up. */
 @Composable

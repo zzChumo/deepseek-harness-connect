@@ -57,7 +57,7 @@ object NodeDownloader {
         return null
     }
 
-    /** System node (>= 24.9.0) first, then bundled copy, then download (Windows). */
+    /** System node (>= 24.9.0) first, then bundled copy, then download (Windows & Linux). */
     fun resolveNode(
         runtimeDir: File,
         onLog: (String) -> Unit = { DesktopRuntime.logEvent(it) },
@@ -75,21 +75,6 @@ object NodeDownloader {
             return it
         }
         return downloadNode(runtimeDir, onLog, onProgress, isCancelled, onConnection)
-    }
-
-    /** The npm command to pair with [node], preferring an npm next to a downloaded/bundled node. */
-    fun resolveNpm(runtimeDir: File, node: String): String {
-        val base = when {
-            node == "node" -> if (isWindows) "npm.cmd" else "npm"
-            node == "node.exe" -> "npm.cmd"
-            isWindows -> "npm.cmd"
-            else -> "npm"
-        }
-        if (node != "node" && node != "node.exe") {
-            val sibling = File(File(node).parentFile, base)
-            if (sibling.exists()) return sibling.absolutePath
-        }
-        return base
     }
 
     /** Environment overrides ensuring [node]'s directory is at the front of PATH. */

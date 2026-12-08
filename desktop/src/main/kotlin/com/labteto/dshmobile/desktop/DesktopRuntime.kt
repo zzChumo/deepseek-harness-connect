@@ -54,17 +54,15 @@ object DesktopRuntime {
     }
 
     /** General diagnostic event log (connection handshake steps, mux sockets, failures). */
-    fun logEvent(message: String) {
-        runCatching {
-            File(appDataDir, "logs").mkdirs()
-            File(appDataDir, "logs/app.log").appendText("${java.time.Instant.now()} $message\n")
-        }
-    }
+    fun logEvent(message: String) = appendLog("app.log", message)
 
-    fun logStartup(message: String) {
+    fun logStartup(message: String) = appendLog("app.log", message)
+
+    private fun appendLog(fileName: String, message: String) {
         runCatching {
-            File(appDataDir, "logs").mkdirs()
-            File(appDataDir, "logs/app.log").appendText("${java.time.Instant.now()} $message\n")
+            val dir = File(appDataDir, "logs")
+            dir.mkdirs()
+            File(dir, fileName).appendText("${java.time.Instant.now()} $message\n")
         }
     }
 
@@ -150,8 +148,8 @@ object DesktopRuntime {
  * A `SharedPreferences` backed by one properties file. The app uses these for small screen-level
  * caches (drafts, theme mirror), never for data that has to survive a reinstall.
  */
-private class FileSharedPreferences(passwordDir: File, name: String) : SharedPreferences {
-    private val file = File(passwordDir, "$name.properties")
+private class FileSharedPreferences(prefsDir: File, name: String) : SharedPreferences {
+    private val file = File(prefsDir, "$name.properties")
     private val lock = Any()
     private val values = Properties().apply {
         if (file.isFile) runCatching { file.inputStream().use { load(it) } }
@@ -171,8 +169,13 @@ private class FileSharedPreferences(passwordDir: File, name: String) : SharedPre
     override fun getBoolean(key: String, defValue: Boolean): Boolean =
         values.getProperty("$key#bool")?.toBooleanStrictOrNull() ?: defValue
 
-    override fun contains(key: String): Boolean = values.containsKey(key) || values.keys.any { it.toString().startsWith("$key#") }
-    override val all: Map<String, *> = values.entries.associate { it.key.toString() to it.value }
+    override fun contains(key: String): Boolean = synchronized(lock) {
+        values.containsKey(key) || values.keys.any { it.toString().startsWith("$key#") }
+    }
+    override val all: Map<String, *>
+        get() = synchronized(lock) {
+            values.entries.associate { it.key.toString() to it.value }
+        }
 
     override fun edit(): SharedPreferences.Editor = EditorImpl()
 

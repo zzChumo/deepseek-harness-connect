@@ -42,15 +42,11 @@ import com.labteto.dshmobile.ui.input.matchAppShortcut
 import java.util.Locale
 
 /**
- * The Windows desktop entry point: what `MainActivity` is on a phone.
+ * The Windows/Linux desktop entry point: what `MainActivity` is on a phone.
  *
- * It owns the one window, provides the Android-only composition locals the app's screens read
- * (`LocalContext`, `LocalConfiguration` — both with real values), and hands the rest of the app
- * root to the same `AppRoot` composable the Android build uses, so theme, routing, connect, pair
- * and settings are literally the same code.
- *
- * Stage 1 of the port: connection shell + pairing + settings are live; the chat/workspace screens
- * are the next stage (see ui/screens/main/MainScreen.kt in this source set).
+ * It owns the window, provides the Android-only composition locals the reused screens read
+ * (`LocalContext`, `LocalConfiguration`, lifecycle/ViewModelStore), and hands the rest of the app
+ * root to `AppRoot` so theme, routing, connect, pair, chat, workspace, and settings stay unified.
  */
 /**
  * Linux/Wayland HiDPI scaling via official desktop/compositor parameters before AWT initializes.
@@ -345,75 +341,75 @@ fun main() {
     // displays "DSH-Connect" instead of "com-labteto-dshmobile-desktop-MainKt".
     applyX11AppClassName("DSH-Connect")
     application {
-    DesktopRuntime.installExceptionHandlers()
-    // The Android app constructs the SessionStore at process start (Hilt injects it into
-    // DshApplication), so it is already collecting connection state when the connection flips to
-    // CONNECTED — and that transition is what starts the host streams and loads the session list.
-    // The desktop port used to create the store lazily on the main screen, i.e. after the socket was
-    // already up, so the transition was missed: connected, but an empty session drawer. Build it
-    // here, before any connect can happen.
-    runCatching { DesktopGraph.get(com.labteto.dshmobile.data.SessionStore::class.java) }
-        .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
-        .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
-    val windowState = rememberWindowState(size = initialWindowSize())
-    val closing = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
-    val windowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
-    val shutdownAndExit: () -> Unit = {
-        if (closing.compareAndSet(false, true)) {
-            runCatching { windowRef.get()?.isVisible = false }
-            Thread({
-                runCatching {
-                    DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
-                }
-                exitApplication()
-            }, "dsh-window-close").start()
+        DesktopRuntime.installExceptionHandlers()
+        // The Android app constructs the SessionStore at process start (Hilt injects it into
+        // DshApplication), so it is already collecting connection state when the connection flips to
+        // CONNECTED — and that transition is what starts the host streams and loads the session list.
+        // The desktop port used to create the store lazily on the main screen, i.e. after the socket was
+        // already up, so the transition was missed: connected, but an empty session drawer. Build it
+        // here, before any connect can happen.
+        runCatching { DesktopGraph.get(com.labteto.dshmobile.data.SessionStore::class.java) }
+            .onFailure { DesktopRuntime.logEvent("eager SessionStore failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .onSuccess { DesktopRuntime.logEvent("SessionStore eagerly constructed") }
+        val windowState = rememberWindowState(size = initialWindowSize())
+        val closing = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+        val windowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
+        val shutdownAndExit: () -> Unit = {
+            if (closing.compareAndSet(false, true)) {
+                runCatching { windowRef.get()?.isVisible = false }
+                Thread({
+                    runCatching {
+                        DesktopGraph.getIfCreated(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)?.stopBlocking()
+                    }
+                    exitApplication()
+                }, "dsh-window-close").start()
+            }
         }
-    }
-    val shortcutRouter = remember { ShortcutRouter() }
-    Window(
-        onCloseRequest = shutdownAndExit,
-        title = "DSH Connect",
-        state = windowState,
-        icon = painterResource("dsh-res/icon.png"),
-        // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
-        // slightly larger window buttons; an OS-drawn caption cannot do either.
-        undecorated = true,
-        resizable = true,
-        onPreviewKeyEvent = { event ->
-            if (com.labteto.dshmobile.ui.screens.main.DesktopTerminalFocus.active) {
-                false
-            } else {
-                val shortcut = matchAppShortcut(
-                    key = event.key,
-                    ctrl = event.isCtrlPressed,
-                    shift = event.isShiftPressed,
-                    alt = event.isAltPressed,
-                    meta = event.isMetaPressed,
-                )
-                if (shortcut != null) {
-                    if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
-                    true
-                } else {
+        val shortcutRouter = remember { ShortcutRouter() }
+        Window(
+            onCloseRequest = shutdownAndExit,
+            title = "DSH Connect",
+            state = windowState,
+            icon = painterResource("dsh-res/icon.png"),
+            // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
+            // slightly larger window buttons; an OS-drawn caption cannot do either.
+            undecorated = true,
+            resizable = true,
+            onPreviewKeyEvent = { event ->
+                if (com.labteto.dshmobile.ui.screens.main.DesktopTerminalFocus.active) {
                     false
+                } else {
+                    val shortcut = matchAppShortcut(
+                        key = event.key,
+                        ctrl = event.isCtrlPressed,
+                        shift = event.isShiftPressed,
+                        alt = event.isAltPressed,
+                        meta = event.isMetaPressed,
+                    )
+                    if (shortcut != null) {
+                        if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            },
+        ) {
+            windowRef.set(window)
+            DesktopProviders(
+                widthDp = windowState.size.width.value.toInt(),
+                heightDp = windowState.size.height.value.toInt(),
+                shortcutRouter = shortcutRouter,
+            ) {
+                WindowChrome(
+                    window = window,
+                    title = "DSH Connect",
+                    onClose = shutdownAndExit,
+                ) {
+                    DesktopRoot(windowState.size)
                 }
             }
-        },
-    ) {
-        windowRef.set(window)
-        DesktopProviders(
-            widthDp = windowState.size.width.value.toInt(),
-            heightDp = windowState.size.height.value.toInt(),
-            shortcutRouter = shortcutRouter,
-        ) {
-            WindowChrome(
-                window = window,
-                title = "DSH Connect",
-                onClose = shutdownAndExit,
-            ) {
-                DesktopRoot(windowState.size)
-            }
         }
-    }
     }
 }
 
@@ -460,11 +456,15 @@ private fun applyX11AppClassName(name: String = "DSH-Connect") {
 private fun DesktopRoot(windowSize: DpSize) {
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     androidx.compose.runtime.LaunchedEffect(Unit) {
+        val graphicsScale = runCatching {
+            if (java.awt.GraphicsEnvironment.isHeadless()) "headless"
+            else java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX.toString()
+        }.getOrDefault("unknown")
         DesktopRuntime.logStartup(
             "pid=" + ProcessHandle.current().pid() +
                 " window=${windowSize.width}x${windowSize.height} density=$density " +
-                "os=${System.getProperty("os.name")} scale=" +
-                (java.awt.GraphicsEnvironment.isHeadless() || true)
+                "os=${System.getProperty("os.name")} scale=$graphicsScale"
         )
     }
     AppRoot()

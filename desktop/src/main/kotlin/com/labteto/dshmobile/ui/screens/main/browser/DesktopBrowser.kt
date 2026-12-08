@@ -262,14 +262,15 @@ private class MemoryCookieJar : CookieJar {
     }
 }
 
+private sealed interface FetchResult {
+    data class Gated(val problem: BrowserProblem) : FetchResult
+    data class Loaded(val page: LoadedPage, val notice: BrowserNotice?) : FetchResult
+}
+
 internal class BrowserViewHolder(private val state: BrowserTabState) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val cookieJar = MemoryCookieJar()
-    private val httpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
+    private val httpClient = SHARED_HTTP_CLIENT.newBuilder()
         .cookieJar(cookieJar)
         .build()
 
@@ -368,19 +369,29 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
 
         activeJob = scope.launch {
             try {
-                val page = withContext(Dispatchers.IO) { fetchPage(url, serial) }
+                val result = withContext(Dispatchers.IO) { fetchPage(url) }
                 if (requestSerial.get() != serial) return@launch
-                if (page == null) return@launch
-                loadedPage = page
-                state.url = page.url
-                state.lastUrl = page.url
-                state.title = page.title ?: hostOf(page.url)
-                state.live = true
-                state.problem = null
-                state.loading = false
-                state.progress = 100
-                if (recordHistory && historyIndex in history.indices) {
-                    history[historyIndex] = page.url
+                when (result) {
+                    is FetchResult.Gated -> {
+                        state.loading = false
+                        state.progress = 0
+                        state.problem = result.problem
+                    }
+                    is FetchResult.Loaded -> {
+                        val page = result.page
+                        loadedPage = page
+                        state.url = page.url
+                        state.lastUrl = page.url
+                        state.title = page.title ?: hostOf(page.url)
+                        state.live = true
+                        state.problem = null
+                        state.notice = result.notice
+                        state.loading = false
+                        state.progress = 100
+                        if (recordHistory && historyIndex in history.indices) {
+                            history[historyIndex] = page.url
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -402,7 +413,7 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
         }
     }
 
-    private fun fetchPage(url: String, serial: Int): LoadedPage? {
+    private fun fetchPage(url: String): FetchResult {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "DSH-Connect-Desktop/1.0")
@@ -416,21 +427,15 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
             val finalUrl = resp.request.url.toString()
             val gatedProblem = gate?.invoke(finalUrl)
             if (gatedProblem != null) {
-                if (requestSerial.get() == serial) {
-                    state.loading = false
-                    state.progress = 0
-                    state.problem = gatedProblem
-                }
-                return null
+                return FetchResult.Gated(gatedProblem)
             }
             val rawContentType = resp.header("Content-Type").orEmpty()
             val mime = rawContentType.substringBefore(';').trim().lowercase()
             val disposition = resp.header("Content-Disposition").orEmpty()
             val contentLength = resp.body?.contentLength() ?: -1L
+            var notice: BrowserNotice? = null
             if (disposition.contains("attachment", ignoreCase = true) || contentLength > MAX_PAGE_BYTES) {
-                if (requestSerial.get() == serial) {
-                    state.notice = BrowserNotice.Download
-                }
+                notice = BrowserNotice.Download
             }
 
             val bytes = resp.body?.byteStream()?.use { stream ->
@@ -442,7 +447,7 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                     if (read < 0) break
                     val remaining = MAX_PAGE_BYTES - total
                     if (remaining <= 0) {
-                        if (requestSerial.get() == serial) state.notice = BrowserNotice.Download
+                        notice = BrowserNotice.Download
                         break
                     }
                     val toWrite = minOf(read, remaining)
@@ -480,15 +485,27 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                     content = LoadedContent.Binary(mime.ifEmpty { "application/octet-stream" }, bytes.size.toLong())
                 }
             }
-            return LoadedPage(
-                url = finalUrl,
-                statusCode = resp.code,
-                statusMessage = resp.message,
-                contentType = rawContentType.ifBlank { mime.ifBlank { "unknown" } },
-                title = pageTitle,
-                content = content,
+            return FetchResult.Loaded(
+                page = LoadedPage(
+                    url = finalUrl,
+                    statusCode = resp.code,
+                    statusMessage = resp.message,
+                    contentType = rawContentType.ifBlank { mime.ifBlank { "unknown" } },
+                    title = pageTitle,
+                    content = content,
+                ),
+                notice = notice,
             )
         }
+    }
+
+    private companion object {
+        val SHARED_HTTP_CLIENT: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
     }
 }
 
