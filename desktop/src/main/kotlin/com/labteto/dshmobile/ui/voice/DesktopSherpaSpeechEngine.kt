@@ -334,6 +334,42 @@ class DesktopSherpaSpeechEngine(
         }
     }
 
+    /**
+     * Reads [PROBE_MILLIS] of audio from an already started [line] and returns the largest absolute
+     * 16-bit sample seen. A digital-silence line yields 0 (or 1 LSB of electrical dither); a real
+     * microphone, even idle, shows a noise floor of tens. Blocking reads are avoided: the loop polls
+     * [TargetDataLine.available] and gives up at [PROBE_TIMEOUT_NS] so one dead device cannot stall
+     * the whole start.
+     */
+    private fun probeSignalPeak(line: TargetDataLine, fmt: AudioFormat): Int {
+        val frameSize = fmt.frameSize.coerceAtLeast(2)
+        val buffer = ByteArray((1024 / frameSize).coerceAtLeast(1) * frameSize)
+        val targetBytes = (fmt.sampleRate * frameSize * PROBE_MILLIS / 1000L).toInt()
+            .coerceAtLeast(frameSize * 8)
+        val deadlineNs = System.nanoTime() + PROBE_TIMEOUT_NS
+        var peak = 0
+        var captured = 0
+        while (captured < targetBytes && System.nanoTime() < deadlineNs) {
+            val avail = line.available()
+            if (avail < frameSize) {
+                Thread.sleep(5)
+                continue
+            }
+            val toRead = minOf(buffer.size, (avail / frameSize) * frameSize, targetBytes - captured)
+            if (toRead <= 0) break
+            val read = line.read(buffer, 0, toRead)
+            if (read <= 0) break
+            captured += read
+            val evenBytes = read and 1.inv()
+            for (i in 0 until evenBytes step 2) {
+                val sample = ((buffer[i].toInt() and 0xFF) or (buffer[i + 1].toInt() shl 8)).toShort()
+                val abs = Math.abs(sample.toInt())
+                if (abs > peak) peak = abs
+            }
+        }
+        return peak
+    }
+
     private fun openMicrophoneLine(): Pair<TargetDataLine, AudioFormat>? {
         // Prefer hardware-native 48/44.1 kHz capture over driver-level 16 kHz resampling (ALSA plug /
         // DirectSound often use crude linear decimation and blindly mix out-of-phase laptop mic arrays).
@@ -344,8 +380,18 @@ class DesktopSherpaSpeechEngine(
             AudioFormat(44100.0f, 16, 1, true, false),
             AudioFormat(16000.0f, 16, 1, true, false),
         )
+        // A capture line can open, start and stream without ever carrying audio: DirectSound's
+        // "Primary Sound Capture Driver" on some Windows machines does exactly that at 48 kHz
+        // stereo, handing back digital silence while the real microphone only answers in its
+        // native format. Every candidate is therefore probed for a moment before it is accepted,
+        // and a silent one is closed again so the next candidate gets its turn. A probe only runs
+        // while the UI still says "starting" (onReady comes after this returns), so it costs no
+        // words the person has spoken.
+        val budgetNs = OPEN_BUDGET_NS
+        val startNs = System.nanoTime()
         fun tryMixer(mixer: javax.sound.sampled.Mixer, label: String): Pair<TargetDataLine, AudioFormat>? {
             for (fmt in candidates) {
+                if (System.nanoTime() - startNs > budgetNs) return null
                 val info = DataLine.Info(TargetDataLine::class.java, fmt)
                 if (!mixer.isLineSupported(info)) continue
                 val line = runCatching {
@@ -353,11 +399,22 @@ class DesktopSherpaSpeechEngine(
                         open(fmt)
                         start()
                     }
-                }.getOrNull()
-                if (line != null) {
-                    DesktopRuntime.logEvent("desktop speech: opened $label '${mixer.mixerInfo.name}' fmt=$fmt")
-                    return line to fmt
+                }.getOrNull() ?: continue
+                val probePeak = probeSignalPeak(line, fmt)
+                if (probePeak < SILENT_PROBE_PEAK) {
+                    DesktopRuntime.logEvent(
+                        "desktop speech: skipping $label '${mixer.mixerInfo.name}' fmt=$fmt " +
+                            "(silent probe, peak=$probePeak)",
+                    )
+                    runCatching { line.stop() }
+                    runCatching { line.flush() }
+                    runCatching { line.close() }
+                    continue
                 }
+                DesktopRuntime.logEvent(
+                    "desktop speech: opened $label '${mixer.mixerInfo.name}' fmt=$fmt (probe peak=$probePeak)",
+                )
+                return line to fmt
             }
             return null
         }
@@ -412,5 +469,21 @@ class DesktopSherpaSpeechEngine(
         const val MAX_RECORDING_SECONDS = 60L
         const val PROCESS_TIMEOUT_SECONDS = 45L
         const val LEVEL_UPDATE_INTERVAL_NS = 33_000_000L // ~30 Hz waveform updates
+
+        /** How much audio a candidate line must deliver before it is judged. */
+        const val PROBE_MILLIS = 250L
+
+        /** Hard cap on one probe, so an unresponsive device cannot hold up the start. */
+        const val PROBE_TIMEOUT_NS = 400_000_000L
+
+        /**
+         * Peak below which a probing line is treated as digital silence. A real capture device
+         * shows a noise floor of tens of LSBs even in a quiet room; a stalled DirectSound line
+         * returns 0, or at most the 1 LSB of electrical dither.
+         */
+        const val SILENT_PROBE_PEAK = 3
+
+        /** Whole-candidate-search budget: the controller gives up on start after 10 seconds. */
+        const val OPEN_BUDGET_NS = 6_000_000_000L
     }
 }
