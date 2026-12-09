@@ -16,6 +16,13 @@ the `desktop/` and `packaging/` trees, and `dev` is where new work lands.
 - `upstream` is the read-only source for `git fetch upstream`; never merge it into `dev`/`main`
   without the owner's instruction.
 
+## Commit messages
+
+- **All commit messages must be written in English and follow the
+  [Conventional Commits](https://www.conventionalcommits.org/) specification**
+  (`<type>[optional scope]: <description>`, e.g. `feat(desktop): ...`, `fix(desktop): ...`,
+  `refactor(desktop): ...`, `test(desktop): ...`, `ci(desktop): ...`, `docs: ...`, `chore: ...`).
+
 ## Remotes
 
 | name | url | role |
