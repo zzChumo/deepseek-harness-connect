@@ -2,6 +2,7 @@ package com.labteto.dshmobile.ui.screens.main.preview
 
 import android.content.Context
 import com.labteto.dshmobile.R
+import com.labteto.dshmobile.core.session.effectiveWorkingDirectory
 import com.labteto.dshmobile.core.wire.DshApiClient
 import com.labteto.dshmobile.core.wire.RpcResult
 import com.labteto.dshmobile.core.wire.dto.WorkspaceByteRange
@@ -12,6 +13,7 @@ import com.labteto.dshmobile.data.SessionStore
 import com.labteto.dshmobile.ui.screens.main.ComposerKey
 import com.labteto.dshmobile.ui.screens.main.PreviewTab
 import com.labteto.dshmobile.ui.screens.main.requireValue
+import com.labteto.dshmobile.ui.screens.main.workspacePath
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,46 @@ internal fun looksTooLarge(code: String, message: String?): Boolean {
     return "too-large" in text || "too large" in text || "toolarge" in text || "exceeds" in text
 }
 
+private val WINDOWS_DRIVE_REGEX = Regex("^[A-Za-z]:[/\\\\]")
+
+/**
+ * Computes fallback candidate paths for a relative [requestedPath] when the session's active
+ * [effectiveCwd] (e.g. a configured working directory or worktree) sits inside or differs from
+ * [workspaceRoot]. Models frequently emit links relative to their working directory (e.g.
+ * `art/xxx.png`), whereas `workspaceFiles/stat` and `workspaceFiles/readBytes` resolve relative
+ * paths against the workspace root.
+ */
+internal fun workingDirectoryFallbackPaths(
+    requestedPath: String,
+    workspaceRoot: String?,
+    effectiveCwd: String?,
+): List<String> {
+    val trimmedReq = requestedPath.trim()
+    if (trimmedReq.isEmpty() ||
+        trimmedReq.startsWith("/") ||
+        trimmedReq.startsWith("\\") ||
+        WINDOWS_DRIVE_REGEX.containsMatchIn(trimmedReq)
+    ) {
+        return emptyList()
+    }
+    val eff = effectiveCwd?.trim()?.replace('\\', '/')?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        ?: return emptyList()
+    val root = workspaceRoot?.trim()?.replace('\\', '/')?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    val req = workspacePath(trimmedReq).takeIf { it != "." } ?: return emptyList()
+    val candidates = LinkedHashSet<String>(2)
+    val ignoreCase = root != null && WINDOWS_DRIVE_REGEX.containsMatchIn(root)
+    if (root != null && eff.startsWith("$root/", ignoreCase = ignoreCase)) {
+        val relDir = eff.substring(root.length + 1).trim('/')
+        if (relDir.isNotEmpty() && !req.startsWith("$relDir/", ignoreCase = ignoreCase)) {
+            candidates.add("$relDir/$req")
+        }
+    }
+    if (root == null || !eff.equals(root, ignoreCase = ignoreCase)) {
+        candidates.add("$eff/$req")
+    }
+    return candidates.toList()
+}
+
 /**
  * Desktop counterpart of [PreviewLoader]: brings one [PreviewTab] up to date from the host
  * (`workspaceFileStat`, `workspaceFileReadBytes`, `workspaceFileRead`) and saves a copy to a local [File].
@@ -46,6 +88,9 @@ internal class PreviewLoader(
     private val scope: CoroutineScope,
     private val onDirectory: () -> Unit,
 ) {
+    @Volatile
+    private var resolvedPath: String = tab.path
+
     /** Loads what is missing; with [more], the next page of a paged text file. */
     fun load(more: Boolean = false) {
         if (tab.busy) return
@@ -66,15 +111,41 @@ internal class PreviewLoader(
 
     /** Forgets what was loaded and reads the file again; the stat change makes the body load it. */
     fun refresh() {
+        resolvedPath = tab.path
         tab.error = null
         tab.stat = null
         tab.text = null
         tab.bytes = null
     }
 
+    private suspend fun statWithWorkingDirectoryFallback(api: DshApiClient): RpcResult<WorkspaceFileStat> {
+        val primary = api.workspaceFileStat(key.sessionId, resolvedPath)
+        if (primary !is RpcResult.Err || primary.error.code != "workspace-file/not-found") {
+            return primary
+        }
+        val session = store.sessions.value.firstOrNull { it.sessionId == key.sessionId }
+        val projections = store.currentConversation.value
+            ?.takeIf { store.currentSessionId.value == key.sessionId }
+            ?.projections
+        val effectiveCwd = effectiveWorkingDirectory(projections, session?.cwd)
+        val candidates = workingDirectoryFallbackPaths(
+            requestedPath = tab.path,
+            workspaceRoot = session?.cwd,
+            effectiveCwd = effectiveCwd,
+        )
+        for (candidate in candidates) {
+            val attempt = api.workspaceFileStat(key.sessionId, candidate)
+            if (attempt !is RpcResult.Err || attempt.error.code != "workspace-file/not-found") {
+                resolvedPath = candidate
+                return attempt
+            }
+        }
+        return primary
+    }
+
     private suspend fun run(more: Boolean) {
         val api = store.apiForHost(key.host) ?: error(context.getString(R.string.common_offline))
-        val statResult = api.workspaceFileStat(key.sessionId, tab.path)
+        val statResult = statWithWorkingDirectoryFallback(api)
         // A reference guessed to be a file that names a folder (`.github`): browse it.
         if (statResult is RpcResult.Err && statResult.error.code == "workspace-file/not-regular-file" &&
             ((statResult.error.details as? JsonObject)?.get("kind") as? JsonPrimitive)?.content == "directory"
@@ -97,11 +168,11 @@ internal class PreviewLoader(
             if (tab.type?.sniffed == true) tab.type = null
         }
         tab.stat = stat
-        var type = tab.type ?: detectFileType(tab.path)
+        var type = tab.type ?: detectFileType(resolvedPath)
         if (type == null) {
             val head = readHead(api)
             tab.head = head
-            type = detectFileType(tab.path, null, head) ?: FileType(PreviewKind.Binary, "bin", sniffed = true)
+            type = detectFileType(resolvedPath, null, head) ?: FileType(PreviewKind.Binary, "bin", sniffed = true)
         }
         tab.type = type
         when (type.source) {
@@ -113,7 +184,7 @@ internal class PreviewLoader(
 
     private suspend fun readHead(api: DshApiClient): ByteArray =
         api.workspaceFileReadBytes(
-            key.sessionId, tab.path, WorkspaceByteReadOptions(range = WorkspaceByteRange(0, HEAD_BYTES)),
+            key.sessionId, resolvedPath, WorkspaceByteReadOptions(range = WorkspaceByteRange(0, HEAD_BYTES)),
         ).requireValue().data
 
     private suspend fun loadBytes(api: DshApiClient, stat: WorkspaceFileStat) {
@@ -122,7 +193,7 @@ internal class PreviewLoader(
             tab.tooLarge = true
             return
         }
-        val result = api.workspaceFileReadBytes(key.sessionId, tab.path)
+        val result = api.workspaceFileReadBytes(key.sessionId, resolvedPath)
         if (result is RpcResult.Err && looksTooLarge(result.error.code, result.error.message)) {
             tab.tooLarge = true
             return
@@ -144,7 +215,7 @@ internal class PreviewLoader(
             tab.tooLarge = true
             return
         }
-        val result = api.workspaceFileReadBytes(key.sessionId, tab.path)
+        val result = api.workspaceFileReadBytes(key.sessionId, resolvedPath)
         if (result is RpcResult.Err && looksTooLarge(result.error.code, result.error.message)) {
             tab.tooLarge = true
             return
@@ -161,7 +232,7 @@ internal class PreviewLoader(
 
     private suspend fun loadPage(api: DshApiClient, stat: WorkspaceFileStat, more: Boolean, changed: Boolean) {
         if (tab.tooLarge || (tab.text != null && !more)) return
-        val data = api.workspaceFileRead(key.sessionId, tab.path, WorkspaceFileRange(tab.nextLine)).requireValue()
+        val data = api.workspaceFileRead(key.sessionId, resolvedPath, WorkspaceFileRange(tab.nextLine)).requireValue()
         if (data.version != stat.version) error(context.getString(R.string.panel_changed))
         val current = tab.text.orEmpty()
         if (current.length + data.text.length > MAX_PREVIEW_TEXT) {
@@ -206,7 +277,7 @@ internal class PreviewLoader(
         var offset = 0L
         while (true) {
             val data = api.workspaceFileReadBytes(
-                key.sessionId, tab.path, WorkspaceByteReadOptions(range = WorkspaceByteRange(offset, SAVE_WINDOW)),
+                key.sessionId, resolvedPath, WorkspaceByteReadOptions(range = WorkspaceByteRange(offset, SAVE_WINDOW)),
             ).requireValue()
             if (version != null && data.version != version) error(context.getString(R.string.panel_changed))
             if (data.data.isEmpty()) break
