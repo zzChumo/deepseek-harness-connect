@@ -107,6 +107,7 @@ internal object LinuxXimSpotBridge {
         var lastX = Int.MIN_VALUE
         var lastY = Int.MIN_VALUE
         var loggedOnce = false
+        val spot = XPoint()
 
         fun syncNow() {
             if (!window.isShowing) return
@@ -127,6 +128,7 @@ internal object LinuxXimSpotBridge {
             val logicalY = (screenRect.y + caretHeight) - (winLoc.y + insets.top)
             val relX = (logicalX * scaleX).roundToInt().coerceIn(0, Short.MAX_VALUE.toInt())
             val relY = (logicalY * scaleY).roundToInt().coerceIn(0, Short.MAX_VALUE.toInt())
+            if (lastIcAddr != 0L && relX == lastX && relY == lastY) return
 
             val inputContext = focusOwner.inputContext ?: window.inputContext ?: return
             val inputMethod = runCatching { activeBridge.inputMethodField.get(inputContext) }.getOrNull() ?: return
@@ -147,7 +149,8 @@ internal object LinuxXimSpotBridge {
                 val icAddr = Pointer.nativeValue(currentIc)
                 if (icAddr == lastIcAddr && relX == lastX && relY == lastY) return@withAwtLock
 
-                val spot = XPoint(relX.toShort(), relY.toShort())
+                spot.x = relX.toShort()
+                spot.y = relY.toShort()
                 spot.write()
                 val nestedList = activeBridge.x11.XVaCreateNestedList(0, "spotLocation", spot.pointer, null)
                 if (nestedList != null) {
@@ -168,12 +171,22 @@ internal object LinuxXimSpotBridge {
             }
         }
 
-        // Coalesced post-layout pass so Compose has already updated focusedRectInRoot after input.
-        val deferredTimer = Timer(40) { syncNow() }.apply { isRepeats = false }
+        // Single coalesced post-layout pass (20 ms) so Compose finishes updating focusedRectInRoot
+        // without triggering 3 redundant X11/AWT-lock round trips per keystroke.
+        val deferredTimer = Timer(20) { syncNow() }.apply { isRepeats = false }
+
+        fun hasActiveImeFocus(): Boolean {
+            if (!window.isShowing) return false
+            val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return false
+            if (owner !== window && SwingUtilities.getWindowAncestor(owner) !== window) return false
+            return owner.inputMethodRequests != null
+        }
 
         fun scheduleSync(immediate: Boolean) {
-            if (immediate) syncNow()
-            EventQueue.invokeLater { syncNow() }
+            if (!hasActiveImeFocus()) return
+            if (immediate) {
+                EventQueue.invokeLater { syncNow() }
+            }
             deferredTimer.restart()
         }
 
@@ -181,11 +194,9 @@ internal object LinuxXimSpotBridge {
             val src = event.source as? Component ?: return@AWTEventListener
             if (src !== window && SwingUtilities.getWindowAncestor(src) !== window) return@AWTEventListener
             when (event.id) {
-                KeyEvent.KEY_PRESSED,
                 InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
                 InputMethodEvent.CARET_POSITION_CHANGED -> scheduleSync(immediate = true)
-                KeyEvent.KEY_RELEASED,
-                MouseEvent.MOUSE_PRESSED,
+                KeyEvent.KEY_PRESSED,
                 MouseEvent.MOUSE_RELEASED,
                 FocusEvent.FOCUS_GAINED -> scheduleSync(immediate = false)
             }

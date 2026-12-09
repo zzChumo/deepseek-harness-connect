@@ -32,6 +32,92 @@ internal class VtScreenBuffer(
         val style: CellStyle = CellStyle.Default,
     )
 
+    /**
+     * Compact row storage backed by a flat [CharArray] and a lazily-allocated [CellStyle] array
+     * (stays null for unstyled rows, saving ~13x memory vs `Array<Cell>`). Reference identity is
+     * preserved so renderers can key scrollback caches directly by [Row].
+     */
+    class Row(cols: Int) {
+        val chars: CharArray = CharArray(cols) { ' ' }
+        var styles: Array<CellStyle>? = null
+            private set
+
+        val size: Int get() = chars.size
+
+        operator fun get(col: Int): Cell = Cell(chars[col], styleAt(col))
+
+        fun charAt(col: Int): Char = chars[col]
+
+        fun styleAt(col: Int): CellStyle = styles?.get(col) ?: CellStyle.Default
+
+        fun set(col: Int, ch: Char, st: CellStyle) {
+            chars[col] = ch
+            val s = styles
+            if (s != null) {
+                s[col] = st
+            } else if (st != CellStyle.Default) {
+                val allocated = Array(chars.size) { CellStyle.Default }
+                allocated[col] = st
+                styles = allocated
+            }
+        }
+
+        fun fillRange(startCol: Int, endExclusive: Int, ch: Char, st: CellStyle) {
+            if (startCol >= endExclusive) return
+            chars.fill(ch, startCol, endExclusive)
+            val s = styles
+            if (s != null) {
+                s.fill(st, startCol, endExclusive)
+            } else if (st != CellStyle.Default) {
+                val allocated = Array(chars.size) { CellStyle.Default }
+                allocated.fill(st, startCol, endExclusive)
+                styles = allocated
+            }
+        }
+
+        fun copyFrom(src: Row, count: Int) {
+            val n = minOf(count, chars.size, src.chars.size)
+            System.arraycopy(src.chars, 0, chars, 0, n)
+            val srcStyles = src.styles
+            if (srcStyles != null) {
+                val dstStyles = styles ?: Array(chars.size) { CellStyle.Default }.also { styles = it }
+                System.arraycopy(srcStyles, 0, dstStyles, 0, n)
+            }
+        }
+
+        /** Trims trailing blank default-style cells before storing immutably in scrollback. */
+        fun compactForScrollback(): Row {
+            var last = chars.size - 1
+            val s = styles
+            while (last >= 0) {
+                val st = s?.get(last) ?: CellStyle.Default
+                if (chars[last] != ' ' || st.bgArgb != null || st.inverse) break
+                last--
+            }
+            val len = last + 1
+            if (len == chars.size) return this
+            val compacted = Row(len)
+            if (len > 0) {
+                System.arraycopy(chars, 0, compacted.chars, 0, len)
+                if (s != null) {
+                    var hasNonDefault = false
+                    for (i in 0 until len) {
+                        if (s[i] != CellStyle.Default) {
+                            hasNonDefault = true
+                            break
+                        }
+                    }
+                    if (hasNonDefault) {
+                        val cs = Array(len) { CellStyle.Default }
+                        System.arraycopy(s, 0, cs, 0, len)
+                        compacted.styles = cs
+                    }
+                }
+            }
+            return compacted
+        }
+    }
+
     private enum class ParserState {
         NORMAL,
         ESC,
@@ -59,9 +145,9 @@ internal class VtScreenBuffer(
     var cursorCol: Int = 0
         private set
 
-    internal var grid: Array<Array<Cell>> = newGrid(cols, rows)
+    internal var grid: Array<Row> = newGrid(cols, rows)
         private set
-    internal val scrollback = ArrayDeque<Array<Cell>>()
+    internal val scrollback = ArrayDeque<Row>()
 
     private var pendingWrap = false
     private var style = CellStyle.Default
@@ -72,7 +158,7 @@ internal class VtScreenBuffer(
     private var savedCol = 0
     private var savedStyle = CellStyle.Default
 
-    private var mainGrid: Array<Array<Cell>>? = null
+    private var mainGrid: Array<Row>? = null
     private var mainCursorRow = 0
     private var mainCursorCol = 0
     private var mainScrollTop = 0
@@ -80,6 +166,7 @@ internal class VtScreenBuffer(
 
     private var parserState = ParserState.NORMAL
     private val csiBuf = StringBuilder(32)
+    private val csiParams = IntArray(16)
 
     fun resetAndWrite(newCols: Int, newRows: Int, screen: String) {
         cols = newCols.coerceIn(2, 500)
@@ -138,12 +225,12 @@ internal class VtScreenBuffer(
 
     fun rowText(rowIndex: Int): String = rowToTrimmedString(grid[rowIndex])
 
-    private fun rowToTrimmedString(row: Array<Cell>): String {
-        var last = row.size - 1
-        while (last >= 0 && row[last].ch == ' ') last--
+    private fun rowToTrimmedString(row: Row): String {
+        val chars = row.chars
+        var last = chars.size - 1
+        while (last >= 0 && chars[last] == ' ') last--
         if (last < 0) return ""
-        val chars = CharArray(last + 1) { row[it].ch }
-        return String(chars)
+        return String(chars, 0, last + 1)
     }
 
     // ---- VT100 / ANSI parser ---------------------------------------------------------------
@@ -255,31 +342,50 @@ internal class VtScreenBuffer(
 
     private fun handleCsi(ch: Char) {
         if (ch.code in 0x40..0x7E) {
-            executeCsi(csiBuf.toString(), ch)
+            executeCsi(ch)
             parserState = ParserState.NORMAL
         } else if (csiBuf.length < 128) {
             csiBuf.append(ch)
         }
     }
 
-    private fun executeCsi(rawParams: String, cmd: Char) {
-        val isPrivate = rawParams.startsWith("?")
-        val clean = if (isPrivate || rawParams.startsWith(">") || rawParams.startsWith("!")) {
-            rawParams.substring(1)
-        } else {
-            rawParams
+    private fun parseCsiParams(startOffset: Int): Int {
+        val len = csiBuf.length
+        if (startOffset >= len) return 0
+        var count = 0
+        var current = 0
+        var hasDigit = false
+        for (i in startOffset until len) {
+            val c = csiBuf[i]
+            if (c == ';') {
+                if (count < csiParams.size) csiParams[count++] = if (hasDigit) current else 0
+                current = 0
+                hasDigit = false
+            } else if (c in '0'..'9') {
+                current = current * 10 + (c - '0')
+                hasDigit = true
+            }
         }
-        val params = if (clean.isEmpty()) emptyList() else clean.split(';').map { it.toIntOrNull() ?: 0 }
+        if (count < csiParams.size) csiParams[count++] = if (hasDigit) current else 0
+        return count
+    }
+
+    private fun executeCsi(cmd: Char) {
+        val len = csiBuf.length
+        val first = if (len > 0) csiBuf[0] else '\u0000'
+        val isPrivate = first == '?'
+        val startOffset = if (isPrivate || first == '>' || first == '!') 1 else 0
+        val paramCount = parseCsiParams(startOffset)
         fun p(index: Int, default: Int): Int {
-            val v = params.getOrNull(index) ?: 0
+            val v = if (index < paramCount) csiParams[index] else 0
             return if (v == 0) default else v
         }
 
         if (isPrivate) {
             if (cmd == 'h' || cmd == 'l') {
                 val enable = cmd == 'h'
-                for (code in params) {
-                    when (code) {
+                for (i in 0 until paramCount) {
+                    when (csiParams[i]) {
                         25 -> cursorVisible = enable
                         47, 1047, 1049 -> switchAltScreen(enable)
                         2004 -> bracketedPaste = enable
@@ -329,8 +435,8 @@ internal class VtScreenBuffer(
                 cursorRow = (p(0, 1) - 1).coerceIn(0, rows - 1)
                 pendingWrap = false
             }
-            'J' -> eraseInDisplay(params.getOrNull(0) ?: 0)
-            'K' -> eraseInLine(params.getOrNull(0) ?: 0)
+            'J' -> eraseInDisplay(if (paramCount > 0) csiParams[0] else 0)
+            'K' -> eraseInLine(if (paramCount > 0) csiParams[0] else 0)
             'L' -> insertLines(p(0, 1))
             'M' -> deleteLines(p(0, 1))
             'P' -> deleteChars(p(0, 1))
@@ -363,7 +469,13 @@ internal class VtScreenBuffer(
                 style = savedStyle
                 pendingWrap = false
             }
-            'm' -> applySgr(if (params.isEmpty()) listOf(0) else params)
+            'm' -> {
+                if (paramCount == 0) {
+                    style = CellStyle.Default
+                } else {
+                    applySgr(paramCount)
+                }
+            }
         }
     }
 
@@ -400,7 +512,7 @@ internal class VtScreenBuffer(
             lineFeed()
             pendingWrap = false
         }
-        grid[cursorRow][cursorCol] = Cell(ch, style)
+        grid[cursorRow].set(cursorCol, ch, style)
         if (cursorCol == cols - 1) {
             pendingWrap = true
         } else {
@@ -428,7 +540,7 @@ internal class VtScreenBuffer(
         val n = count.coerceIn(1, scrollBottom - scrollTop + 1)
         for (i in 0 until n) {
             if (!altScreen && scrollTop == 0 && scrollBottom == rows - 1) {
-                scrollback.addLast(grid[0])
+                scrollback.addLast(grid[0].compactForScrollback())
                 while (scrollback.size > maxScrollback) scrollback.removeFirst()
             }
             for (r in scrollTop until scrollBottom) {
@@ -473,21 +585,25 @@ internal class VtScreenBuffer(
     private fun deleteChars(count: Int) {
         val row = grid[cursorRow]
         val n = count.coerceIn(1, cols - cursorCol)
-        for (c in cursorCol until cols - n) row[c] = row[c + n]
-        for (c in cols - n until cols) row[c] = Cell(' ', style)
+        for (c in cursorCol until cols - n) {
+            row.set(c, row.charAt(c + n), row.styleAt(c + n))
+        }
+        row.fillRange(cols - n, cols, ' ', style)
     }
 
     private fun insertChars(count: Int) {
         val row = grid[cursorRow]
         val n = count.coerceIn(1, cols - cursorCol)
-        for (c in cols - 1 downTo cursorCol + n) row[c] = row[c - n]
-        for (c in cursorCol until cursorCol + n) row[c] = Cell(' ', style)
+        for (c in cols - 1 downTo cursorCol + n) {
+            row.set(c, row.charAt(c - n), row.styleAt(c - n))
+        }
+        row.fillRange(cursorCol, cursorCol + n, ' ', style)
     }
 
     private fun eraseChars(count: Int) {
         val row = grid[cursorRow]
         val end = (cursorCol + count).coerceAtMost(cols)
-        for (c in cursorCol until end) row[c] = Cell(' ', style)
+        row.fillRange(cursorCol, end, ' ', style)
     }
 
     private fun eraseInDisplay(mode: Int) {
@@ -512,17 +628,18 @@ internal class VtScreenBuffer(
 
     private fun eraseInLine(mode: Int) {
         val row = grid[cursorRow]
+        val eraseStyle = if (style.bgArgb == null) CellStyle.Default else CellStyle(bgArgb = style.bgArgb)
         when (mode) {
-            0 -> for (c in cursorCol until cols) row[c] = Cell(' ', CellStyle(bgArgb = style.bgArgb))
-            1 -> for (c in 0..cursorCol.coerceAtMost(cols - 1)) row[c] = Cell(' ', CellStyle(bgArgb = style.bgArgb))
-            2 -> for (c in 0 until cols) row[c] = Cell(' ', CellStyle(bgArgb = style.bgArgb))
+            0 -> row.fillRange(cursorCol, cols, ' ', eraseStyle)
+            1 -> row.fillRange(0, (cursorCol + 1).coerceAtMost(cols), ' ', eraseStyle)
+            2 -> row.fillRange(0, cols, ' ', eraseStyle)
         }
     }
 
-    private fun applySgr(params: List<Int>) {
+    private fun applySgr(paramCount: Int) {
         var i = 0
-        while (i < params.size) {
-            when (val code = params[i]) {
+        while (i < paramCount) {
+            when (val code = csiParams[i]) {
                 0 -> style = CellStyle.Default
                 1 -> style = style.copy(bold = true)
                 2 -> style = style.copy(dim = true)
@@ -533,15 +650,13 @@ internal class VtScreenBuffer(
                 27 -> style = style.copy(inverse = false)
                 in 30..37 -> style = style.copy(fgArgb = ANSI_16_ARGB[code - 30])
                 38 -> {
-                    val (color, consumed) = parseExtendedColor(params, i + 1)
-                    if (color != null) style = style.copy(fgArgb = color)
+                    val consumed = applyExtendedColor(i + 1, paramCount, foreground = true)
                     i += consumed
                 }
                 39 -> style = style.copy(fgArgb = null)
                 in 40..47 -> style = style.copy(bgArgb = ANSI_16_ARGB[code - 40])
                 48 -> {
-                    val (color, consumed) = parseExtendedColor(params, i + 1)
-                    if (color != null) style = style.copy(bgArgb = color)
+                    val consumed = applyExtendedColor(i + 1, paramCount, foreground = false)
                     i += consumed
                 }
                 49 -> style = style.copy(bgArgb = null)
@@ -552,36 +667,39 @@ internal class VtScreenBuffer(
         }
     }
 
-    private fun parseExtendedColor(params: List<Int>, start: Int): Pair<Int?, Int> {
-        val mode = params.getOrNull(start) ?: return null to 0
-        return when (mode) {
+    private fun applyExtendedColor(start: Int, paramCount: Int, foreground: Boolean): Int {
+        if (start >= paramCount) return 0
+        return when (csiParams[start]) {
             5 -> {
-                val idx = params.getOrNull(start + 1) ?: return null to 1
-                xterm256Argb(idx) to 2
+                if (start + 1 >= paramCount) return 1
+                val color = xterm256Argb(csiParams[start + 1])
+                style = if (foreground) style.copy(fgArgb = color) else style.copy(bgArgb = color)
+                2
             }
             2 -> {
-                val r = params.getOrNull(start + 1)?.coerceIn(0, 255) ?: return null to 1
-                val g = params.getOrNull(start + 2)?.coerceIn(0, 255) ?: return null to 2
-                val b = params.getOrNull(start + 3)?.coerceIn(0, 255) ?: return null to 3
-                argb(r, g, b) to 4
+                if (start + 1 >= paramCount) return 1
+                if (start + 2 >= paramCount) return 2
+                if (start + 3 >= paramCount) return 3
+                val r = csiParams[start + 1].coerceIn(0, 255)
+                val g = csiParams[start + 2].coerceIn(0, 255)
+                val b = csiParams[start + 3].coerceIn(0, 255)
+                val color = argb(r, g, b)
+                style = if (foreground) style.copy(fgArgb = color) else style.copy(bgArgb = color)
+                4
             }
-            else -> null to 0
+            else -> 0
         }
     }
 
     companion object {
-        private fun blankRow(cols: Int): Array<Cell> = Array(cols) { Cell() }
-        private fun newGrid(cols: Int, rows: Int): Array<Array<Cell>> = Array(rows) { blankRow(cols) }
+        private fun blankRow(cols: Int): Row = Row(cols)
+        private fun newGrid(cols: Int, rows: Int): Array<Row> = Array(rows) { blankRow(cols) }
 
-        private fun resizeGrid(old: Array<Array<Cell>>, newCols: Int, newRows: Int): Array<Array<Cell>> {
+        private fun resizeGrid(old: Array<Row>, newCols: Int, newRows: Int): Array<Row> {
             val out = newGrid(newCols, newRows)
             val copyRows = minOf(old.size, newRows)
             for (r in 0 until copyRows) {
-                val oldRow = old[r]
-                val copyCols = minOf(oldRow.size, newCols)
-                for (c in 0 until copyCols) {
-                    out[r][c] = oldRow[c]
-                }
+                out[r].copyFrom(old[r], newCols)
             }
             return out
         }

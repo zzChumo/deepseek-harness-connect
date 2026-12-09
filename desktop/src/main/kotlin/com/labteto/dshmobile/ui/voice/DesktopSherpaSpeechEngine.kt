@@ -125,6 +125,7 @@ class DesktopSherpaSpeechEngine(
             val buffer = ByteArray((1024 / frameSize).coerceAtLeast(1) * frameSize)
             val maxRawBytes = (captureFormat.sampleRate.toLong() * frameSize * MAX_RECORDING_SECONDS)
                 .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            var lastLevelPostNs = 0L
             try {
                 while (!take.stopped.get() && !take.cancelled.get() && line.isOpen) {
                     val avail = line.available()
@@ -137,11 +138,15 @@ class DesktopSherpaSpeechEngine(
                     val read = line.read(buffer, 0, toRead)
                     if (read > 0) {
                         pcmOut.write(buffer, 0, read)
-                        val fraction = SpeechAudioPreprocessor.calculateRmsLevel(buffer, read)
-                        // DictationController normalizes rmsDb in [-2f, 10f] via (rmsDb + 2f) / 12f
-                        val rmsDb = -2f + fraction * 12f
-                        EventQueue.invokeLater {
-                            if (!take.stopped.get() && !take.cancelled.get()) listener.onLevel(rmsDb)
+                        val nowNs = System.nanoTime()
+                        if (nowNs - lastLevelPostNs >= LEVEL_UPDATE_INTERVAL_NS) {
+                            lastLevelPostNs = nowNs
+                            val fraction = SpeechAudioPreprocessor.calculateRmsLevel(buffer, read)
+                            // DictationController normalizes rmsDb in [-2f, 10f] via (rmsDb + 2f) / 12f
+                            val rmsDb = -2f + fraction * 12f
+                            EventQueue.invokeLater {
+                                if (!take.stopped.get() && !take.cancelled.get()) listener.onLevel(rmsDb)
+                            }
                         }
                         if (pcmOut.size() >= maxRawBytes) {
                             DesktopRuntime.logEvent("desktop speech: reached ${MAX_RECORDING_SECONDS}s capture cap; auto-stopping")
@@ -406,5 +411,6 @@ class DesktopSherpaSpeechEngine(
     private companion object {
         const val MAX_RECORDING_SECONDS = 60L
         const val PROCESS_TIMEOUT_SECONDS = 45L
+        const val LEVEL_UPDATE_INTERVAL_NS = 33_000_000L // ~30 Hz waveform updates
     }
 }

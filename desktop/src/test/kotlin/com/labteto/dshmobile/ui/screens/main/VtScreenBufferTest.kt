@@ -77,6 +77,16 @@ class VtScreenBufferTest {
     }
 
     @Test
+    fun `scrollback compacts trailing blank cells and keeps unstyled rows style-array-free`() {
+        val vt = VtScreenBuffer(initialCols = 120, initialRows = 2, maxScrollback = 10)
+        vt.write("short\r\nsecond\r\nthird")
+        assertEquals(1, vt.scrollback.size)
+        val compacted = vt.scrollback.first()
+        assertEquals(5, compacted.size)
+        assertNull(compacted.styles)
+    }
+
+    @Test
     fun `TerminalKeyMapper translates special, ctrl, alt, and printable keys`() {
         assertEquals("\r", TerminalKeyMapper.mapKeyToVtSequence(Key.Enter, 0, ctrl = false, shift = false, alt = false, meta = false))
         assertEquals("\u007F", TerminalKeyMapper.mapKeyToVtSequence(Key.Backspace, 0, ctrl = false, shift = false, alt = false, meta = false))

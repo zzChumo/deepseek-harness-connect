@@ -458,24 +458,11 @@ private fun DesktopTerminalScreen(
         }
     }
 
-    val rev = emulator.revision
-    val rendered = remember(rev, colors, writable) {
-        emulator.render(
-            defaultFg = colors.labelPrimary,
-            defaultBg = colors.codeBlockBg,
-            cursorBg = colors.accent,
-            cursorFg = colors.onAccent,
-            showCursor = writable,
-        )
-    }
-
-    LaunchedEffect(rev, rendered.lines.size) {
-        val total = rendered.lines.size
-        if (total <= 0) return@LaunchedEffect
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        val nearBottom = total - 1 - lastVisible <= 6
-        if (nearBottom || rendered.isAltScreen) {
-            listState.scrollToItem(total - 1)
+    // Coalesce burst terminal output to ~40 fps while preserving 0 ms latency for interactive typing.
+    LaunchedEffect(emulator) {
+        for (unit in emulator.updates) {
+            emulator.publishRevision()
+            delay(24)
         }
     }
 
@@ -593,22 +580,12 @@ private fun DesktopTerminalScreen(
                 }
             }
 
-            SelectionContainer {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    itemsIndexed(rendered.lines, key = { index, _ -> index }) { _, line ->
-                        Text(
-                            text = line,
-                            style = textStyle,
-                            color = colors.labelPrimary,
-                            softWrap = false,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            TerminalViewport(
+                emulator = emulator,
+                listState = listState,
+                textStyle = textStyle,
+                writable = writable,
+            )
         }
 
         TerminalKeyRow(
@@ -620,6 +597,53 @@ private fun DesktopTerminalScreen(
                 sendInput(data)
             },
         )
+    }
+}
+
+@Composable
+private fun TerminalViewport(
+    emulator: DesktopTerminalEmulator,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    textStyle: androidx.compose.ui.text.TextStyle,
+    writable: Boolean,
+) {
+    val colors = DsTheme.colors
+    val rev = emulator.revision
+    val rendered = remember(rev, colors, writable) {
+        emulator.render(
+            defaultFg = colors.labelPrimary,
+            defaultBg = colors.codeBlockBg,
+            cursorBg = colors.accent,
+            cursorFg = colors.onAccent,
+            showCursor = writable,
+        )
+    }
+
+    LaunchedEffect(rev, rendered.lines.size) {
+        val total = rendered.lines.size
+        if (total <= 0) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val nearBottom = total - 1 - lastVisible <= 6
+        if (nearBottom || rendered.isAltScreen) {
+            listState.scrollToItem(total - 1)
+        }
+    }
+
+    SelectionContainer {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(rendered.lines, key = { index, _ -> index }) { _, line ->
+                Text(
+                    text = line,
+                    style = textStyle,
+                    color = colors.labelPrimary,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 

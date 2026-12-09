@@ -93,6 +93,17 @@ class SpeechAudioPreprocessorTest {
     }
 
     @Test
+    fun `44_1kHz polyphase LUT resampling produces clean 16kHz speech output`() {
+        val fmt = AudioFormat(44100f, 16, 1, true, false)
+        val raw = pcm16Le(sinePcm(44100, 650.0, 0.5, 5000.0))
+        val res = SpeechAudioPreprocessor.preprocessTo16kMono(raw, fmt)
+        assertEquals("mono", res.channelMode)
+        // 0.5s at 16 kHz = 8000 samples = 16000 bytes (± a few samples for integer rounding)
+        assertTrue("Unexpected resampled size ${res.pcmBytes.size}", res.pcmBytes.size in 15980..16020)
+        assertTrue(SpeechAudioPreprocessor.isEffectiveSpeech(res.pcmBytes, res.peak, res.activeSamples))
+    }
+
+    @Test
     fun `outer silence is trimmed while retaining speech margins`() {
         // 1s silence + 0.5s speech + 1s silence at 16 kHz = 40000 samples (80000 bytes)
         val totalSamples = 40000

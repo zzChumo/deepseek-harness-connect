@@ -10,11 +10,16 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.channels.Channel
 
 /**
- * Thread-safe Compose adapter over [VtScreenBuffer] with an immutable-row [AnnotatedString] cache
- * for scrollback lines so appending output only rebuilds the active viewport rows instead of
- * re-styling thousands of scrollback lines on every frame.
+ * Thread-safe Compose adapter over [VtScreenBuffer] with:
+ * - an immutable-row [AnnotatedString] cache for scrollback lines,
+ * - a [SpanStyle] lookup cache keyed by [VtScreenBuffer.CellStyle] (skipping repeated allocations
+ *   across runs of same-styled characters), and
+ * - conflated change signaling (`updates`) so burst terminal output can be coalesced to ~40 fps
+ *   in the UI while keeping single-keystroke latency at 0 ms.
  */
 internal class DesktopTerminalEmulator(
     initialCols: Int = 80,
@@ -26,9 +31,12 @@ internal class DesktopTerminalEmulator(
 
     private var cachedFg: Color? = null
     private var cachedBg: Color? = null
-    // WeakHashMap keyed by row array identity (Array<Cell> uses reference equality), automatically
-    // dropping evicted scrollback lines once VtScreenBuffer removes them.
-    private val scrollbackCache = WeakHashMap<Array<VtScreenBuffer.Cell>, AnnotatedString>()
+    // WeakHashMap keyed by Row reference identity: evicted scrollback lines are reclaimed automatically.
+    private val scrollbackCache = WeakHashMap<VtScreenBuffer.Row, AnnotatedString>()
+    private val spanCache = HashMap<VtScreenBuffer.CellStyle, SpanStyle>(32)
+
+    private val rawVersion = AtomicInteger(0)
+    internal val updates = Channel<Unit>(Channel.CONFLATED)
 
     var revision by mutableIntStateOf(0)
         private set
@@ -37,12 +45,25 @@ internal class DesktopTerminalEmulator(
     val rows: Int get() = synchronized(lock) { buffer.rows }
     val bracketedPaste: Boolean get() = synchronized(lock) { buffer.bracketedPaste }
 
+    /** Publishes the latest [buffer] mutation to Compose observers. Called from a coalescing collector. */
+    fun publishRevision() {
+        val next = rawVersion.get()
+        if (revision != next) {
+            revision = next
+        }
+    }
+
+    private fun markDirty() {
+        rawVersion.incrementAndGet()
+        updates.trySend(Unit)
+    }
+
     fun resetAndWrite(newCols: Int, newRows: Int, screen: String) {
         synchronized(lock) {
             buffer.resetAndWrite(newCols, newRows, screen)
             scrollbackCache.clear()
         }
-        revision++
+        markDirty()
     }
 
     fun write(data: String) {
@@ -50,12 +71,12 @@ internal class DesktopTerminalEmulator(
         synchronized(lock) {
             buffer.write(data)
         }
-        revision++
+        markDirty()
     }
 
     fun resize(newCols: Int, newRows: Int) {
         val changed = synchronized(lock) { buffer.resize(newCols, newRows) }
-        if (changed) revision++
+        if (changed) markDirty()
     }
 
     data class RenderedScreen(
@@ -73,23 +94,29 @@ internal class DesktopTerminalEmulator(
     ): RenderedScreen = synchronized(lock) {
         if (cachedFg != defaultFg || cachedBg != defaultBg) {
             scrollbackCache.clear()
+            spanCache.clear()
             cachedFg = defaultFg
             cachedBg = defaultBg
         }
         val historyCount = if (buffer.altScreen) 0 else buffer.scrollback.size
         val out = ArrayList<AnnotatedString>(historyCount + buffer.rows)
+        val cursorSpan = if (showCursor && buffer.cursorVisible) {
+            SpanStyle(color = cursorFg, background = cursorBg, fontWeight = FontWeight.SemiBold)
+        } else {
+            null
+        }
         if (!buffer.altScreen) {
             for (row in buffer.scrollback) {
                 val cached = scrollbackCache.getOrPut(row) {
-                    buildLine(row, -1, defaultFg, defaultBg, cursorBg, cursorFg)
+                    buildLine(row, -1, defaultFg, defaultBg, null)
                 }
                 out.add(cached)
             }
         }
-        val activeCursorRow = if (showCursor && buffer.cursorVisible) buffer.cursorRow else -1
+        val activeCursorRow = if (cursorSpan != null) buffer.cursorRow else -1
         for (r in 0 until buffer.rows) {
             val activeCursorCol = if (r == activeCursorRow) buffer.cursorCol.coerceIn(0, buffer.cols - 1) else -1
-            out.add(buildLine(buffer.grid[r], activeCursorCol, defaultFg, defaultBg, cursorBg, cursorFg))
+            out.add(buildLine(buffer.grid[r], activeCursorCol, defaultFg, defaultBg, cursorSpan))
         }
         RenderedScreen(
             lines = out,
@@ -101,39 +128,50 @@ internal class DesktopTerminalEmulator(
     fun plainText(): String = synchronized(lock) { buffer.plainText() }
 
     private fun buildLine(
-        row: Array<VtScreenBuffer.Cell>,
+        row: VtScreenBuffer.Row,
         cursorColIdx: Int,
         defaultFg: Color,
         defaultBg: Color,
-        cursorBg: Color,
-        cursorFg: Color,
+        cursorSpan: SpanStyle?,
     ): AnnotatedString {
-        var lastNonBlank = row.size - 1
+        val chars = row.chars
+        val styles = row.styles
+        var lastNonBlank = chars.size - 1
         while (lastNonBlank >= 0) {
-            val cell = row[lastNonBlank]
-            if (cell.ch != ' ' || cell.style.bgArgb != null || cell.style.inverse || lastNonBlank == cursorColIdx) break
+            val st = styles?.get(lastNonBlank) ?: VtScreenBuffer.CellStyle.Default
+            if (chars[lastNonBlank] != ' ' || st.bgArgb != null || st.inverse || lastNonBlank == cursorColIdx) break
             lastNonBlank--
         }
         val length = maxOf(lastNonBlank + 1, if (cursorColIdx >= 0) cursorColIdx + 1 else 0)
-        if (length == 0) return AnnotatedString(" ")
+        if (length == 0) return BLANK_LINE
+        // Fast path: completely unstyled row with no cursor on it.
+        if (styles == null && cursorColIdx < 0) {
+            return AnnotatedString(String(chars, 0, length))
+        }
         return buildAnnotatedString {
             var runStart = 0
             var runStyle: SpanStyle? = null
+            var prevCellStyle: VtScreenBuffer.CellStyle? = null
+            var prevWasCursor = false
             for (i in 0 until length) {
-                val cell = if (i < row.size) row[i] else VtScreenBuffer.Cell()
-                val span = if (i == cursorColIdx) {
-                    SpanStyle(color = cursorFg, background = cursorBg, fontWeight = FontWeight.SemiBold)
-                } else {
-                    cellStyleToSpan(cell.style, defaultFg, defaultBg)
-                }
+                val isCursor = i == cursorColIdx && cursorSpan != null
+                val ch = if (i < chars.size) chars[i] else ' '
+                val cellStyle = if (i < chars.size) (styles?.get(i) ?: VtScreenBuffer.CellStyle.Default) else VtScreenBuffer.CellStyle.Default
                 if (i == 0) {
-                    runStyle = span
-                } else if (span != runStyle) {
-                    runStyle?.let { addStyle(it, runStart, i) }
-                    runStart = i
-                    runStyle = span
+                    runStyle = if (isCursor) cursorSpan else cellStyleToSpan(cellStyle, defaultFg, defaultBg)
+                    prevCellStyle = cellStyle
+                    prevWasCursor = isCursor
+                } else if (isCursor != prevWasCursor || (!isCursor && cellStyle !== prevCellStyle && cellStyle != prevCellStyle)) {
+                    val span = if (isCursor) cursorSpan else cellStyleToSpan(cellStyle, defaultFg, defaultBg)
+                    if (span != runStyle) {
+                        runStyle?.let { addStyle(it, runStart, i) }
+                        runStart = i
+                        runStyle = span
+                    }
+                    prevCellStyle = cellStyle
+                    prevWasCursor = isCursor
                 }
-                append(cell.ch)
+                append(ch)
             }
             runStyle?.let { addStyle(it, runStart, length) }
         }
@@ -145,17 +183,27 @@ internal class DesktopTerminalEmulator(
         defaultBg: Color,
     ): SpanStyle? {
         if (st == VtScreenBuffer.CellStyle.Default) return null
+        spanCache[st]?.let { return it }
         val fgColor = st.fgArgb?.let(::Color)
         val bgColor = st.bgArgb?.let(::Color)
         val rawFg = fgColor ?: defaultFg
         val rawBg = bgColor ?: Color.Transparent
         val fg = if (st.inverse) (bgColor ?: defaultBg) else if (st.dim) rawFg.copy(alpha = 0.65f) else rawFg
         val bg = if (st.inverse) (fgColor ?: defaultFg) else rawBg
-        return SpanStyle(
+        val built = SpanStyle(
             color = fg,
             background = bg,
             fontWeight = if (st.bold) FontWeight.Bold else null,
             textDecoration = if (st.underline) TextDecoration.Underline else null,
         )
+        if (spanCache.size < MAX_SPAN_CACHE) {
+            spanCache[st] = built
+        }
+        return built
+    }
+
+    private companion object {
+        val BLANK_LINE = AnnotatedString(" ")
+        const val MAX_SPAN_CACHE = 256
     }
 }
