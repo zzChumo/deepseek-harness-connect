@@ -7,8 +7,24 @@ Generated automatically from Conventional Commits (upstream Android/iOS history 
 
 ### Bug Fixes
 
+- **desktop**: Keep caption buttons clear of the rounded Windows 11 window corner ([`864cf3c8`](https://github.com/zzChumo/deepseek-harness-connect/commit/864cf3c8748f93f9d318e60a2466d3b827d5f184))
+- **ui**: Prevent collectLatest from cancelling partial pull-to-refresh retraction ([`b502a243`](https://github.com/zzChumo/deepseek-harness-connect/commit/b502a243241ec8c35fb1f54c9775df5112141a7e))
+- **desktop**: Apply signal probe and search budget to AudioSystem default fallback ([`81f44a03`](https://github.com/zzChumo/deepseek-harness-connect/commit/81f44a03f0c76a15e3dcb020135c3a2539a9dcc8))
+- **desktop**: Probe capture candidates and skip digital-silence lines ([`853c14df`](https://github.com/zzChumo/deepseek-harness-connect/commit/853c14df5fb33bcae1aef88fa19ddaec908db45b))
+
+## [0.25.2-Beta] - 2026-12-09
+
+### Bug Fixes
+
+- **desktop**: Fall back to session effectiveWorkingDirectory for relative preview paths ([`2fa1e651`](https://github.com/zzChumo/deepseek-harness-connect/commit/2fa1e651bd5d30c89ea41bb68b15b3f8a349e7f9))
+- **desktop**: Unblock text selection and copy in Markdown file preview ([`157c5202`](https://github.com/zzChumo/deepseek-harness-connect/commit/157c5202b0308e76aceaa430f3487f0a58afa5ce))
 - **desktop**: Restore AWT SkiaLayer and composer focus after image/file picker dialog ([`2dba529a`](https://github.com/zzChumo/deepseek-harness-connect/commit/2dba529a7f90204a9322767e7152d4beea99c91a))
 - **ui**: Synthesize nested-scroll pre-fling settle so desktop pull-to-refresh triggers refresh ([`5bf8d406`](https://github.com/zzChumo/deepseek-harness-connect/commit/5bf8d4063f2ae694ce1f0650b6d7fcbeb6ecd2f8))
+
+### Performance
+
+- **desktop**: Optimize terminal buffer/rendering, animated previews, speech DSP, and Linux XIM sync ([`5f4767fe`](https://github.com/zzChumo/deepseek-harness-connect/commit/5f4767fe8e1135d7065a757d5919d31de9d5142f))
+- **desktop,packaging**: Optimize image caching/downsampling, Win32 chrome polling, and JVM GC flags ([`0f725537`](https://github.com/zzChumo/deepseek-harness-connect/commit/0f725537986389916b17b1409e4e99bac59ff005))
 
 ### Refactoring
 
@@ -23,12 +39,19 @@ Generated automatically from Conventional Commits (upstream Android/iOS history 
 
 ### CI & Packaging
 
+- **changelog**: Add automated Conventional Commits changelog generator and workflow ([`c6f49c20`](https://github.com/zzChumo/deepseek-harness-connect/commit/c6f49c20935fd908701a5616e21595f7f54aa2bd))
 - Remove upstream Android/iOS workflow configs ([`d1a72859`](https://github.com/zzChumo/deepseek-harness-connect/commit/d1a728595f7ef1906fd0cae8a708a7f775e71d3e))
 - **desktop**: Add GitHub Actions desktop verify workflow ([`827509bb`](https://github.com/zzChumo/deepseek-harness-connect/commit/827509bb2cf807fc78f7a946237bcc11f8a9b479))
 
 ### Documentation
 
+- Document GitHub Actions CI workflows in AGENTS.md ([`f3e28b8a`](https://github.com/zzChumo/deepseek-harness-connect/commit/f3e28b8a32a4387637fcef2bba3e395759a6451d))
 - Require English Conventional Commits in AGENTS.md ([`37f1e134`](https://github.com/zzChumo/deepseek-harness-connect/commit/37f1e1341a0a80f52bdfee43f6004aa496834336))
+
+### Miscellaneous
+
+- Bump version to 0.25.2-Beta ([`b12334f0`](https://github.com/zzChumo/deepseek-harness-connect/commit/b12334f09c484ed7eddf9b42f91c7edc8bed575d))
+- Untrack and ignore local AGENTS.md ([`82722281`](https://github.com/zzChumo/deepseek-harness-connect/commit/827222817035ddd151c929e7f0bf800154375e04))
 
 ## [0.25.2-Alpha] - 2026-12-07
 
