@@ -389,6 +389,23 @@ class DesktopSherpaSpeechEngine(
         // words the person has spoken.
         val budgetNs = OPEN_BUDGET_NS
         val startNs = System.nanoTime()
+        fun acceptIfLive(line: TargetDataLine, fmt: AudioFormat, source: String): Pair<TargetDataLine, AudioFormat>? {
+            val probePeak = probeSignalPeak(line, fmt)
+            if (probePeak < SILENT_PROBE_PEAK) {
+                DesktopRuntime.logEvent(
+                    "desktop speech: skipping $source fmt=$fmt (silent probe, peak=$probePeak)",
+                )
+                runCatching { line.stop() }
+                runCatching { line.flush() }
+                runCatching { line.close() }
+                return null
+            }
+            DesktopRuntime.logEvent(
+                "desktop speech: opened $source fmt=$fmt (probe peak=$probePeak)",
+            )
+            return line to fmt
+        }
+
         fun tryMixer(mixer: javax.sound.sampled.Mixer, label: String): Pair<TargetDataLine, AudioFormat>? {
             for (fmt in candidates) {
                 if (System.nanoTime() - startNs > budgetNs) return null
@@ -400,21 +417,7 @@ class DesktopSherpaSpeechEngine(
                         start()
                     }
                 }.getOrNull() ?: continue
-                val probePeak = probeSignalPeak(line, fmt)
-                if (probePeak < SILENT_PROBE_PEAK) {
-                    DesktopRuntime.logEvent(
-                        "desktop speech: skipping $label '${mixer.mixerInfo.name}' fmt=$fmt " +
-                            "(silent probe, peak=$probePeak)",
-                    )
-                    runCatching { line.stop() }
-                    runCatching { line.flush() }
-                    runCatching { line.close() }
-                    continue
-                }
-                DesktopRuntime.logEvent(
-                    "desktop speech: opened $label '${mixer.mixerInfo.name}' fmt=$fmt (probe peak=$probePeak)",
-                )
-                return line to fmt
+                acceptIfLive(line, fmt, "$label '${mixer.mixerInfo.name}'")?.let { return it }
             }
             return null
         }
@@ -437,26 +440,26 @@ class DesktopSherpaSpeechEngine(
                 name.contains("主声音捕获") || desc.contains("主声音捕获")
         }
         for (mixerInfo in preferredMixers) {
+            if (System.nanoTime() - startNs > budgetNs) break
             val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
             tryMixer(mixer, "preferred mixer")?.let { return it }
         }
 
         // 3. AudioSystem.getTargetDataLine(fmt) directly.
         for (fmt in candidates) {
+            if (System.nanoTime() - startNs > budgetNs) break
             val line = runCatching {
                 AudioSystem.getTargetDataLine(fmt).apply {
                     open(fmt)
                     start()
                 }
-            }.getOrNull()
-            if (line != null) {
-                DesktopRuntime.logEvent("desktop speech: opened AudioSystem default line fmt=$fmt")
-                return line to fmt
-            }
+            }.getOrNull() ?: continue
+            acceptIfLive(line, fmt, "AudioSystem default line")?.let { return it }
         }
 
         // 4. Remaining capture mixers.
         for (mixerInfo in allMixers) {
+            if (System.nanoTime() - startNs > budgetNs) break
             if (mixerInfo in preferredMixers) continue
             val mixer = runCatching { AudioSystem.getMixer(mixerInfo) }.getOrNull() ?: continue
             tryMixer(mixer, "fallback mixer")?.let { return it }
