@@ -3,7 +3,7 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
-## [Unreleased]
+## [0.25.2-Pre_Release] - 2026-12-09
 
 ### Bug Fixes
 
@@ -11,6 +11,19 @@ Generated automatically from Conventional Commits (upstream Android/iOS history 
 - **ui**: Prevent collectLatest from cancelling partial pull-to-refresh retraction ([`b502a243`](https://github.com/zzChumo/deepseek-harness-connect/commit/b502a243241ec8c35fb1f54c9775df5112141a7e))
 - **desktop**: Apply signal probe and search budget to AudioSystem default fallback ([`81f44a03`](https://github.com/zzChumo/deepseek-harness-connect/commit/81f44a03f0c76a15e3dcb020135c3a2539a9dcc8))
 - **desktop**: Probe capture candidates and skip digital-silence lines ([`853c14df`](https://github.com/zzChumo/deepseek-harness-connect/commit/853c14df5fb33bcae1aef88fa19ddaec908db45b))
+
+### CI & Packaging
+
+- **changelog**: Raise the regenerated changelog as a pull request ([`287edd0a`](https://github.com/zzChumo/deepseek-harness-connect/commit/287edd0a06c32b697b781f89fed28ccd5f26647e))
+- **changelog**: Build the full changelog with the in-repo generator ([`71cb068d`](https://github.com/zzChumo/deepseek-harness-connect/commit/71cb068d12b3061c081405b8de3de3cf5aa28672))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md through 0.25.2-Beta ([`7a7f7a56`](https://github.com/zzChumo/deepseek-harness-connect/commit/7a7f7a56e216b2d2af2b6bf628cc8a1302a933cc))
+
+### Miscellaneous
+
+- Ignore the upstream Android/iOS workflows so an upstream merge cannot restore them ([`ff77bd4f`](https://github.com/zzChumo/deepseek-harness-connect/commit/ff77bd4f65e1c1b72750a26a6349cf4a0862e047))
 
 ## [0.25.2-Beta] - 2026-12-09
 
@@ -116,13 +129,31 @@ Generated automatically from Conventional Commits (upstream Android/iOS history 
 
 - **desktop**: Fix dictation stop trigger and bundle sherpa-onnx offline model into packages ([`fe21b898`](https://github.com/zzChumo/deepseek-harness-connect/commit/fe21b89875b88f6b4b4116efa8597462b8feb10b))
 - **desktop**: Unify voice input to Sherpa-ONNX engine with Win+H fallback ([`b2b1b0a5`](https://github.com/zzChumo/deepseek-harness-connect/commit/b2b1b0a547abbc8db5a87109dada16836539af91))
-- **desktop**: Implement voice input with Windows native SAPI & Linux Sherpa-ONNX ([`6dc209e3`](https://github.com/zzChumo/deepseek-harness-connect/commit/6dc209e34489da4407867c18740a98fd85817dab))
-- **desktop**: Auto-adopt a running local harness on startup ([`3f5b37e3`](https://github.com/zzChumo/deepseek-harness-connect/commit/3f5b37e3b3f559c7fd963cfecc65a2bb042686ef))
 
 ### Bug Fixes
 
 - **desktop**: Correct Sherpa-ONNX SenseVoice invocation and audio capture ([`06d1223d`](https://github.com/zzChumo/deepseek-harness-connect/commit/06d1223d689d0cd058719d0167c73a668507e810))
 - **desktop**: Ensure app.jar and icon are properly staged and launched on Windows ([`d8143574`](https://github.com/zzChumo/deepseek-harness-connect/commit/d81435746eca1058f78fbd6176c006a47216f620))
+
+### CI & Packaging
+
+- **linux**: Show "DSH Connect" as the .desktop entry name ([`5bff9cd4`](https://github.com/zzChumo/deepseek-harness-connect/commit/5bff9cd4bbabfa6322d168708aeae7a620913da4))
+
+### Documentation
+
+- AGENTS.md — a release request is the API permission ([`7e3a657c`](https://github.com/zzChumo/deepseek-harness-connect/commit/7e3a657c855b16894a2fe395bc413e23c86c9e6d))
+- AGENTS.md — push code with git over HTTPS, never the GitHub API ([`e30436a2`](https://github.com/zzChumo/deepseek-harness-connect/commit/e30436a26876e32a0bcf0e4975f881cd874fb7e0))
+- AGENTS.md — origin is GitHub again, GitLab becomes old-origin ([`3e15fbe4`](https://github.com/zzChumo/deepseek-harness-connect/commit/3e15fbe478e478aca738d1f26f4839130e376aa0))
+
+## [0.25.0-Beta] - 2026-11-30
+
+### Features
+
+- **desktop**: Implement voice input with Windows native SAPI & Linux Sherpa-ONNX ([`6dc209e3`](https://github.com/zzChumo/deepseek-harness-connect/commit/6dc209e34489da4407867c18740a98fd85817dab))
+- **desktop**: Auto-adopt a running local harness on startup ([`3f5b37e3`](https://github.com/zzChumo/deepseek-harness-connect/commit/3f5b37e3b3f559c7fd963cfecc65a2bb042686ef))
+
+### Bug Fixes
+
 - **desktop**: Restrict mouse hold gestures to right-click ([`a370736b`](https://github.com/zzChumo/deepseek-harness-connect/commit/a370736bfa12a0146bfed992d8c850b8335368cc))
 - **desktop**: Restore full file preview and non-text renderers ([`2043556f`](https://github.com/zzChumo/deepseek-harness-connect/commit/2043556f8f5a6495372f5f0bd72b77b807b72b27))
 - **desktop**: Resolve M1 and M3-M6 medium-severity bugs ([`b0718a79`](https://github.com/zzChumo/deepseek-harness-connect/commit/b0718a7980a572b957405504efb5571d72e3d9cd))
@@ -136,15 +167,8 @@ Generated automatically from Conventional Commits (upstream Android/iOS history 
 - **desktop**: Npm @latest dist-tag for @deepseek-ai/dsh & mount full-screen dialogs below title bar ([`fd03c376`](https://github.com/zzChumo/deepseek-harness-connect/commit/fd03c376a052d20cea8d4549dbf732dc67681661))
 - **desktop**: Windows npm probe, chroot script as testable pure function, no self-initiated packaging ([`eb4e4cb8`](https://github.com/zzChumo/deepseek-harness-connect/commit/eb4e4cb891410c86525fd395ef965e7f321c4e03))
 
-### CI & Packaging
-
-- **linux**: Show "DSH Connect" as the .desktop entry name ([`5bff9cd4`](https://github.com/zzChumo/deepseek-harness-connect/commit/5bff9cd4bbabfa6322d168708aeae7a620913da4))
-
 ### Documentation
 
-- AGENTS.md — a release request is the API permission ([`7e3a657c`](https://github.com/zzChumo/deepseek-harness-connect/commit/7e3a657c855b16894a2fe395bc413e23c86c9e6d))
-- AGENTS.md — push code with git over HTTPS, never the GitHub API ([`e30436a2`](https://github.com/zzChumo/deepseek-harness-connect/commit/e30436a26876e32a0bcf0e4975f881cd874fb7e0))
-- AGENTS.md — origin is GitHub again, GitLab becomes old-origin ([`3e15fbe4`](https://github.com/zzChumo/deepseek-harness-connect/commit/3e15fbe478e478aca738d1f26f4839130e376aa0))
 - README — pull the 'Original README' wording from main (4c6a8a9f) ([`c671d046`](https://github.com/zzChumo/deepseek-harness-connect/commit/c671d046869c762965a9f39739a9ae70bbdb9081))
 - Desktop local harness deployment plan (decisions + open questions) ([`2e44ac5c`](https://github.com/zzChumo/deepseek-harness-connect/commit/2e44ac5cf466406cecf0c246f3e505c870542dac))
 - README — add desktop build and packaging instructions ([`2b780ac7`](https://github.com/zzChumo/deepseek-harness-connect/commit/2b780ac787c020115ea146493cdefdca3ed7fb0d))
