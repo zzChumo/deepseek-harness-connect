@@ -365,6 +365,12 @@ private fun focusCallSite(): String = Thread.currentThread().stackTrace
 
 private enum class CaptionGlyph { Minimize, Maximize, Restore, Close }
 
+/**
+ * The Windows 11 window corner radius (`DWMWCP_ROUND`) in effective pixels. The caption's trailing
+ * inset uses it so a caption button's hover highlight can never reach the rounded window corner.
+ */
+private val WindowCornerRadius = 8.dp
+
 @Composable
 private fun CaptionBar(
     window: ComposeWindow,
@@ -460,7 +466,14 @@ private fun CaptionBar(
                     Modifier
                 }
             )
-            .padding(start = 22.dp),
+            // Windows 11 rounds the window itself (`DWMWCP_ROUND`, 8 effective pixels). A caption
+            // button sitting flush with the right edge has its hover highlight sliced by that mask:
+            // the close key's corners then read as a second, larger arc that is also cut flat,
+            // visibly unlike the two keys beside it. The end inset is exactly that radius, so the
+            // highlight's edge only touches the mask and never crosses it, and all three keys
+            // rasterise the same 6dp corners. Everywhere else (Linux, or Windows without the native
+            // hook) nothing rounds the window, so no inset is applied.
+            .padding(start = 22.dp, end = if (nativeChrome) WindowCornerRadius else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
