@@ -1,0 +1,81 @@
+name: Generate Changelog
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      from_ref:
+        description: 'Optional start ref for incremental release notes (e.g. v0.25.1-Release)'
+        required: false
+        default: ''
+      to_ref:
+        description: 'Target ref (default: HEAD)'
+        required: false
+        default: 'HEAD'
+      title:
+        description: 'Optional release title (e.g. 0.25.2-Alpha)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    name: Build changelog & release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Generate release notes with git-cliff
+        id: cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+
+      - name: Generate full DESKTOP_CHANGELOG.md
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --output DESKTOP_CHANGELOG.md
+
+      - name: Generate range release notes (when requested via workflow_dispatch)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.from_ref != '' }}
+        run: |
+          python3 packaging/generate-changelog.py \
+            --from "${{ inputs.from_ref }}" \
+            --to "${{ inputs.to_ref }}" \
+            --title "${{ inputs.title }}" \
+            --output RELEASE_NOTES.md
+
+      - name: Save tag release notes
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.from_ref == '' }}
+        env:
+          CLIFF_NOTES: ${{ steps.cliff.outputs.content }}
+        run: |
+          printf '%s\n' "$CLIFF_NOTES" > RELEASE_NOTES.md
+
+      - name: Publish preview to Job Summary
+        run: |
+          {
+            echo "# Automated Changelog Preview"
+            echo ""
+            cat RELEASE_NOTES.md
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload changelog artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-changelog
+          path: |
+            DESKTOP_CHANGELOG.md
+            RELEASE_NOTES.md
+          retention-days: 30

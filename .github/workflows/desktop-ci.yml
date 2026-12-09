@@ -62,9 +62,10 @@ jobs:
             sudo apt-get install -y -qq --no-install-recommends libgl1 libfontconfig1
           fi
 
-      - name: Check packaging shell scripts
+      - name: Check packaging shell and changelog scripts
         run: |
           bash -n packaging/linux/build-deb.sh packaging/linux/build-appimage.sh packaging/build-installer.sh
+          python3 -m py_compile packaging/generate-changelog.py
           sed \
             -e 's|__DIR_SETUP__|DIR=/opt/dsh-connect|' \
             -e 's|__LIB_DIR__|$DIR/lib|g' \
