@@ -41,5 +41,6 @@ Desktop.ini
 hs_err_pid*.log
 replay_pid*.log
 
-# Local release notes draft
+# Local release notes draft & agent workflow instructions
 /RELEASE_NOTES.md
+/AGENTS.md
