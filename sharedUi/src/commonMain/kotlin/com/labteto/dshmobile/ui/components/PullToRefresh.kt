@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.ui.theme.DsAnimations
 import com.labteto.dshmobile.ui.theme.DsTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -170,15 +171,33 @@ fun rememberPullToRefresh(
     // Once scrolling settles with no pointer pressed, synthesize a zero-velocity pre-fling so M3
     // triggers onRefresh() if latched or springs the partial ring cleanly back to hidden.
     LaunchedEffect(state, dispatcher) {
-        snapshotFlow { PullSettleState(state.distanceFraction, pointerPressed, phaseNow, scrollTick) }
-            .collectLatest { snap ->
-                if (snap.fraction > 0f && !snap.pressed && snap.phase == PullRefreshPhase.Idle) {
-                    delay(WHEEL_SETTLE_DELAY_MS)
-                    if (!pointerPressed && phaseNow == PullRefreshPhase.Idle && state.distanceFraction > 0f) {
+        var settleJob: Job? = null
+        snapshotFlow {
+            PullSettleState(
+                pulled = state.distanceFraction > 0f,
+                pressed = pointerPressed,
+                phase = phaseNow,
+                tick = scrollTick,
+            )
+        }.collectLatest { snap ->
+            if (snap.pulled && !snap.pressed && snap.phase == PullRefreshPhase.Idle) {
+                delay(WHEEL_SETTLE_DELAY_MS)
+                if (!pointerPressed &&
+                    phaseNow == PullRefreshPhase.Idle &&
+                    state.distanceFraction > 0f &&
+                    !state.isAnimating &&
+                    settleJob?.isActive != true
+                ) {
+                    // Launch on the outer LaunchedEffect scope so animation frame updates or
+                    // subsequent scroll ticks cannot cancel an in-flight pre-fling (otherwise
+                    // collectLatest aborts M3's animateToHidden() after a single frame and
+                    // re-waits WHEEL_SETTLE_DELAY_MS on every frame).
+                    settleJob = launch {
                         dispatcher.dispatchPreFling(Velocity.Zero)
                     }
                 }
             }
+        }
     }
 
     return PullToRefresh(
@@ -208,7 +227,7 @@ fun rememberPullToRefresh(
 }
 
 private data class PullSettleState(
-    val fraction: Float,
+    val pulled: Boolean,
     val pressed: Boolean,
     val phase: PullRefreshPhase,
     val tick: Int,
