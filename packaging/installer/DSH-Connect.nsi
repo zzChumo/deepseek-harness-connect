@@ -56,7 +56,7 @@ CRCCheck on
   !define LAUNCHER "app\runtime\bin\javaw.exe"
 !endif
 !ifndef LAUNCHER_ARGS
-  !define LAUNCHER_ARGS "-jar $\"$INSTDIR\app\app.jar$\""
+  !define LAUNCHER_ARGS "-Xms64m -Xmx768m -XX:+UseG1GC -XX:+UseStringDeduplication -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=60000 -XX:+G1PeriodicGCInvokesConcurrent -jar $\"$INSTDIR\app\app.jar$\""
 !endif
 !ifndef LAUNCHER_ICON
   !define LAUNCHER_ICON "app\DSH Mobile.exe"

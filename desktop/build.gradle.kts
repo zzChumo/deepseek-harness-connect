@@ -264,5 +264,15 @@ tasks.named("stageWindowsApp") { dependsOn(extractWindowsJre) }
 compose.desktop {
     application {
         mainClass = "com.labteto.dshmobile.desktop.MainKt"
+        jvmArgs(
+            "-Xms64m",
+            "-Xmx768m",
+            "-XX:+UseG1GC",
+            "-XX:+UseStringDeduplication",
+            "-XX:MinHeapFreeRatio=10",
+            "-XX:MaxHeapFreeRatio=30",
+            "-XX:G1PeriodicGCInterval=60000",
+            "-XX:+G1PeriodicGCInvokesConcurrent",
+        )
     }
 }

@@ -87,4 +87,18 @@ if [ -z "${DISPLAY:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
   fi
 fi
 
-exec "$JAVA_BIN" -XX:+UseG1GC --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED --add-opens java.desktop/sun.awt=ALL-UNNAMED --add-opens java.desktop/sun.awt.im=ALL-UNNAMED -Djava.awt.headless=false -cp "__LIB_DIR__/*" com.labteto.dshmobile.desktop.MainKt "$@"
+exec "$JAVA_BIN" \
+  -Xms64m \
+  -Xmx768m \
+  -XX:+UseG1GC \
+  -XX:+UseStringDeduplication \
+  -XX:MinHeapFreeRatio=10 \
+  -XX:MaxHeapFreeRatio=30 \
+  -XX:G1PeriodicGCInterval=60000 \
+  -XX:+G1PeriodicGCInvokesConcurrent \
+  --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED \
+  --add-opens java.desktop/sun.awt=ALL-UNNAMED \
+  --add-opens java.desktop/sun.awt.im=ALL-UNNAMED \
+  -Djava.awt.headless=false \
+  -cp "__LIB_DIR__/*" \
+  com.labteto.dshmobile.desktop.MainKt "$@"

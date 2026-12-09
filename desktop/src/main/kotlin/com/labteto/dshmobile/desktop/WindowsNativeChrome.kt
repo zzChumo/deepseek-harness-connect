@@ -137,17 +137,23 @@ internal object WindowsNativeChrome {
     private val rects = HitRects()
     private val hoverListener = AtomicReference<((Int) -> Unit)?>(null)
     private val childHooks = ConcurrentHashMap<Long, ChildHook>()
-    private val hitTestCount = AtomicInteger()
+    private val lastPostedHover = AtomicInteger(HTCLIENT)
     private val hitTestPointBuf = ThreadLocal.withInitial { Memory(8) }
     private val hitTestRectBuf = ThreadLocal.withInitial { Memory(16) }
+    private val monitorInfoBuf = ThreadLocal.withInitial { Memory(40) }
+    private val trackMouseEventBuf = ThreadLocal.withInitial {
+        Memory(if (Native.POINTER_SIZE == 8) 24L else 16L)
+    }
 
     private var user32: User32Ex? = null
     @Volatile private var hwnd: HWND? = null
     @Volatile private var ourProcPointer: Long = 0
     @Volatile private var originalProc: Long = 0
     @Volatile private var procRef: WndProc? = null
+    @Volatile private var childEnumProcRef: EnumWindowsProc? = null
     @Volatile private var installed = false
     @Volatile private var pressedButton = 0
+    @Volatile private var trackingNcLeave = false
 
     fun updateCaptionSize(width: Int, height: Int) {
         rects.captionWidth = width
@@ -297,10 +303,13 @@ internal object WindowsNativeChrome {
             WM_NCMOUSEMOVE -> {
                 val code = wParam.toInt()
                 postHover(code)
-                trackLeave(api, hwndArg)
+                if (!trackingNcLeave) {
+                    trackLeave(api, hwndArg)
+                }
             }
 
             WM_NCMOUSELEAVE -> {
+                trackingNcLeave = false
                 pressedButton = 0
                 postHover(HTCLIENT)
             }
@@ -311,7 +320,7 @@ internal object WindowsNativeChrome {
     private fun clampMaximizedRectToWorkArea(api: User32Ex, hwndArg: HWND, lParam: Long) {
         runCatching {
             val monitor = api.MonitorFromWindow(hwndArg, MONITOR_DEFAULTTONEAREST) ?: return
-            val info = Memory(40)
+            val info = monitorInfoBuf.get()
             info.clear()
             info.setInt(0, 40) // MONITORINFO.cbSize
             if (!api.GetMonitorInfoW(monitor, info)) return
@@ -324,50 +333,57 @@ internal object WindowsNativeChrome {
         }
     }
 
-    private fun hookChildren(api: User32Ex, parentHandle: HWND) {
-        runCatching {
-            val enumProc = object : EnumWindowsProc {
-                override fun callback(childHwnd: HWND, lParam: Long): Boolean {
-                    val key = Pointer.nativeValue(childHwnd.pointer)
-                    val existing = childHooks[key]
-                    if (existing != null) {
-                        val current = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
-                        if (current != existing.procPtr) {
-                            existing.originalProc.set(current)
-                            api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, existing.procPtr)
-                        }
-                        return true
+    private fun ensureChildEnumProc(api: User32Ex): EnumWindowsProc {
+        childEnumProcRef?.let { return it }
+        val proc = object : EnumWindowsProc {
+            override fun callback(childHwnd: HWND, lParam: Long): Boolean {
+                val parentHandle = hwnd ?: return false
+                val key = Pointer.nativeValue(childHwnd.pointer)
+                val existing = childHooks[key]
+                if (existing != null) {
+                    val current = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
+                    if (current != existing.procPtr) {
+                        existing.originalProc.set(current)
+                        api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, existing.procPtr)
                     }
-                    val origBefore = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
-                    val origRef = java.util.concurrent.atomic.AtomicLong(origBefore)
-                    val childProc = object : WndProc {
-                        override fun callback(cHwnd: HWND, msg: Int, wParam: Long, lParam: Long): Long {
-                            if (msg == WM_NCHITTEST) {
-                                val parentCode = hitTest(api, parentHandle, lParam)
-                                if (parentCode != HTCLIENT) {
-                                    return HTTRANSPARENT.toLong()
-                                }
-                            }
-                            val targetProc = origRef.get()
-                            return if (targetProc != 0L) {
-                                api.CallWindowProcW(targetProc, cHwnd, msg, wParam, lParam)
-                            } else {
-                                0L
-                            }
-                        }
-                    }
-                    val ptr = Pointer.nativeValue(CallbackReference.getFunctionPointer(childProc))
-                    val hook = ChildHook(childHwnd, childProc, ptr, origRef)
-                    childHooks[key] = hook
-                    val prev = api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, ptr)
-                    if (prev != 0L && prev != ptr) {
-                        origRef.set(prev)
-                    }
-                    DesktopRuntime.logEvent("native chrome: hooked child hwnd=0x${java.lang.Long.toHexString(key)}")
                     return true
                 }
+                val origBefore = api.GetWindowLongPtrW(childHwnd, GWLP_WNDPROC)
+                val origRef = java.util.concurrent.atomic.AtomicLong(origBefore)
+                val childProc = object : WndProc {
+                    override fun callback(cHwnd: HWND, msg: Int, wParam: Long, lParam: Long): Long {
+                        if (msg == WM_NCHITTEST) {
+                            val parentCode = hitTest(api, parentHandle, lParam)
+                            if (parentCode != HTCLIENT) {
+                                return HTTRANSPARENT.toLong()
+                            }
+                        }
+                        val targetProc = origRef.get()
+                        return if (targetProc != 0L) {
+                            api.CallWindowProcW(targetProc, cHwnd, msg, wParam, lParam)
+                        } else {
+                            0L
+                        }
+                    }
+                }
+                val ptr = Pointer.nativeValue(CallbackReference.getFunctionPointer(childProc))
+                val hook = ChildHook(childHwnd, childProc, ptr, origRef)
+                childHooks[key] = hook
+                val prev = api.SetWindowLongPtrW(childHwnd, GWLP_WNDPROC, ptr)
+                if (prev != 0L && prev != ptr) {
+                    origRef.set(prev)
+                }
+                DesktopRuntime.logEvent("native chrome: hooked child hwnd=0x${java.lang.Long.toHexString(key)}")
+                return true
             }
-            api.EnumChildWindows(parentHandle, enumProc, 0L)
+        }
+        childEnumProcRef = proc
+        return proc
+    }
+
+    private fun hookChildren(api: User32Ex, parentHandle: HWND) {
+        runCatching {
+            api.EnumChildWindows(parentHandle, ensureChildEnumProc(api), 0L)
         }.onFailure {
             DesktopRuntime.logEvent("native chrome: hookChildren failed ${it.message}")
         }
@@ -378,13 +394,15 @@ internal object WindowsNativeChrome {
             // TRACKMOUSEEVENT on x64: cbSize(4) + dwFlags(4) + hwndTrack(8) + dwHoverTime(4) + pad(4) = 24.
             val ptrSize = Native.POINTER_SIZE
             val cbSize = if (ptrSize == 8) 24 else 16
-            val track = Memory(cbSize.toLong())
+            val track = trackMouseEventBuf.get()
             track.clear()
             track.setInt(0, cbSize)
             track.setInt(4, TME_LEAVE or TME_NONCLIENT)
             track.setPointer(8, hwndArg.pointer)
             track.setInt((8 + ptrSize).toLong(), 0)
-            api.TrackMouseEvent(track)
+            if (api.TrackMouseEvent(track)) {
+                trackingNcLeave = true
+            }
         }
     }
 
@@ -419,18 +437,9 @@ internal object WindowsNativeChrome {
             val maximize = rects.maximize
             val minimize = rects.minimize
             if (cy in 0 until rects.captionHeight) {
-                if (close != null && close.contains(cx, cy)) {
-                    logHitTest(HTCLOSE, cx, cy)
-                    return HTCLOSE
-                }
-                if (maximize != null && maximize.contains(cx, cy)) {
-                    logHitTest(HTMAXBUTTON, cx, cy)
-                    return HTMAXBUTTON
-                }
-                if (minimize != null && minimize.contains(cx, cy)) {
-                    logHitTest(HTMINBUTTON, cx, cy)
-                    return HTMINBUTTON
-                }
+                if (close != null && close.contains(cx, cy)) return HTCLOSE
+                if (maximize != null && maximize.contains(cx, cy)) return HTMAXBUTTON
+                if (minimize != null && minimize.contains(cx, cy)) return HTMINBUTTON
             }
 
             // 2. Native resize borders when not maximised.
@@ -450,17 +459,11 @@ internal object WindowsNativeChrome {
                     onBottom -> HTBOTTOM
                     else -> 0
                 }
-                if (borderCode != 0) {
-                    logHitTest(borderCode, cx, cy)
-                    return borderCode
-                }
+                if (borderCode != 0) return borderCode
             }
 
             // 3. Caption drag strip.
-            if (cy in 0 until rects.captionHeight) {
-                logHitTest(HTCAPTION, cx, cy)
-                return HTCAPTION
-            }
+            if (cy in 0 until rects.captionHeight) return HTCAPTION
 
             return HTCLIENT
         }.onFailure {
@@ -470,7 +473,7 @@ internal object WindowsNativeChrome {
     }
 
     /** AWT/Skiko can re-create peers or child canvases; keep our hooks attached. */
-    fun ensureHook() {
+    fun ensureHook(forceEnumChildren: Boolean = false) {
         if (!installed) return
         runCatching {
             val api = user32 ?: return
@@ -482,8 +485,24 @@ internal object WindowsNativeChrome {
                 api.SetWindowLongPtrW(handle, GWLP_WNDPROC, ourProcPointer)
                 DesktopRuntime.logEvent("native chrome: parent window procedure re-attached")
             }
-            childHooks.entries.removeIf { !api.IsWindow(it.value.hwnd) }
-            hookChildren(api, handle)
+            var needsChildEnum = forceEnumChildren || childHooks.isEmpty()
+            val iter = childHooks.entries.iterator()
+            while (iter.hasNext()) {
+                val hook = iter.next().value
+                if (!api.IsWindow(hook.hwnd)) {
+                    iter.remove()
+                    needsChildEnum = true
+                } else {
+                    val childProc = api.GetWindowLongPtrW(hook.hwnd, GWLP_WNDPROC)
+                    if (childProc != hook.procPtr) {
+                        hook.originalProc.set(childProc)
+                        api.SetWindowLongPtrW(hook.hwnd, GWLP_WNDPROC, hook.procPtr)
+                    }
+                }
+            }
+            if (needsChildEnum) {
+                hookChildren(api, handle)
+            }
         }.onFailure {
             DesktopRuntime.logEvent("native chrome: ensureHook failed ${it.message}")
         }
@@ -522,14 +541,8 @@ internal object WindowsNativeChrome {
         }
     }
 
-    private fun logHitTest(code: Int, x: Int, y: Int) {
-        val count = hitTestCount.incrementAndGet()
-        if (count <= 60 || count % 500 == 0) {
-            DesktopRuntime.logEvent("native chrome: hitTest code=$code at $x,$y (#$count)")
-        }
-    }
-
     private fun postHover(code: Int) {
+        if (lastPostedHover.getAndSet(code) == code) return
         val listener = hoverListener.get() ?: return
         EventQueue.invokeLater { runCatching { listener(code) } }
     }

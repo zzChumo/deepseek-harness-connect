@@ -21,8 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -99,7 +101,7 @@ internal fun WindowChrome(
             mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
         }
         var normalBounds by remember { mutableStateOf<Rectangle?>(null) }
-        var nativeHoverCode by remember { mutableStateOf(WindowsNativeChrome.HTCLIENT) }
+        val nativeHoverCode = remember { mutableIntStateOf(WindowsNativeChrome.HTCLIENT) }
         val captionHeight = 42.dp
 
         fun applyLinuxUnmaximize(target: Rectangle) {
@@ -212,12 +214,14 @@ internal fun WindowChrome(
                 }
             }
             val stateListener = java.awt.event.WindowStateListener { event ->
+                if (isWindows) WindowsNativeChrome.ensureHook(forceEnumChildren = false)
                 val isMax = (isWindows && WindowsNativeChrome.isMaximized()) ||
                     (event.newState and Frame.MAXIMIZED_BOTH != 0)
                 maximized = isMax
             }
             val componentListener = object : java.awt.event.ComponentAdapter() {
                 private fun syncBounds() {
+                    if (isWindows) WindowsNativeChrome.ensureHook(forceEnumChildren = false)
                     val work = WindowBounds.currentWorkArea(window)
                     val extMax = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
                         (isWindows && WindowsNativeChrome.isMaximized())
@@ -251,7 +255,7 @@ internal fun WindowChrome(
         // in the loop), so the glyph, DWM corners and layout state follow the system.
         LaunchedEffect(window) {
             if (!isWindows) return@LaunchedEffect
-            WindowsNativeChrome.setHoverListener { code -> nativeHoverCode = code }
+            WindowsNativeChrome.setHoverListener { code -> nativeHoverCode.intValue = code }
             // Wait briefly for Skiko's child HWND to attach, then install both parent and child hooks.
             kotlinx.coroutines.delay(100)
             val ok = WindowsNativeChrome.install(window)
@@ -260,13 +264,14 @@ internal fun WindowChrome(
                 runCatching { window.undecoratedResizerThickness = 0.dp }
             }
             DesktopRuntime.logEvent("native chrome: install result=$ok")
+            // Low-frequency fallback watchdog (2s) in case Skiko recreates a peer/child HWND
+            // without triggering a window state/component event.
             while (true) {
-                // AWT/Skiko can re-create peers or child canvases; keep the hooks attached.
-                WindowsNativeChrome.ensureHook()
+                kotlinx.coroutines.delay(2_000)
+                WindowsNativeChrome.ensureHook(forceEnumChildren = false)
                 val nativeMaximized = WindowsNativeChrome.isMaximized() ||
                     (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
                 if (nativeMaximized != maximized) maximized = nativeMaximized
-                kotlinx.coroutines.delay(200)
             }
         }
 
@@ -370,7 +375,7 @@ private fun CaptionBar(
     onToggleMaximize: () -> Unit,
     onRestoreFromMaximized: (pointerX: Int, pointerY: Int) -> Unit,
     nativeChrome: Boolean,
-    nativeHoverCode: Int,
+    nativeHoverCode: State<Int>,
     onClose: () -> Unit,
 ) {
     val colors = DsTheme.colors
@@ -503,7 +508,7 @@ private fun CaptionButton(
     closeStyle: Boolean,
     onClick: () -> Unit,
     nativeChrome: Boolean = false,
-    nativeHoverCode: Int = 0,
+    nativeHoverCode: State<Int>? = null,
     hitCode: Int = 0,
 ) {
     val colors = DsTheme.colors
@@ -511,8 +516,9 @@ private fun CaptionButton(
     val interaction = remember { MutableInteractionSource() }
     val composeHovered by interaction.collectIsHoveredAsState()
     // With native chrome the caption is non-client, so Compose never sees the hover: the hit-test
-    // hook forwards which button the pointer is over.
-    val hovered = composeHovered || (nativeChrome && nativeHoverCode == hitCode)
+    // hook forwards which button the pointer is over. Reading nativeHoverCode.value here keeps
+    // hover recompositions isolated to the button instead of the whole WindowChrome.
+    val hovered = composeHovered || (nativeChrome && nativeHoverCode?.value == hitCode)
     val background = when {
         closeStyle && hovered -> Color(0xFFC42B1C)
         hovered -> colors.hover

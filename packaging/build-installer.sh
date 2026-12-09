@@ -54,7 +54,7 @@ if [[ -z ${LAUNCHER+x} ]]; then
   LAUNCHER='app\runtime\bin\javaw.exe'
 fi
 if [[ -z ${LAUNCHER_ARGS+x} ]]; then
-  LAUNCHER_ARGS='-jar $\"$INSTDIR\app\app.jar$\"'
+  LAUNCHER_ARGS='-Xms64m -Xmx768m -XX:+UseG1GC -XX:+UseStringDeduplication -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:G1PeriodicGCInterval=60000 -XX:+G1PeriodicGCInvokesConcurrent -jar $\"$INSTDIR\app\app.jar$\"'
 fi
 if [[ -z ${LAUNCHER_ICON+x} ]]; then
   LAUNCHER_ICON='app\DSH Mobile.exe'
