@@ -73,6 +73,24 @@ Packaging (see `packaging/README.md` and `docs/DESKTOP-020-PORT.md`):
 - When the owner asks to wait until another platform is verified first, hold the packaging step
   for all platforms and package them together once told.
 
+## Continuous Integration (GitHub Actions)
+
+Upstream Android/iOS workflows (`ci.yml`, `release.yml`) have been removed; this downstream port
+maintains two read-only (`permissions: contents: read`) GitHub Actions workflows:
+
+| workflow | file | triggers | what it does |
+| --- | --- | --- | --- |
+| **Desktop CI** | `.github/workflows/desktop-ci.yml` | `push` / `pull_request` on `dev` and `main` (path-filtered to `desktop/**`, `packaging/**`, `core/**`, `sharedUi/**`, `app/src/main/java/**`, Gradle config, and itself), plus `workflow_dispatch` | Runs on `ubuntu-latest` (Temurin JDK 17, Gradle 8.13). Checks packaging shell scripts (`bash -n` / `sh -n`) and `packaging/generate-changelog.py` (`py_compile`), runs `:desktop:compileKotlin :desktop:test :desktop:renderSmoke` with `-Pdsh.iosOnly=true`, and uploads `/tmp/dsh-desktop-smoke.png` + test reports as artifact `desktop-ci-outputs` (7-day retention). |
+| **Generate Changelog** | `.github/workflows/changelog.yml` | `push` of `v*` tags, plus `workflow_dispatch` (optional `from_ref`, `to_ref`, `title`) | Runs `orhun/git-cliff-action@v4` with `cliff.toml` (or `packaging/generate-changelog.py` for custom `workflow_dispatch` ranges), writes a preview to `$GITHUB_STEP_SUMMARY`, and uploads `DESKTOP_CHANGELOG.md` + `RELEASE_NOTES.md` as artifact `desktop-changelog` (30-day retention). |
+
+Key CI constraints:
+
+- **Read-only by design**: neither workflow builds installers/packages, commits back to the repo,
+  pushes via the GitHub API, or publishes GitHub Releases.
+- **No local trigger from packaging**: running local packaging scripts does not invoke CI; CI only
+  runs on GitHub after a `git push` (to `dev`, `main`, or a `v*` tag) or manual `workflow_dispatch`.
+- Keep `.github/workflows/ci.yml` and `.github/workflows/release.yml` absent when syncing downstream.
+
 ## Pushing code: git over HTTPS only, never the GitHub API
 
 - **Code never goes up through the GitHub API.** Commits, branches and tags are published with a
