@@ -1,9 +1,7 @@
 package com.labteto.dshmobile.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +29,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -82,11 +82,18 @@ fun DesktopOverlayHostScope(content: @Composable () -> Unit) {
                             .then(scrim)
                             .focusRequester(focusRequester)
                             .focusable()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                            )
+                            // Block pointer events from falling through to content below the
+                            // overlay without using `.clickable`, which installs a FocusTarget
+                            // that can steal focus from child SelectionContainers during drag
+                            // selection and break Ctrl+C copy inside WorkspacePanels/FullPreview.
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
                             .onKeyEvent { ev ->
                                 if (isTop && ev.type == KeyEventType.KeyDown && ev.key == Key.Escape) {
                                     entry.onDismiss()
