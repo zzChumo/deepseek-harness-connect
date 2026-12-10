@@ -25,17 +25,4 @@ object PortGuard {
     } catch (e: java.io.IOException) {
         false
     }
-
-    /** The port to offer after [port] was taken, matching upstream `RuntimePresentation.nextPort`. */
-    fun nextPort(port: Int): Int = if (port >= 65535) DEFAULT_PORT else port + 1
-
-    /** The first free port from [start] (inclusive) up to [limit] tries, or null. */
-    fun firstFreePort(start: Int, limit: Int = 32): Int? {
-        var port = start
-        repeat(limit) {
-            if (isPortFree(port)) return port
-            port = nextPort(port)
-        }
-        return null
-    }
 }

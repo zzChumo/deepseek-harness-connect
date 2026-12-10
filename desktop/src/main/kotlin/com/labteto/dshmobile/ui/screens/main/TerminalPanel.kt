@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -48,17 +50,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -71,14 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.labteto.dshmobile.R
-import com.labteto.dshmobile.core.wire.DshApiClient
-import com.labteto.dshmobile.core.wire.RemoteStreamException
-import com.labteto.dshmobile.core.wire.RemoteStreamMux
-import com.labteto.dshmobile.core.wire.TerminalInputLedger
-import com.labteto.dshmobile.core.wire.decodeFromJsonElement
 import com.labteto.dshmobile.core.wire.dto.TerminalCreateRequest
-import com.labteto.dshmobile.core.wire.dto.TerminalEnvironment
-import com.labteto.dshmobile.core.wire.dto.TerminalFrame
 import com.labteto.dshmobile.core.wire.dto.WebTerminalInfo
 import com.labteto.dshmobile.data.SessionStore
 import com.labteto.dshmobile.ui.components.DsButton
@@ -99,9 +85,7 @@ import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -112,14 +96,9 @@ internal object DesktopTerminalFocus {
     var active: Boolean = false
 }
 
-private sealed interface TerminalInputCommand {
-    data class Data(val text: String) : TerminalInputCommand
-    data class Resize(val cols: Int, val rows: Int) : TerminalInputCommand
-}
-
 /**
- * Full native Compose Desktop terminal panel backed by the harness `terminal/attach` duplex stream
- * (with `terminal/follow` legacy fallback and `terminal/retain` hold) and [DesktopTerminalEmulator].
+ * Native Compose Desktop terminal panel backed by [TerminalTransport], [DesktopTerminalEmulator],
+ * and [TerminalKeyMapper].
  */
 @Composable
 internal fun TerminalPanel(store: SessionStore, state: PanelState, modifier: Modifier) {
@@ -157,6 +136,16 @@ internal fun TerminalPanel(store: SessionStore, state: PanelState, modifier: Mod
         }
     }
 
+    fun createTerminal() = operation {
+        val api = store.apiForHost(key.host) ?: error(context.getString(R.string.common_offline))
+        val info = api.terminalCreate(
+            key.sessionId,
+            TerminalCreateRequest(UUID.randomUUID().toString(), 100, 30, state.shellPath),
+        ).requireValue()
+        state.selectedTerminal = info.id
+        refresh()
+    }
+
     LaunchedEffect(key) { operation { refresh() } }
     val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
@@ -190,17 +179,7 @@ internal fun TerminalPanel(store: SessionStore, state: PanelState, modifier: Mod
             DsIconButton(
                 icon = Icons.Filled.Add,
                 contentDescription = stringResource(R.string.terminal_new),
-                onClick = {
-                    operation {
-                        val api = store.apiForHost(key.host) ?: error(context.getString(R.string.common_offline))
-                        val info = api.terminalCreate(
-                            key.sessionId,
-                            TerminalCreateRequest(UUID.randomUUID().toString(), 100, 30, state.shellPath),
-                        ).requireValue()
-                        state.selectedTerminal = info.id
-                        refresh()
-                    }
-                },
+                onClick = ::createTerminal,
                 enabled = !busy,
                 tint = colors.accent,
             )
@@ -267,17 +246,7 @@ internal fun TerminalPanel(store: SessionStore, state: PanelState, modifier: Mod
                     EmptyHero(headline = stringResource(R.string.terminal_empty), subtitle = null, showPreview = false)
                     DsButton(
                         text = stringResource(R.string.terminal_new),
-                        onClick = {
-                            operation {
-                                val api = store.apiForHost(key.host) ?: error(context.getString(R.string.common_offline))
-                                val info = api.terminalCreate(
-                                    key.sessionId,
-                                    TerminalCreateRequest(UUID.randomUUID().toString(), 100, 30, state.shellPath),
-                                ).requireValue()
-                                state.selectedTerminal = info.id
-                                refresh()
-                            }
-                        },
+                        onClick = ::createTerminal,
                         enabled = !busy,
                         variant = DsButtonVariant.Primary,
                     )
@@ -366,7 +335,6 @@ private fun DesktopTerminalScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val connection by store.connectionState.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
     var reconnect by remember { mutableIntStateOf(0) }
     var info by remember { mutableStateOf(initial) }
     var writable by remember { mutableStateOf(false) }
@@ -382,7 +350,7 @@ private fun DesktopTerminalScreen(
         )
     }
     val focusRequester = remember { FocusRequester() }
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     val colors = DsTheme.colors
 
     DisposableEffect(input) {
@@ -414,7 +382,7 @@ private fun DesktopTerminalScreen(
             val api = store.apiForHost(key.host) ?: error(context.getString(R.string.common_offline))
             val mux = store.muxForHost(key.host) ?: error(context.getString(R.string.common_offline))
             val env = api.terminalEnvironment(key.sessionId).requireValue()
-            val attached = attachDuplex(
+            val attached = TerminalTransport.attachDuplex(
                 mux = mux,
                 api = api,
                 key = key,
@@ -431,7 +399,7 @@ private fun DesktopTerminalScreen(
                 gapMessage = context.getString(R.string.panel_changed),
             )
             if (!attached) {
-                followLegacy(
+                TerminalTransport.followLegacy(
                     mux = mux,
                     api = api,
                     key = key,
@@ -482,25 +450,19 @@ private fun DesktopTerminalScreen(
     }
 
     // Focus the terminal automatically when it becomes writable so the user can type right away.
-    LaunchedEffect(writable) {
-        if (writable) runCatching { focusRequester.requestFocus() }
+    // Wait briefly so tab-switch / create-button pointer release and layout settle first.
+    LaunchedEffect(initial.id, writable) {
+        if (writable) {
+            delay(60)
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
-    val rev = emulator.revision
-    val rendered = remember(rev, colors, focused, writable) {
-        emulator.render(
-            defaultFg = colors.labelPrimary,
-            defaultBg = colors.codeBlockBg,
-            cursorBg = colors.accent,
-            cursorFg = colors.onAccent,
-            showCursor = writable,
-        )
-    }
-
-    LaunchedEffect(rev) {
-        val nearBottom = scrollState.maxValue - scrollState.value <= 120
-        if (nearBottom || rendered.isAltScreen) {
-            scrollState.scrollTo(scrollState.maxValue)
+    // Coalesce burst terminal output to ~40 fps while preserving 0 ms latency for interactive typing.
+    LaunchedEffect(emulator) {
+        for (unit in emulator.updates) {
+            emulator.publishRevision()
+            delay(24)
         }
     }
 
@@ -557,30 +519,47 @@ private fun DesktopTerminalScreen(
                 .clip(DsShapes.code)
                 .background(colors.codeBlockBg)
                 .border(1.dp, if (focused) colors.accent else colors.borderL1, DsShapes.code)
-                .focusRequester(focusRequester)
-                .onFocusChanged {
-                    focused = it.isFocused
-                    DesktopTerminalFocus.active = it.isFocused
-                }
-                .focusable()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press) {
-                                runCatching { focusRequester.requestFocus() }
-                            }
-                        }
-                    }
-                }
                 .onPreviewKeyEvent { event ->
-                    handleTerminalKeyEvent(
+                    val handled = TerminalKeyMapper.handleKeyEvent(
                         event = event,
                         writable = writable,
                         onCopy = { clipboard.setText(AnnotatedString(emulator.plainText())) },
                         onPaste = { pasteFromClipboard() },
                         onSend = { sendInput(it) },
                     )
+                    if (handled) runCatching { focusRequester.requestFocus() }
+                    handled
+                }
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    focused = it.hasFocus
+                    DesktopTerminalFocus.active = it.hasFocus
+                }
+                .focusable()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        var pressPos: androidx.compose.ui.geometry.Offset? = null
+                        while (true) {
+                            // Observe on Final pass (after child SelectionContainer's Main pass) so
+                            // clicking anywhere inside the terminal keeps keyboard focus here.
+                            val event = awaitPointerEvent(PointerEventPass.Final)
+                            when (event.type) {
+                                PointerEventType.Press -> {
+                                    pressPos = event.changes.firstOrNull()?.position
+                                    runCatching { focusRequester.requestFocus() }
+                                }
+                                PointerEventType.Release -> {
+                                    val start = pressPos
+                                    val end = event.changes.firstOrNull()?.position
+                                    pressPos = null
+                                    val isClick = start == null || end == null || (end - start).getDistance() < 8f
+                                    if (isClick) {
+                                        runCatching { focusRequester.requestFocus() }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(horizontal = DsSpacing.small, vertical = DsSpacing.xsmall),
         ) {
@@ -601,23 +580,12 @@ private fun DesktopTerminalScreen(
                 }
             }
 
-            SelectionContainer {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState),
-                ) {
-                    rendered.lines.forEach { line ->
-                        Text(
-                            text = line,
-                            style = textStyle,
-                            color = colors.labelPrimary,
-                            softWrap = false,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            TerminalViewport(
+                emulator = emulator,
+                listState = listState,
+                textStyle = textStyle,
+                writable = writable,
+            )
         }
 
         TerminalKeyRow(
@@ -632,116 +600,51 @@ private fun DesktopTerminalScreen(
     }
 }
 
-private fun handleTerminalKeyEvent(
-    event: KeyEvent,
+@Composable
+private fun TerminalViewport(
+    emulator: DesktopTerminalEmulator,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    textStyle: androidx.compose.ui.text.TextStyle,
     writable: Boolean,
-    onCopy: () -> Unit,
-    onPaste: () -> Unit,
-    onSend: (String) -> Unit,
-): Boolean {
-    if (event.type != KeyEventType.KeyDown) return false
-    val ctrl = event.isCtrlPressed
-    val shift = event.isShiftPressed
-    val alt = event.isAltPressed
-    val meta = event.isMetaPressed
-
-    // Ctrl+Shift+C copies visible terminal buffer; Ctrl+Shift+V / Ctrl+V pastes.
-    if (ctrl && shift && !alt && !meta && event.key == Key.C) {
-        onCopy()
-        return true
-    }
-    if (((ctrl && shift) || (ctrl && !alt && !meta)) && event.key == Key.V) {
-        if (writable) onPaste()
-        return true
+) {
+    val colors = DsTheme.colors
+    val rev = emulator.revision
+    val rendered = remember(rev, colors, writable) {
+        emulator.render(
+            defaultFg = colors.labelPrimary,
+            defaultBg = colors.codeBlockBg,
+            cursorBg = colors.accent,
+            cursorFg = colors.onAccent,
+            showCursor = writable,
+        )
     }
 
-    if (!writable) return false
-
-    // Special non-character keys first.
-    val mapped = when (event.key) {
-        Key.Enter, Key.NumPadEnter -> "\r"
-        Key.Backspace -> "\u007F"
-        Key.Tab -> if (shift) "\u001B[Z" else "\t"
-        Key.Escape -> "\u001B"
-        Key.DirectionUp -> "\u001B[A"
-        Key.DirectionDown -> "\u001B[B"
-        Key.DirectionRight -> "\u001B[C"
-        Key.DirectionLeft -> "\u001B[D"
-        Key.MoveHome -> "\u001B[H"
-        Key.MoveEnd -> "\u001B[F"
-        Key.PageUp -> "\u001B[5~"
-        Key.PageDown -> "\u001B[6~"
-        Key.Delete -> "\u001B[3~"
-        Key.Insert -> "\u001B[2~"
-        Key.F1 -> "\u001BOP"
-        Key.F2 -> "\u001BOQ"
-        Key.F3 -> "\u001BOR"
-        Key.F4 -> "\u001BOS"
-        Key.F5 -> "\u001B[15~"
-        Key.F6 -> "\u001B[17~"
-        Key.F7 -> "\u001B[18~"
-        Key.F8 -> "\u001B[19~"
-        Key.F9 -> "\u001B[20~"
-        Key.F10 -> "\u001B[21~"
-        Key.F11 -> "\u001B[23~"
-        Key.F12 -> "\u001B[24~"
-        else -> null
-    }
-    if (mapped != null) {
-        onSend(mapped)
-        return true
-    }
-
-    // Ctrl+<letter> control codes (Ctrl+A = 0x01 .. Ctrl+Z = 0x1A).
-    if (ctrl && !alt && !meta) {
-        val ctrlByte = ctrlKeyToAscii(event.key)
-        if (ctrlByte != null) {
-            onSend(ctrlByte.toChar().toString())
-            return true
+    LaunchedEffect(rev, rendered.lines.size) {
+        val total = rendered.lines.size
+        if (total <= 0) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        val nearBottom = total - 1 - lastVisible <= 6
+        if (nearBottom || rendered.isAltScreen) {
+            listState.scrollToItem(total - 1)
         }
     }
 
-    // Printable Unicode character (including Shift / IME / UTF-8).
-    val cp = event.utf16CodePoint
-    if (!ctrl && !meta && cp >= 0x20 && cp != 0xFFFF) {
-        val text = String(Character.toChars(cp))
-        onSend(if (alt) "\u001B$text" else text)
-        return true
+    SelectionContainer {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            itemsIndexed(rendered.lines, key = { index, _ -> index }) { _, line ->
+                Text(
+                    text = line,
+                    style = textStyle,
+                    color = colors.labelPrimary,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
+        }
     }
-    return false
-}
-
-private fun ctrlKeyToAscii(key: Key): Int? = when (key) {
-    Key.A -> 1
-    Key.B -> 2
-    Key.C -> 3
-    Key.D -> 4
-    Key.E -> 5
-    Key.F -> 6
-    Key.G -> 7
-    Key.H -> 8
-    Key.I -> 9
-    Key.J -> 10
-    Key.K -> 11
-    Key.L -> 12
-    Key.M -> 13
-    Key.N -> 14
-    Key.O -> 15
-    Key.P -> 16
-    Key.Q -> 17
-    Key.R -> 18
-    Key.S -> 19
-    Key.T -> 20
-    Key.U -> 21
-    Key.V -> 22
-    Key.W -> 23
-    Key.X -> 24
-    Key.Y -> 25
-    Key.Z -> 26
-    Key.LeftBracket -> 27
-    Key.Backslash -> 28
-    Key.RightBracket -> 29
-    else -> null
 }
 
 @Composable
@@ -809,178 +712,5 @@ private fun TerminalKey(
         Box(Modifier.padding(horizontal = DsSpacing.medium), contentAlignment = Alignment.Center) {
             Text(label, style = DsType.mono12, maxLines = 1)
         }
-    }
-}
-
-private val NO_DUPLEX = setOf(
-    "gateway/method-unavailable",
-    "gateway/invocation-unavailable",
-    "gateway/arguments-invalid",
-    "capability-unavailable",
-)
-
-private suspend fun attachDuplex(
-    mux: RemoteStreamMux,
-    api: DshApiClient,
-    key: ComposerKey,
-    terminal: WebTerminalInfo,
-    env: TerminalEnvironment,
-    emulator: DesktopTerminalEmulator,
-    input: Channel<TerminalInputCommand>,
-    onFrame: (TerminalFrame, Boolean?) -> Unit,
-    onInputRefused: () -> Unit,
-    gapMessage: String,
-): Boolean = coroutineScope {
-    val stream = mux.open("terminal/attach", api.terminalAttachArgs(key.sessionId, terminal.id))
-    val ledger = TerminalInputLedger(env.maxInputBytes, env.maxBufferedBytes)
-    var writable = false
-    var cols = terminal.cols
-    var rows = terminal.rows
-    fun flush() {
-        if (!writable) return
-        for (command in ledger.drain()) {
-            if (!stream.send(command)) error(gapMessage)
-        }
-    }
-    var pump: Job? = null
-    try {
-        var outputSequence: Long? = null
-        while (true) {
-            val raw = try {
-                stream.receive()
-            } catch (e: RemoteStreamException) {
-                if (outputSequence == null && !e.carrier && e.error.code in NO_DUPLEX) return@coroutineScope false
-                throw e
-            } ?: break
-            val frame = decodeFromJsonElement(TerminalFrame.serializer(), raw)
-            when (frame.type) {
-                "snapshot" -> {
-                    outputSequence = frame.sequence
-                    ledger.window = frame.inputWindow
-                    frame.info?.let {
-                        cols = it.cols
-                        rows = it.rows
-                    }
-                    writable = frame.writable == true && frame.info?.state == "running"
-                    onFrame(frame, frame.writable == true)
-                    emulator.resetAndWrite(cols, rows, frame.screen.orEmpty())
-                    if (pump == null) {
-                        pump = launch {
-                            for (command in input) {
-                                if (!writable) continue
-                                val accepted = when (command) {
-                                    is TerminalInputCommand.Data -> ledger.write(command.text)
-                                    is TerminalInputCommand.Resize -> {
-                                        val c = command.cols.coerceIn(2, env.maxCols)
-                                        val r = command.rows.coerceIn(1, env.maxRows)
-                                        if (c == cols && r == rows) {
-                                            true
-                                        } else {
-                                            ledger.resize(c, r).also { ok ->
-                                                if (ok) {
-                                                    cols = c
-                                                    rows = r
-                                                    emulator.resize(c, r)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (!accepted) onInputRefused() else flush()
-                            }
-                        }
-                    }
-                }
-                "output" -> {
-                    val next = frame.sequence ?: error(gapMessage)
-                    val previous = outputSequence ?: error(gapMessage)
-                    if (next != previous + 1) error(gapMessage)
-                    outputSequence = next
-                    emulator.write(frame.data.orEmpty())
-                }
-                "state" -> {
-                    writable = frame.writable == true && frame.info?.state == "running"
-                    onFrame(frame, frame.writable == true)
-                    flush()
-                }
-                "ack" -> {
-                    if (!ledger.acknowledge(frame.sequence ?: -1)) error(gapMessage)
-                    if (frame.refusal != null) {
-                        writable = false
-                        onFrame(frame, false)
-                    }
-                    flush()
-                }
-            }
-        }
-        true
-    } finally {
-        pump?.cancel()
-        stream.cancel()
-    }
-}
-
-private suspend fun followLegacy(
-    mux: RemoteStreamMux,
-    api: DshApiClient,
-    key: ComposerKey,
-    terminal: WebTerminalInfo,
-    attachmentId: String,
-    env: TerminalEnvironment,
-    emulator: DesktopTerminalEmulator,
-    input: Channel<TerminalInputCommand>,
-    onFrame: (TerminalFrame) -> Unit,
-    isWritable: () -> Boolean,
-    onInputFailed: (String?) -> Unit,
-    gapMessage: String,
-    tooLargeMessage: String,
-) = coroutineScope {
-    val pump = launch {
-        for (command in input) {
-            if (!isWritable()) continue
-            try {
-                when (command) {
-                    is TerminalInputCommand.Data -> {
-                        if (command.text.toByteArray(Charsets.UTF_8).size > env.maxInputBytes) {
-                            error(tooLargeMessage)
-                        }
-                        api.terminalWrite(key.sessionId, terminal.id, attachmentId, command.text).requireValue()
-                    }
-                    is TerminalInputCommand.Resize -> {
-                        val c = command.cols.coerceIn(2, env.maxCols)
-                        val r = command.rows.coerceIn(1, env.maxRows)
-                        api.terminalResize(key.sessionId, terminal.id, attachmentId, c, r).requireValue()
-                        emulator.resize(c, r)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onInputFailed(e.message)
-            }
-        }
-    }
-    try {
-        var sequence: Long? = null
-        mux.openStream("terminal/follow", api.terminalFollowArgs(key.sessionId, terminal.id, attachmentId)).collect { raw ->
-            val frame = decodeFromJsonElement(TerminalFrame.serializer(), raw)
-            when (frame.type) {
-                "snapshot" -> {
-                    sequence = frame.sequence
-                    val c = frame.info?.cols ?: terminal.cols
-                    val r = frame.info?.rows ?: terminal.rows
-                    emulator.resetAndWrite(c, r, frame.screen.orEmpty())
-                }
-                "output" -> {
-                    val next = frame.sequence ?: error(gapMessage)
-                    if (sequence == null || next != sequence!! + 1) error(gapMessage)
-                    sequence = next
-                    emulator.write(frame.data.orEmpty())
-                }
-            }
-            onFrame(frame)
-        }
-    } finally {
-        pump.cancel()
     }
 }

@@ -11,20 +11,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -41,7 +41,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +58,6 @@ import com.labteto.dshmobile.ui.theme.ThemeCustomization
 import com.labteto.dshmobile.ui.theme.ThemePreference
 import com.labteto.dshmobile.ui.theme.resolveCustomAccent
 import java.awt.Frame
-import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 
 /**
@@ -95,26 +95,69 @@ internal fun WindowChrome(
         // caption's own drag/buttons still work. Nothing here is switched off by installing the
         // hook.
         val isWindows = JnaPlatform.isWindows()
+        val isLinux = JnaPlatform.isLinux()
         var nativeChromeInstalled by remember { mutableStateOf(false) }
         var maximized by remember {
             mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
         }
         var normalBounds by remember { mutableStateOf<Rectangle?>(null) }
-        var nativeHoverCode by remember { mutableStateOf(WindowsNativeChrome.HTCLIENT) }
+        val nativeHoverCode = remember { mutableIntStateOf(WindowsNativeChrome.HTCLIENT) }
         val captionHeight = 42.dp
+
+        fun applyLinuxUnmaximize(target: Rectangle) {
+            maximized = false
+            runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+            LinuxX11WindowMoveResize.setMaximized(window, false)
+            runCatching { window.bounds = target }
+            // GNOME/Mutter processes _NET_WM_STATE_REMOVE asynchronously over XWayland and can
+            // ignore an XMoveResizeWindow sent in the same frame; re-apply once Mutter finishes.
+            val timer = javax.swing.Timer(90) {
+                if (!maximized) {
+                    val work = WindowBounds.currentWorkArea(window)
+                    val stillFull = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                        (window.width >= work.width - 8 && window.height >= work.height - 8)
+                    if (stillFull) {
+                        runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+                        LinuxX11WindowMoveResize.setMaximized(window, false)
+                        runCatching { window.bounds = target }
+                    }
+                }
+            }
+            timer.isRepeats = false
+            timer.start()
+        }
 
         fun toggleMaximize() {
             // Windows: use the native maximise so the frame really is maximised (drag-restore,
-            // snap and the taskbar all agree); Linux keeps the work-area maximise below.
+            // snap and the taskbar all agree).
             if (isWindows && WindowsNativeChrome.toggleMaximize()) return
-            val environment = GraphicsEnvironment.getLocalGraphicsEnvironment()
-            if (!maximized) {
-                normalBounds = window.bounds
-                window.bounds = environment.maximumWindowBounds
+            val work = WindowBounds.currentWorkArea(window)
+            val currentlyMaximized = maximized ||
+                (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                (isLinux && window.width >= work.width - 8 && window.height >= work.height - 8)
+            if (!currentlyMaximized) {
+                val b = window.bounds
+                if (WindowBounds.isReasonableWindowedBounds(b, work)) {
+                    normalBounds = b
+                }
                 maximized = true
+                if (isLinux) {
+                    runCatching { window.extendedState = window.extendedState or Frame.MAXIMIZED_BOTH }
+                    if (!LinuxX11WindowMoveResize.setMaximized(window, true)) {
+                        runCatching { window.bounds = work }
+                    }
+                } else {
+                    window.bounds = work
+                }
             } else {
-                window.bounds = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
-                maximized = false
+                val target = WindowBounds.safeRestoredBounds(normalBounds, work)
+                if (isLinux) {
+                    applyLinuxUnmaximize(target)
+                } else {
+                    window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
+                    window.bounds = target
+                    maximized = false
+                }
             }
         }
 
@@ -122,23 +165,29 @@ internal fun WindowChrome(
         // restored window keeps the pointer over roughly the same relative spot on the caption,
         // the maximise glyph flips back to maximise, and the drag continues from there.
         fun restoreForDrag(pointerX: Int, pointerY: Int) {
-            if (!maximized) return
+            if (!maximized && (window.extendedState and Frame.MAXIMIZED_BOTH == 0)) return
             if (isWindows && WindowsNativeChrome.isMaximized()) {
                 WindowsNativeChrome.toggleMaximize()
             }
-            val restored = normalBounds ?: Rectangle(window.x, window.y, 1280, 902)
+            val work = WindowBounds.currentWorkArea(window)
+            val restored = WindowBounds.safeRestoredBounds(normalBounds, work)
             val width = window.width.takeIf { it > 0 } ?: 1
             val ratio = ((pointerX - window.x).toFloat() / width.toFloat()).coerceIn(0.03f, 0.97f)
             val captionOffset = (pointerY - window.y).coerceIn(0, 42)
-            window.bounds = restored
-            maximized = false
-            val placed = clampToScreens(
+            val placed = WindowBounds.clampToScreens(
                 pointerX - (restored.width * ratio).toInt(),
                 pointerY - captionOffset,
                 restored.width,
                 restored.height,
             )
-            window.setLocation(placed.x, placed.y)
+            val target = Rectangle(placed.x, placed.y, restored.width, restored.height)
+            if (isLinux) {
+                applyLinuxUnmaximize(target)
+            } else {
+                window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
+                window.bounds = target
+                maximized = false
+            }
         }
 
         // An undecorated window can end up without AWT keyboard focus, and a text field that has
@@ -149,8 +198,13 @@ internal fun WindowChrome(
         //
         // The focus listener logs a short stack with every gain, so a focus steal in the wild can
         // be attributed (AWT activation vs. one of this port's own calls).
-        LaunchedEffect(window) {
-            window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+        androidx.compose.runtime.DisposableEffect(window) {
+            DesktopWindowFocus.register(window)
+            val disposeXimBridge = LinuxXimSpotBridge.install(window)
+            val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
+            runCatching { window.minimumSize = minSize }
+
+            val focusListener = object : java.awt.event.WindowFocusListener {
                 override fun windowGainedFocus(event: java.awt.event.WindowEvent) {
                     DesktopRuntime.logEvent("window focus gained | ${focusCallSite()}")
                 }
@@ -158,12 +212,42 @@ internal fun WindowChrome(
                 override fun windowLostFocus(event: java.awt.event.WindowEvent) {
                     DesktopRuntime.logEvent("window focus lost")
                 }
-            })
-        }
-
-        androidx.compose.runtime.DisposableEffect(window) {
-            val disposeXimBridge = LinuxXimSpotBridge.install(window)
-            onDispose { disposeXimBridge() }
+            }
+            val stateListener = java.awt.event.WindowStateListener { event ->
+                if (isWindows) WindowsNativeChrome.ensureHook(forceEnumChildren = false)
+                val isMax = (isWindows && WindowsNativeChrome.isMaximized()) ||
+                    (event.newState and Frame.MAXIMIZED_BOTH != 0)
+                maximized = isMax
+            }
+            val componentListener = object : java.awt.event.ComponentAdapter() {
+                private fun syncBounds() {
+                    if (isWindows) WindowsNativeChrome.ensureHook(forceEnumChildren = false)
+                    val work = WindowBounds.currentWorkArea(window)
+                    val extMax = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
+                        (isWindows && WindowsNativeChrome.isMaximized())
+                    if (extMax) {
+                        maximized = true
+                    } else {
+                        val b = window.bounds
+                        if (WindowBounds.isReasonableWindowedBounds(b, work)) {
+                            normalBounds = b
+                            if (isLinux && maximized) maximized = false
+                        }
+                    }
+                }
+                override fun componentResized(e: java.awt.event.ComponentEvent?) = syncBounds()
+                override fun componentMoved(e: java.awt.event.ComponentEvent?) = syncBounds()
+            }
+            window.addWindowFocusListener(focusListener)
+            window.addWindowStateListener(stateListener)
+            window.addComponentListener(componentListener)
+            onDispose {
+                window.removeWindowFocusListener(focusListener)
+                window.removeWindowStateListener(stateListener)
+                window.removeComponentListener(componentListener)
+                disposeXimBridge()
+                DesktopWindowFocus.unregister(window)
+            }
         }
 
         // Windows: install the native hit-test hook and mirror the window's own maximise state
@@ -171,12 +255,7 @@ internal fun WindowChrome(
         // in the loop), so the glyph, DWM corners and layout state follow the system.
         LaunchedEffect(window) {
             if (!isWindows) return@LaunchedEffect
-            runCatching { window.minimumSize = java.awt.Dimension(900, 560) }
-            WindowsNativeChrome.setHoverListener { code -> nativeHoverCode = code }
-            window.addWindowStateListener {
-                maximized = WindowsNativeChrome.isMaximized() ||
-                    (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
-            }
+            WindowsNativeChrome.setHoverListener { code -> nativeHoverCode.intValue = code }
             // Wait briefly for Skiko's child HWND to attach, then install both parent and child hooks.
             kotlinx.coroutines.delay(100)
             val ok = WindowsNativeChrome.install(window)
@@ -185,13 +264,14 @@ internal fun WindowChrome(
                 runCatching { window.undecoratedResizerThickness = 0.dp }
             }
             DesktopRuntime.logEvent("native chrome: install result=$ok")
+            // Low-frequency fallback watchdog (2s) in case Skiko recreates a peer/child HWND
+            // without triggering a window state/component event.
             while (true) {
-                // AWT/Skiko can re-create peers or child canvases; keep the hooks attached.
-                WindowsNativeChrome.ensureHook()
+                kotlinx.coroutines.delay(2_000)
+                WindowsNativeChrome.ensureHook(forceEnumChildren = false)
                 val nativeMaximized = WindowsNativeChrome.isMaximized() ||
                     (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
                 if (nativeMaximized != maximized) maximized = nativeMaximized
-                kotlinx.coroutines.delay(200)
             }
         }
 
@@ -217,12 +297,14 @@ internal fun WindowChrome(
                             androidx.compose.ui.input.pointer.PointerEventPass.Initial
                         )
                         // Press only: a hover/move event must not be able to pull focus back to the
-                        // app while the person is typing in another window.
+                        // app while the person is typing in another window. Check both window focus
+                        // and AWT focusOwner so an undecorated frame whose inner SkiaLayer lost AWT
+                        // focus (e.g. after a native FileDialog) recovers keyboard input on click.
                         if (event.type == androidx.compose.ui.input.pointer.PointerEventType.Press &&
-                            !window.isFocused
+                            DesktopWindowFocus.needsKeyboardFocus(window)
                         ) {
                             DesktopRuntime.logEvent("pointer press requests window focus | ${focusCallSite()}")
-                            runCatching { window.requestFocus() }
+                            DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
                         }
                     }
                 }
@@ -274,33 +356,6 @@ private fun chromeThemeCustomization(): ThemeCustomization {
     }
 }
 
-/** The mouse position in AWT/screen coordinates, or null when no pointer is available (headless). */
-private fun screenPointer(): java.awt.Point? = runCatching {
-    java.awt.MouseInfo.getPointerInfo()?.location
-}.getOrNull()
-
-/**
- * Keeps at least [visibleMargin] pixels of the window inside the union of all screens, and the
- * caption's vertical band on-screen, so a drag can never make the window unreachable.
- */
-private fun clampToScreens(x: Int, y: Int, width: Int, height: Int): java.awt.Point {
-    val devices = runCatching {
-        java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
-    }.getOrNull().orEmpty()
-    if (devices.isEmpty()) return java.awt.Point(x, y)
-    var union = devices.first().defaultConfiguration.bounds
-    devices.drop(1).forEach { union = union.union(it.defaultConfiguration.bounds) }
-    val visibleMargin = 120
-    val minX = union.x - width + visibleMargin
-    val maxX = union.x + union.width - visibleMargin
-    val minY = union.y
-    val maxY = union.y + union.height - 40
-    return java.awt.Point(
-        x.coerceIn(minX, maxX),
-        y.coerceIn(minY, maxY),
-    )
-}
-
 /** Short call-site note for the focus log: who asked for the window to be activated. */
 private fun focusCallSite(): String = Thread.currentThread().stackTrace
     .drop(2)
@@ -309,6 +364,12 @@ private fun focusCallSite(): String = Thread.currentThread().stackTrace
 
 
 private enum class CaptionGlyph { Minimize, Maximize, Restore, Close }
+
+/**
+ * The Windows 11 window corner radius (`DWMWCP_ROUND`) in effective pixels. The caption's trailing
+ * inset uses it so a caption button's hover highlight can never reach the rounded window corner.
+ */
+private val WindowCornerRadius = 8.dp
 
 @Composable
 private fun CaptionBar(
@@ -320,7 +381,7 @@ private fun CaptionBar(
     onToggleMaximize: () -> Unit,
     onRestoreFromMaximized: (pointerX: Int, pointerY: Int) -> Unit,
     nativeChrome: Boolean,
-    nativeHoverCode: Int,
+    nativeHoverCode: State<Int>,
     onClose: () -> Unit,
 ) {
     val colors = DsTheme.colors
@@ -338,6 +399,8 @@ private fun CaptionBar(
     var startWindowX by remember { mutableStateOf(0) }
     var startWindowY by remember { mutableStateOf(0) }
     var pendingRestore by remember { mutableStateOf(false) }
+    var nativeMoveActive by remember { mutableStateOf(false) }
+    val isLinux = JnaPlatform.isLinux()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,14 +413,24 @@ private fun CaptionBar(
             .pointerInput(window) {
                 detectDragGestures(
                     onDragStart = {
-                        val pointer = screenPointer()
+                        nativeMoveActive = false
+                        if (isLinux && !currentMaximized &&
+                            LinuxX11WindowMoveResize.beginMoveResize(window, LinuxX11WindowMoveResize.MOVE)
+                        ) {
+                            nativeMoveActive = true
+                            return@detectDragGestures
+                        }
+                        val pointer = WindowBounds.screenPointer()
                         startPointerX = pointer?.x ?: 0
                         startPointerY = pointer?.y ?: 0
                         startWindowX = window.x
                         startWindowY = window.y
                         pendingRestore = currentMaximized
                     },
+                    onDragEnd = { nativeMoveActive = false },
+                    onDragCancel = { nativeMoveActive = false },
                     onDrag = { change, _ ->
+                        if (nativeMoveActive) return@detectDragGestures
                         change.consume()
                         if (pendingRestore) {
                             // First movement off a maximised caption: restore, then keep dragging
@@ -367,10 +440,10 @@ private fun CaptionBar(
                             startWindowX = window.x
                             startWindowY = window.y
                         }
-                        val pointer = screenPointer() ?: return@detectDragGestures
+                        val pointer = WindowBounds.screenPointer() ?: return@detectDragGestures
                         val targetX = startWindowX + (pointer.x - startPointerX)
                         val targetY = startWindowY + (pointer.y - startPointerY)
-                        val clamped = clampToScreens(targetX, targetY, window.width, window.height)
+                        val clamped = WindowBounds.clampToScreens(targetX, targetY, window.width, window.height)
                         if (window.x != clamped.x || window.y != clamped.y) {
                             window.setLocation(clamped.x, clamped.y)
                         }
@@ -393,7 +466,14 @@ private fun CaptionBar(
                     Modifier
                 }
             )
-            .padding(start = 22.dp),
+            // Windows 11 rounds the window itself (`DWMWCP_ROUND`, 8 effective pixels). A caption
+            // button sitting flush with the right edge has its hover highlight sliced by that mask:
+            // the close key's corners then read as a second, larger arc that is also cut flat,
+            // visibly unlike the two keys beside it. The end inset is exactly that radius, so the
+            // highlight's edge only touches the mask and never crosses it, and all three keys
+            // rasterise the same 6dp corners. Everywhere else (Linux, or Windows without the native
+            // hook) nothing rounds the window, so no inset is applied.
+            .padding(start = 22.dp, end = if (nativeChrome) WindowCornerRadius else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -441,15 +521,17 @@ private fun CaptionButton(
     closeStyle: Boolean,
     onClick: () -> Unit,
     nativeChrome: Boolean = false,
-    nativeHoverCode: Int = 0,
+    nativeHoverCode: State<Int>? = null,
     hitCode: Int = 0,
 ) {
     val colors = DsTheme.colors
+    val currentOnClick by rememberUpdatedState(onClick)
     val interaction = remember { MutableInteractionSource() }
     val composeHovered by interaction.collectIsHoveredAsState()
     // With native chrome the caption is non-client, so Compose never sees the hover: the hit-test
-    // hook forwards which button the pointer is over.
-    val hovered = composeHovered || (nativeChrome && nativeHoverCode == hitCode)
+    // hook forwards which button the pointer is over. Reading nativeHoverCode.value here keeps
+    // hover recompositions isolated to the button instead of the whole WindowChrome.
+    val hovered = composeHovered || (nativeChrome && nativeHoverCode?.value == hitCode)
     val background = when {
         closeStyle && hovered -> Color(0xFFC42B1C)
         hovered -> colors.hover
@@ -465,7 +547,7 @@ private fun CaptionButton(
             // the tap itself stays a plain gesture so the buttons show no ripple.
             .hoverable(interaction)
             .pointerInput(interaction) {
-                detectTapGestures(onTap = { onClick() })
+                detectTapGestures(onTap = { currentOnClick() })
             }
             .then(
                 if (nativeChrome) {
@@ -485,14 +567,12 @@ private fun CaptionButton(
                     Modifier
                 }
             )
-            .semantics(),
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         CaptionIcon(glyph, tint)
     }
 }
-
-private fun Modifier.semantics(): Modifier = this
 
 /** Window glyphs drawn to a common 10dp optical grid so the three buttons line up. */
 @Composable
@@ -542,102 +622,4 @@ private fun CaptionIcon(glyph: CaptionGlyph, color: Color) {
             }
         }
     }
-}
-
-private enum class Edge { Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
-
-@Composable
-private fun ResizeHandles(window: ComposeWindow, maximized: Boolean, modifier: Modifier = Modifier) {
-    // AWT window bounds (x, y, width, height) are in logical units (dp), matching window.minimumSize.
-    val minWidth = 900
-    val minHeight = 560
-    Box(modifier) {
-        Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(5.dp)
-            .resizeDrag(window, maximized, Edge.Left, minWidth, minHeight))
-        Box(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(5.dp)
-            .resizeDrag(window, maximized, Edge.Right, minWidth, minHeight))
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(5.dp)
-            .resizeDrag(window, maximized, Edge.Top, minWidth, minHeight))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp)
-            .resizeDrag(window, maximized, Edge.Bottom, minWidth, minHeight))
-        Box(Modifier.align(Alignment.TopStart).size(12.dp)
-            .resizeDrag(window, maximized, Edge.TopLeft, minWidth, minHeight))
-        Box(Modifier.align(Alignment.TopEnd).size(12.dp)
-            .resizeDrag(window, maximized, Edge.TopRight, minWidth, minHeight))
-        Box(Modifier.align(Alignment.BottomStart).size(12.dp)
-            .resizeDrag(window, maximized, Edge.BottomLeft, minWidth, minHeight))
-        Box(Modifier.align(Alignment.BottomEnd).size(12.dp)
-            .resizeDrag(window, maximized, Edge.BottomRight, minWidth, minHeight))
-    }
-}
-
-private fun Modifier.resizeDrag(
-    window: ComposeWindow,
-    maximized: Boolean,
-    edge: Edge,
-    minWidth: Int,
-    minHeight: Int,
-): Modifier = pointerInput(window, edge, maximized) {
-    var startX = 0
-    var startY = 0
-    var startW = 0
-    var startH = 0
-    var startPointerX = 0
-    var startPointerY = 0
-    var active = false
-    detectDragGestures(
-        onDragStart = {
-            // A maximised window has no meaningful edge to drag; require a restore first.
-            if (maximized) {
-                active = false
-                return@detectDragGestures
-            }
-            val pointer = screenPointer()
-            if (pointer == null) {
-                active = false
-                return@detectDragGestures
-            }
-            startX = window.x
-            startY = window.y
-            startW = window.width
-            startH = window.height
-            startPointerX = pointer.x
-            startPointerY = pointer.y
-            active = true
-        },
-        onDragEnd = { active = false },
-        onDragCancel = { active = false },
-        onDrag = { change, _ ->
-            if (maximized || !active) return@detectDragGestures
-            change.consume()
-            val pointer = screenPointer() ?: return@detectDragGestures
-            val dx = pointer.x - startPointerX
-            val dy = pointer.y - startPointerY
-            var x = startX
-            var y = startY
-            var w = startW
-            var h = startH
-            when (edge) {
-                Edge.Left, Edge.TopLeft, Edge.BottomLeft -> {
-                    w = (startW - dx).coerceAtLeast(minWidth)
-                    x = startX + (startW - w)
-                }
-                Edge.Right, Edge.TopRight, Edge.BottomRight -> {
-                    w = (startW + dx).coerceAtLeast(minWidth)
-                }
-                else -> Unit
-            }
-            when (edge) {
-                Edge.Top, Edge.TopLeft, Edge.TopRight -> {
-                    h = (startH - dy).coerceAtLeast(minHeight)
-                    y = startY + (startH - h)
-                }
-                Edge.Bottom, Edge.BottomLeft, Edge.BottomRight -> {
-                    h = (startH + dy).coerceAtLeast(minHeight)
-                }
-                else -> Unit
-            }
-            window.setBounds(x, y, w, h)
-        },
-    )
 }

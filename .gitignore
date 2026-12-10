@@ -40,3 +40,13 @@ Desktop.ini
 *~
 hs_err_pid*.log
 replay_pid*.log
+
+# Local release notes draft & agent workflow instructions
+/RELEASE_NOTES.md
+/AGENTS.md
+
+# Upstream Android/iOS workflows are not part of the desktop port: they are deleted on `dev`, and
+# ignoring them keeps a future upstream merge from silently reintroducing an Android APK build (or
+# anything else that publishes releases) into this repository.
+/.github/workflows/ci.yml
+/.github/workflows/release.yml

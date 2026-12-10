@@ -114,7 +114,3 @@ fun sandboxNoticeTarget(
     chosen: CommandPermission,
     offered: Collection<String>,
 ): String? = chosen.presetId.takeIf { onBuiltIn && it in offered }
-
-fun nextPort(current: Int): Int = if (current >= 65535) 3080 else current + 1
-
-fun termuxSectionStartsOpen(installed: Boolean): Boolean = false

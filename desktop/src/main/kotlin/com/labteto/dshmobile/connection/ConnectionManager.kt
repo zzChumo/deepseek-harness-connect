@@ -1,13 +1,8 @@
 package com.labteto.dshmobile.connection
 
-import com.labteto.dshmobile.ui.screens.connect.ConnectionLink
-import android.content.Context
-import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.labteto.dshmobile.core.wire.ConnectionLoop
 import com.labteto.dshmobile.core.wire.ConnectionState
 import com.labteto.dshmobile.core.wire.DshApiClient
-import com.labteto.dshmobile.core.wire.dto.HostDescription
 import com.labteto.dshmobile.core.wire.LoopConfig
 import com.labteto.dshmobile.core.wire.GenerationFailure
 import com.labteto.dshmobile.core.wire.HandshakeStep
@@ -18,7 +13,7 @@ import com.labteto.dshmobile.core.wire.RemoteStreamMux
 import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
 import com.labteto.dshmobile.core.wire.TransportFailure
 import com.labteto.dshmobile.core.wire.TransportFailures
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.labteto.dshmobile.desktop.DesktopRuntime
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -35,7 +30,6 @@ import javax.inject.Singleton
 
 @Singleton
 class ConnectionManager @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val clientFactory: HarnessClientFactory,
     private val hostsStore: HostsStore,
 ) : HarnessConnection {
@@ -100,7 +94,6 @@ class ConnectionManager @Inject constructor(
                 hasConnected = true,
                 connectedGeneration = genId,
             )
-            maybeStartService()
         }
 
         override fun onStateChange(state: ConnectionState) {
@@ -166,16 +159,26 @@ class ConnectionManager @Inject constructor(
             host = config,
             stage = ConnectStage.OpeningStreams,
         )
-        val builtApi = runCatching { clientFactory.clientFor(config) }
-            .onFailure { com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("clientFor failed: ${it.javaClass.simpleName}: ${it.message}") }
-            .getOrNull()
+        val builtResult = runCatching { clientFactory.clientFor(config) }
         if (sessionToken.get() != token) return
+        val builtApi = builtResult.getOrElse { error ->
+            DesktopRuntime.logEvent("clientFor failed: ${error.javaClass.simpleName}: ${error.message}")
+            activeHost = null
+            api = null
+            _state.value = ConnectionUiState(
+                phase = ConnectionPhase.DISCONNECTED,
+                host = config,
+                stage = ConnectStage.Idle,
+                failure = ConnectFailure.Other(error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName),
+            )
+            return
+        }
         api = builtApi
-        com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("api client ready=${api != null}")
+        DesktopRuntime.logEvent("api client ready")
         val newLoop = ConnectionLoop(muxFactory(config), sinksFor(token), LoopConfig())
         this.loop = newLoop
         newLoop.start()
-        com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("loop started")
+        DesktopRuntime.logEvent("loop started")
         hostsStore.upsertHost(config)
     }
 
@@ -188,7 +191,6 @@ class ConnectionManager @Inject constructor(
         api = null
         generation = null
         activeHost = null
-        stopService()
         _state.value = ConnectionUiState()
     }
 
@@ -203,14 +205,24 @@ class ConnectionManager @Inject constructor(
             // rotated or dropped while the app is backgrounded, and the credential is baked into the
             // client at construction. This is the path [KeepAliveWorker] takes, which is exactly
             // when that is most likely to have happened.
-            val rebuiltApi = runCatching { clientFactory.clientFor(host) }
-                .onFailure {
-                    com.labteto.dshmobile.desktop.DesktopRuntime.logEvent(
-                        "reconnectIfNeeded clientFor failed: ${it.javaClass.simpleName}: ${it.message}",
+            val rebuiltResult = runCatching { clientFactory.clientFor(host) }
+            if (sessionToken.get() != token) return@launch
+            val rebuiltApi = rebuiltResult.getOrElse { error ->
+                DesktopRuntime.logEvent(
+                    "reconnectIfNeeded clientFor failed: ${error.javaClass.simpleName}: ${error.message}",
+                )
+                api = null
+                _state.update {
+                    it.copy(
+                        phase = ConnectionPhase.DISCONNECTED,
+                        stage = ConnectStage.Idle,
+                        failure = ConnectFailure.Other(
+                            error.message?.takeIf { msg -> msg.isNotBlank() } ?: error.javaClass.simpleName,
+                        ),
                     )
                 }
-                .getOrNull()
-            if (sessionToken.get() != token) return@launch
+                return@launch
+            }
             api = rebuiltApi
             val newLoop = ConnectionLoop(muxFactory(host), sinksFor(token), LoopConfig())
             loop = newLoop
@@ -283,21 +295,4 @@ class ConnectionManager @Inject constructor(
             )
         }
     }
-
-    private fun maybeStartService() {
-        val settings = runBlockingRead { hostsStore.settingsOnce() }
-        if (settings.keepConnectedInBackground) startService()
-    }
-
-    private fun startService() {
-        val intent = Intent(context, ConnectionService::class.java)
-        ContextCompat.startForegroundService(context, intent)
-    }
-
-    private fun stopService() {
-        context.stopService(Intent(context, ConnectionService::class.java))
-    }
-
-    private fun <T> runBlockingRead(block: suspend () -> T): T =
-        kotlinx.coroutines.runBlocking { block() }
 }

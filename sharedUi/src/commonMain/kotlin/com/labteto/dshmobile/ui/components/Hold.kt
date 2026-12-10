@@ -6,7 +6,9 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import com.labteto.dshmobile.ui.components.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,7 +86,6 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
     val haptics = rememberDsHaptics()
     val currentOnHold by rememberUpdatedState(onHold)
     var pressed by remember { mutableStateOf(false) }
-    var lastPointerType by remember { mutableStateOf<PointerType?>(null) }
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
         animationSpec = DsAnimations.pressScale,
@@ -94,33 +95,41 @@ fun Modifier.holdable(label: String, enabled: Boolean = true, onHold: () -> Unit
         // A mouse's secondary button opens what a touch hold opens. First in the chain, so its
         // press is looked at before the hold gesture below sees it.
         .onSecondaryClick { currentOnHold() }
-        .trackPointerType { lastPointerType = it }
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
         }
         .pointerInput(Unit) {
-            detectTapGestures(
-                onPress = {
-                    if (lastPointerType == PointerType.Mouse) return@detectTapGestures
-                    // Waits out the first moments of a touch, so a drag that is really the start of a
-                    // scroll does not make every bubble it passes flinch.
-                    val released = withTimeoutOrNull(HOLD_FEEDBACK_DELAY_MS) { tryAwaitRelease() }
-                    if (released == null) {
-                        pressed = true
-                        try {
-                            tryAwaitRelease()
-                        } finally {
-                            pressed = false
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // Do not consume mouse presses: secondary click opens the hold menu on desktop,
+                // and leaving primary mouse presses unconsumed allows SelectionContainer drag selection.
+                if (down.type == PointerType.Mouse) return@awaitEachGesture
+                val longPressMs = viewConfiguration.longPressTimeoutMillis
+                val releasedQuickly = withTimeoutOrNull(HOLD_FEEDBACK_DELAY_MS) {
+                    waitForUpOrCancellation()
+                }
+                if (releasedQuickly != null) return@awaitEachGesture
+                pressed = true
+                try {
+                    val remaining = (longPressMs - HOLD_FEEDBACK_DELAY_MS).coerceAtLeast(1L)
+                    val upBeforeLong = withTimeoutOrNull(remaining) {
+                        waitForUpOrCancellation()
+                    }
+                    if (upBeforeLong == null) {
+                        // Still held past long-press timeout without moving past touch slop.
+                        val current = currentEvent.changes.firstOrNull { it.id == down.id }
+                        if (current != null && current.pressed && !current.isConsumed) {
+                            current.consume()
+                            haptics.longPress()
+                            currentOnHold()
+                            waitForUpOrCancellation()
                         }
                     }
-                },
-                onLongPress = {
-                    if (lastPointerType == PointerType.Mouse) return@detectTapGestures
-                    haptics.longPress()
-                    currentOnHold()
-                },
-            )
+                } finally {
+                    pressed = false
+                }
+            }
         }
         .semantics {
             onLongClick(label) {

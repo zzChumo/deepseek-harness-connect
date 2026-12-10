@@ -1,15 +1,20 @@
 package android.graphics
 
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.res.loadImageBitmap
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.SamplingMode
+import org.jetbrains.skia.Surface
 
 /**
  * The slice of Android's bitmap API the chat composer uses to inspect a picked image: a bounds
- * pass to learn the intrinsic size and media type, then a decode for the thumbnail. Both go
- * through Compose Desktop's own decoder (Skia first so WebP/PNG/JPEG/GIF all work).
+ * pass to learn the intrinsic size and media type, then a downsampled decode for the thumbnail.
+ * Both go through Skia in a single pass and respect `Options.inSampleSize` so 56dp thumbnails do
+ * not retain full-resolution 4K bitmaps in native memory.
  */
 class Bitmap internal constructor(val image: ImageBitmap, val width: Int, val height: Int) {
     enum class Config { ARGB_8888 }
@@ -28,25 +33,76 @@ object BitmapFactory {
         val bytes = if (offset == 0 && length == data.size) data else data.copyOfRange(offset, offset + length)
         if (opts != null) {
             opts.outMimeType = sniffMime(bytes)
-            val skiaOk = runCatching {
-                SkiaImage.makeFromEncoded(bytes).use { skiaImg ->
-                    opts.outWidth = skiaImg.width
-                    opts.outHeight = skiaImg.height
-                    true
+        }
+        val boundsOnly = opts?.inJustDecodeBounds == true
+        val sample = (opts?.inSampleSize ?: 1).coerceAtLeast(1)
+
+        var skiaDecoded = false
+        val skiaBitmap: Bitmap? = runCatching {
+            SkiaImage.makeFromEncoded(bytes).use { skiaImg ->
+                val origW = skiaImg.width
+                val origH = skiaImg.height
+                if (origW <= 0 || origH <= 0) return@use null
+                skiaDecoded = true
+                if (opts != null) {
+                    opts.outWidth = origW
+                    opts.outHeight = origH
                 }
-            }.getOrDefault(false)
-            if (!skiaOk) {
-                runCatching {
-                    ImageIO.read(ByteArrayInputStream(bytes))?.let { image ->
-                        opts.outWidth = image.width
-                        opts.outHeight = image.height
+                if (boundsOnly) return@use null
+                val composeBitmap = if (sample <= 1 || (origW <= 1 && origH <= 1)) {
+                    skiaImg.toComposeImageBitmap()
+                } else {
+                    val targetW = (origW / sample).coerceAtLeast(1)
+                    val targetH = (origH / sample).coerceAtLeast(1)
+                    Surface.makeRasterN32Premul(targetW, targetH).use { surface ->
+                        surface.canvas.drawImageRect(
+                            skiaImg,
+                            Rect.makeWH(origW.toFloat(), origH.toFloat()),
+                            Rect.makeWH(targetW.toFloat(), targetH.toFloat()),
+                            SamplingMode.LINEAR,
+                            null,
+                            true,
+                        )
+                        surface.makeImageSnapshot().use { snap -> snap.toComposeImageBitmap() }
+                    }
+                }
+                Bitmap(composeBitmap, composeBitmap.width, composeBitmap.height)
+            }
+        }.getOrNull()
+
+        if (boundsOnly) {
+            if (!skiaDecoded && opts != null) {
+                probeBoundsWithImageIo(bytes, opts)
+            }
+            return null
+        }
+        if (skiaBitmap != null) return skiaBitmap
+
+        // Fallback if Skia could not decode this format.
+        val image = runCatching { loadImageBitmap(ByteArrayInputStream(bytes)) }.getOrNull() ?: return null
+        if (opts != null && opts.outWidth < 0) {
+            opts.outWidth = image.width
+            opts.outHeight = image.height
+        }
+        return Bitmap(image, image.width, image.height)
+    }
+
+    private fun probeBoundsWithImageIo(bytes: ByteArray, opts: Options) {
+        runCatching {
+            ImageIO.createImageInputStream(ByteArrayInputStream(bytes))?.use { stream ->
+                val readers = ImageIO.getImageReaders(stream)
+                if (readers.hasNext()) {
+                    val reader = readers.next()
+                    try {
+                        reader.input = stream
+                        opts.outWidth = reader.getWidth(0)
+                        opts.outHeight = reader.getHeight(0)
+                    } finally {
+                        reader.dispose()
                     }
                 }
             }
         }
-        if (opts?.inJustDecodeBounds == true) return null
-        val image = runCatching { loadImageBitmap(ByteArrayInputStream(bytes)) }.getOrNull() ?: return null
-        return Bitmap(image, image.width, image.height)
     }
 
     /** Enough sniffing for the composer's "what did the user pick" check. */

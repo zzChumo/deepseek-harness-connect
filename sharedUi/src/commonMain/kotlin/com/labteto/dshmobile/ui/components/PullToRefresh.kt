@@ -27,8 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,13 +46,23 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.ui.theme.DsAnimations
 import com.labteto.dshmobile.ui.theme.DsTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -126,6 +139,21 @@ fun rememberPullToRefresh(
     val phaseNow by rememberUpdatedState(phase)
     val enabledNow by rememberUpdatedState(enabled)
     val refreshNow by rememberUpdatedState(onRefresh)
+    val dispatcher = remember { NestedScrollDispatcher() }
+    var pointerPressed by remember { mutableStateOf(false) }
+    var scrollTick by remember { mutableIntStateOf(0) }
+    val scrollObserver = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (available.y != 0f || consumed.y != 0f) scrollTick++
+                return Offset.Zero
+            }
+        }
+    }
 
     // The latch is felt before it is read: one tick as the ring closes under the finger. Pulling
     // while a read is already running (or while a row is held) must not tick.
@@ -137,21 +165,75 @@ fun rememberPullToRefresh(
             }
     }
 
+    // Material 3's PullToRefreshModifierNode only invokes onRefresh() / animateToHidden() inside
+    // nested-scroll onPreFling(). Desktop mouse-wheel and trackpad scrolling dispatch onPostScroll
+    // (filling the ring) without ever dispatching onPreFling(), leaving the ring stuck at the top.
+    // Once scrolling settles with no pointer pressed, synthesize a zero-velocity pre-fling so M3
+    // triggers onRefresh() if latched or springs the partial ring cleanly back to hidden.
+    LaunchedEffect(state, dispatcher) {
+        var settleJob: Job? = null
+        snapshotFlow {
+            PullSettleState(
+                pulled = state.distanceFraction > 0f,
+                pressed = pointerPressed,
+                phase = phaseNow,
+                tick = scrollTick,
+            )
+        }.collectLatest { snap ->
+            if (snap.pulled && !snap.pressed && snap.phase == PullRefreshPhase.Idle) {
+                delay(WHEEL_SETTLE_DELAY_MS)
+                if (!pointerPressed &&
+                    phaseNow == PullRefreshPhase.Idle &&
+                    state.distanceFraction > 0f &&
+                    !state.isAnimating &&
+                    settleJob?.isActive != true
+                ) {
+                    // Launch on the outer LaunchedEffect scope so animation frame updates or
+                    // subsequent scroll ticks cannot cancel an in-flight pre-fling (otherwise
+                    // collectLatest aborts M3's animateToHidden() after a single frame and
+                    // re-waits WHEEL_SETTLE_DELAY_MS on every frame).
+                    settleJob = launch {
+                        dispatcher.dispatchPreFling(Velocity.Zero)
+                    }
+                }
+            }
+        }
+    }
+
     return PullToRefresh(
         state = state,
-        modifier = Modifier.pullToRefresh(
-            isRefreshing = phase != PullRefreshPhase.Idle,
-            state = state,
-            enabled = enabled,
-            threshold = PullToRefreshDefaults.PositionalThreshold,
-            onRefresh = { refreshNow() },
-        ),
+        modifier = Modifier
+            .pullToRefresh(
+                isRefreshing = phase != PullRefreshPhase.Idle,
+                state = state,
+                enabled = enabled,
+                threshold = PullToRefreshDefaults.PositionalThreshold,
+                onRefresh = { refreshNow() },
+            )
+            .nestedScroll(scrollObserver, dispatcher)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        pointerPressed = event.changes.any { it.pressed }
+                    }
+                }
+            },
         followModifier = Modifier.offset {
             val travel = with(density) { FollowDistance.toPx() } * state.distanceFraction.coerceIn(0f, 1f)
             IntOffset(0, travel.roundToInt())
         },
     )
 }
+
+private data class PullSettleState(
+    val pulled: Boolean,
+    val pressed: Boolean,
+    val phase: PullRefreshPhase,
+    val tick: Int,
+)
+
+private const val WHEEL_SETTLE_DELAY_MS = 180L
 
 /**
  * The floating pill that follows the finger, drawn above the scrollable's top edge.

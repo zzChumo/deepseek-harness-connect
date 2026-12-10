@@ -111,23 +111,29 @@ private suspend fun pickSaveFile(title: String, suggestedName: String): File? = 
     var chosen: File? = null
     runCatching {
         SwingUtilities.invokeAndWait {
+            val owner = com.labteto.dshmobile.desktop.DesktopWindowFocus.activeFrame()
             val os = System.getProperty("os.name").orEmpty().lowercase()
             if ("win" in os || "mac" in os) {
-                val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
-                dialog.file = suggestedName
-                dialog.isVisible = true
-                val dir = dialog.directory
-                val file = dialog.file
-                if (dir != null && file != null) chosen = File(dir, file)
+                val dialog = FileDialog(owner, title, FileDialog.SAVE)
+                try {
+                    dialog.file = suggestedName
+                    dialog.isVisible = true
+                    val dir = dialog.directory
+                    val file = dialog.file
+                    if (dir != null && file != null) chosen = File(dir, file)
+                } finally {
+                    runCatching { dialog.dispose() }
+                }
             } else {
                 val chooser = JFileChooser().apply {
                     dialogTitle = title
                     selectedFile = File(suggestedName)
                 }
-                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                if (chooser.showSaveDialog(owner) == JFileChooser.APPROVE_OPTION) {
                     chosen = chooser.selectedFile
                 }
             }
+            com.labteto.dshmobile.desktop.DesktopWindowFocus.restoreAfterModalDialog(owner)
         }
     }
     chosen
