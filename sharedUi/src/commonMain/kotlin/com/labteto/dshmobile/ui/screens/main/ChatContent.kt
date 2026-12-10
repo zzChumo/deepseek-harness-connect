@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,6 +158,21 @@ fun ChatContent(
         goalRoundsStarted(conversation?.journal.orEmpty())
     }
     val attachments = composer.attachments
+    // Up and Down in the composer walk back through the reader's own prompts. The list is read when
+    // a key arrives rather than kept: a conversation is rebuilt on every frame of a turn, and the
+    // walk only ever happens between them.
+    val historyConversation by rememberUpdatedState(conversation)
+    val history = remember(composer.key) {
+        ComposerHistorySession(
+            entries = {
+                composerHistoryTexts(
+                    historyConversation?.nodes.orEmpty(),
+                    historyConversation?.running == true,
+                )
+            },
+            apply = { draft, caret -> composer.restore(draft, caret) },
+        )
+    }
 
     Surface(
         modifier = Modifier
@@ -432,6 +448,7 @@ fun ChatContent(
                         onPasteFiles = composerExtras.onPasteFiles,
                         onAttachFile = composerExtras.onAttachFile,
                         dictation = composerExtras.dictation,
+                        history = history,
                     )
 
                     // The footer belongs under the card it describes and stays there while the card
