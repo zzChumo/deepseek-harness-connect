@@ -1,3 +1,4 @@
+<p align="center"><img width="30%" src="https://harness.zzcm.fun/logo.png"></p>
 
 <h1 align="center">DSH Connect</h1>
 
