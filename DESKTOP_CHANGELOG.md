@@ -3,6 +3,28 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.25.3-Alpha] - 2026-12-12
+
+### Features
+
+- **sharedUi**: Walk the composer's message history with Up and Down ([`63dff99f`](https://github.com/zzChumo/deepseek-harness-connect/commit/63dff99f496892ca54a5003d9f71cdd67cca2bba))
+- **site**: Retarget the landing page to 0.25.2-Release ([`8583a548`](https://github.com/zzChumo/deepseek-harness-connect/commit/8583a548ee6014a88a8886b76cc3f40f20f93610))
+- **site**: Add a GAF-based landing page sample for the latest pre-release ([`5c7d4065`](https://github.com/zzChumo/deepseek-harness-connect/commit/5c7d4065960c75221dfb5dbfdcd17a10acad590b))
+
+### Bug Fixes
+
+- **ui,desktop**: Forward unconsumed top wheel pull-to-refresh, harden right-click, and log diagnostics ([`ff71a0b2`](https://github.com/zzChumo/deepseek-harness-connect/commit/ff71a0b24d41f81b995eb10dc53a4b249c72c186))
+
+### Documentation
+
+- **readme**: Take the centred logo from main ([`39a1d0ce`](https://github.com/zzChumo/deepseek-harness-connect/commit/39a1d0ce8ff7fab9fa66dc91e067e6457d027287))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5d9abb3f`](https://github.com/zzChumo/deepseek-harness-connect/commit/5d9abb3f5a4c71fa88cb6ed2055fe10879a57b90))
+
+### Miscellaneous
+
+- **desktop**: Add terminal cursor state diagnostic logging ([`8d3a84c0`](https://github.com/zzChumo/deepseek-harness-connect/commit/8d3a84c0e355a64b818a3e2620d7dbc951ae9be2))
+- **site**: Move the landing page to the pages branch ([`00d2dfc6`](https://github.com/zzChumo/deepseek-harness-connect/commit/00d2dfc66e3d7216d63847d96a5a3b9e069b26a8))
+
 ## [0.25.2-Release] - 2026-12-10
 
 ### Documentation
