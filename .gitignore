@@ -45,6 +45,15 @@ replay_pid*.log
 /RELEASE_NOTES.md
 /AGENTS.md
 
+# Packaging build environment: the downloaded Temurin JRE, the AppImage runtime, the sherpa-onnx
+# binaries and SenseVoice model (hundreds of MB), plus everything the packaging scripts produce.
+# `packaging/.gitignore` already covers these relative to that directory; repeating them here means
+# a checkout missing that file still cannot commit a 300 MB cache by accident.
+/packaging/cache/
+/packaging/out/
+/packaging/build/
+*.part
+
 # Upstream Android/iOS workflows are not part of the desktop port: they are deleted on `dev`, and
 # ignoring them keeps a future upstream merge from silently reintroducing an Android APK build (or
 # anything else that publishes releases) into this repository.
