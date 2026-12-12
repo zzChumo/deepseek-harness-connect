@@ -241,7 +241,40 @@ internal fun WindowChrome(
             window.addWindowFocusListener(focusListener)
             window.addWindowStateListener(stateListener)
             window.addComponentListener(componentListener)
+            val secondaryMouseLogger = java.awt.event.AWTEventListener { awtEvent ->
+                val me = awtEvent as? java.awt.event.MouseEvent ?: return@AWTEventListener
+                if (me.id != java.awt.event.MouseEvent.MOUSE_PRESSED &&
+                    me.id != java.awt.event.MouseEvent.MOUSE_RELEASED &&
+                    me.id != java.awt.event.MouseEvent.MOUSE_CLICKED
+                ) {
+                    return@AWTEventListener
+                }
+                val isSecondary = me.button == java.awt.event.MouseEvent.BUTTON3 ||
+                    me.isPopupTrigger ||
+                    (me.modifiersEx and java.awt.event.InputEvent.BUTTON3_DOWN_MASK) != 0
+                if (!isSecondary) return@AWTEventListener
+                val src = me.component ?: return@AWTEventListener
+                if (src !== window && javax.swing.SwingUtilities.getWindowAncestor(src) !== window) {
+                    return@AWTEventListener
+                }
+                val kind = when (me.id) {
+                    java.awt.event.MouseEvent.MOUSE_PRESSED -> "PRESSED"
+                    java.awt.event.MouseEvent.MOUSE_RELEASED -> "RELEASED"
+                    else -> "CLICKED"
+                }
+                val focusOwner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+                DesktopRuntime.logEvent(
+                    "[sec-awt] $kind btn=${me.button} mod=${me.modifiersEx} popup=${me.isPopupTrigger} " +
+                        "winFocused=${window.isFocused} focusOwner=${focusOwner?.javaClass?.simpleName} " +
+                        "src=${src.javaClass.simpleName} (${me.x},${me.y})",
+                )
+            }
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(
+                secondaryMouseLogger,
+                java.awt.AWTEvent.MOUSE_EVENT_MASK,
+            )
             onDispose {
+                runCatching { java.awt.Toolkit.getDefaultToolkit().removeAWTEventListener(secondaryMouseLogger) }
                 window.removeWindowFocusListener(focusListener)
                 window.removeWindowStateListener(stateListener)
                 window.removeComponentListener(componentListener)
@@ -304,7 +337,11 @@ internal fun WindowChrome(
                             DesktopWindowFocus.needsKeyboardFocus(window)
                         ) {
                             DesktopRuntime.logEvent("pointer press requests window focus | ${focusCallSite()}")
-                            DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
+                            // Defer to the next EDT turn so requesting AWT focus cannot mutate Swing
+                            // focus state synchronously while ComposeSceneMediator is mid-press.
+                            java.awt.EventQueue.invokeLater {
+                                DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
+                            }
                         }
                     }
                 }

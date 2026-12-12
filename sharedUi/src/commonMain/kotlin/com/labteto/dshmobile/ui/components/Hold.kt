@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -193,6 +194,10 @@ fun HoldMenu(
     preview: String? = null,
     monospacePreview: Boolean = false,
 ) {
+    DisposableEffect(Unit) {
+        DesktopDiagLog.log("hold-menu", "open actions=${actions.size} preview=${!preview.isNullOrBlank()}")
+        onDispose { DesktopDiagLog.log("hold-menu", "dispose") }
+    }
     val colors = DsTheme.colors
     DsBottomSheet(title = null, onDismiss = onDismiss, modifier = Modifier.testTag(HOLD_MENU_TAG)) {
         if (!preview.isNullOrBlank()) {

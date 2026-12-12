@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.labteto.dshmobile.data.SessionListRefresh
 import com.labteto.dshmobile.data.wallClockMillis
+import com.labteto.dshmobile.ui.components.DesktopDiagLog
 import com.labteto.dshmobile.ui.components.PullRefreshPhase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,8 +50,12 @@ internal class PullRefreshCycle(
      * landing at the same moment as the overflow menu's Refresh — only ever read once.
      */
     fun start() {
-        if (_phase.value != PullRefreshPhase.Idle) return
+        if (_phase.value != PullRefreshPhase.Idle) {
+            DesktopDiagLog.log("pull-refresh", "cycle-start-ignored phase=${_phase.value}")
+            return
+        }
         _phase.value = PullRefreshPhase.Refreshing
+        DesktopDiagLog.log("pull-refresh", "cycle-phase=Refreshing")
         scope.launch {
             val beganAt = now()
             val result = try {
@@ -66,12 +71,14 @@ internal class PullRefreshCycle(
                 SessionListRefresh.Done -> PullRefreshPhase.Done
                 is SessionListRefresh.Failed -> PullRefreshPhase.Failed
             }
+            DesktopDiagLog.log("pull-refresh", "cycle-phase=${_phase.value} spentMs=$spent")
             when (result) {
                 SessionListRefresh.Done -> onDone()
                 is SessionListRefresh.Failed -> onFailed(result.reason)
             }
             delay(resultHoldMs)
             _phase.value = PullRefreshPhase.Idle
+            DesktopDiagLog.log("pull-refresh", "cycle-phase=Idle")
         }
     }
 

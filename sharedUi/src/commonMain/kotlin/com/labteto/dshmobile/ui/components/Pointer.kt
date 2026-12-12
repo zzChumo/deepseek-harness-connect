@@ -19,8 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -93,6 +95,7 @@ fun Modifier.clickable(
  * the tree (the Initial pass), and the clickable behind it then sees a consumed press and ignores
  * it. A finger never produces a secondary press, so touch behaviour is untouched.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: () -> Unit): Modifier =
     if (!enabled) {
         this
@@ -101,14 +104,49 @@ fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: () -> Unit): Mod
             val current by rememberUpdatedState(onClick)
             Modifier.pointerInput(Unit) {
                 awaitPointerEventScope {
+                    var handledPress = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val press = event.type == PointerEventType.Press &&
-                            event.buttons.isSecondaryPressed &&
-                            event.changes.any { it.type == PointerType.Mouse }
-                        if (press) {
-                            event.changes.forEach { it.consume() }
-                            current()
+                        val isSecondary = event.buttons.isSecondaryPressed ||
+                            event.button == PointerButton.Secondary
+                        val nonTouch = event.changes.any { it.type != PointerType.Touch }
+                        val hasUnconsumed = event.changes.any { !it.isConsumed }
+                        when (event.type) {
+                            PointerEventType.Press -> {
+                                if (isSecondary && nonTouch) {
+                                    DesktopDiagLog.log(
+                                        "sec-compose",
+                                        "Press btn=${event.button} sec=${event.buttons.isSecondaryPressed} " +
+                                            "unconsumed=$hasUnconsumed ptr=${event.changes.firstOrNull()?.type}",
+                                    )
+                                    if (hasUnconsumed) {
+                                        handledPress = true
+                                        event.changes.forEach { it.consume() }
+                                        current()
+                                    }
+                                } else {
+                                    handledPress = false
+                                }
+                            }
+                            PointerEventType.Release -> {
+                                val wasSecondaryRelease =
+                                    event.button == PointerButton.Secondary || handledPress
+                                if (wasSecondaryRelease && nonTouch) {
+                                    DesktopDiagLog.log(
+                                        "sec-compose",
+                                        "Release btn=${event.button} handledPress=$handledPress unconsumed=$hasUnconsumed",
+                                    )
+                                    // Fallback if a platform activation/focus quirk swallowed the Press
+                                    // before Compose saw it and delivered the secondary Release directly.
+                                    if (!handledPress && hasUnconsumed) {
+                                        event.changes.forEach { it.consume() }
+                                        current()
+                                    }
+                                    handledPress = false
+                                }
+                            }
+                            PointerEventType.Exit -> handledPress = false
+                            else -> Unit
                         }
                     }
                 }

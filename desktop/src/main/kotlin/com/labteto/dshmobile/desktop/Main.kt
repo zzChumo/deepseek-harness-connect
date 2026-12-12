@@ -86,6 +86,7 @@ fun main() {
     // displays "DSH-Connect" instead of "com-labteto-dshmobile-desktop-MainKt".
     LinuxX11Support.setAppClassName("DSH-Connect")
     application {
+        com.labteto.dshmobile.ui.components.DesktopDiagLog.sink = { DesktopRuntime.logEvent(it) }
         DesktopRuntime.installExceptionHandlers()
         // The Android app constructs the SessionStore at process start (Hilt injects it into
         // DshApplication), so it is already collecting connection state when the connection flips to
