@@ -82,6 +82,9 @@ internal class DesktopTerminalEmulator(
     data class RenderedScreen(
         val lines: List<AnnotatedString>,
         val cursorLineIndex: Int,
+        val cursorRow: Int,
+        val cursorCol: Int,
+        val cursorVisible: Boolean,
         val isAltScreen: Boolean,
     )
 
@@ -121,6 +124,9 @@ internal class DesktopTerminalEmulator(
         RenderedScreen(
             lines = out,
             cursorLineIndex = historyCount + buffer.cursorRow,
+            cursorRow = buffer.cursorRow,
+            cursorCol = buffer.cursorCol,
+            cursorVisible = buffer.cursorVisible,
             isAltScreen = buffer.altScreen,
         )
     }

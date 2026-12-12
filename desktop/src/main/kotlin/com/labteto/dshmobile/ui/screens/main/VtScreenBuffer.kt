@@ -1,5 +1,6 @@
 package com.labteto.dshmobile.ui.screens.main
 
+import com.labteto.dshmobile.ui.components.DesktopDiagLog
 import java.util.ArrayDeque
 
 /**
@@ -186,6 +187,10 @@ internal class VtScreenBuffer(
         parserState = ParserState.NORMAL
         csiBuf.setLength(0)
         feed(screen)
+        DesktopDiagLog.log(
+            "term-cursor",
+            "snapshot cols=$cols rows=$rows screenLen=${screen.length} visible=$cursorVisible row=$cursorRow col=$cursorCol alt=$altScreen",
+        )
     }
 
     fun write(data: String) {
@@ -327,6 +332,9 @@ internal class VtScreenBuffer(
                 parserState = ParserState.NORMAL
             }
             'c' -> {
+                if (!cursorVisible) {
+                    DesktopDiagLog.log("term-cursor", "esc-c-while-hidden row=$cursorRow col=$cursorCol")
+                }
                 grid = newGrid(cols, rows)
                 cursorRow = 0
                 cursorCol = 0
@@ -386,7 +394,15 @@ internal class VtScreenBuffer(
                 val enable = cmd == 'h'
                 for (i in 0 until paramCount) {
                     when (csiParams[i]) {
-                        25 -> cursorVisible = enable
+                        25 -> {
+                            if (cursorVisible != enable) {
+                                DesktopDiagLog.log(
+                                    "term-cursor",
+                                    "decmode ?25${if (enable) 'h' else 'l'} row=$cursorRow col=$cursorCol alt=$altScreen",
+                                )
+                            }
+                            cursorVisible = enable
+                        }
                         47, 1047, 1049 -> switchAltScreen(enable)
                         2004 -> bracketedPaste = enable
                     }

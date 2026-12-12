@@ -67,6 +67,7 @@ import com.labteto.dshmobile.R
 import com.labteto.dshmobile.core.wire.dto.TerminalCreateRequest
 import com.labteto.dshmobile.core.wire.dto.WebTerminalInfo
 import com.labteto.dshmobile.data.SessionStore
+import com.labteto.dshmobile.ui.components.DesktopDiagLog
 import com.labteto.dshmobile.ui.components.DsButton
 import com.labteto.dshmobile.ui.components.DsButtonSize
 import com.labteto.dshmobile.ui.components.DsButtonVariant
@@ -617,6 +618,29 @@ private fun TerminalViewport(
             cursorFg = colors.onAccent,
             showCursor = writable,
         )
+    }
+
+    var lastDiagAtMs by remember { mutableStateOf(0L) }
+    var lastDiagKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(rev, writable, rendered.cursorVisible, rendered.cursorLineIndex, rendered.cursorCol) {
+        val stateKey = "$writable:${rendered.cursorVisible}:${rendered.isAltScreen}:${rendered.cursorRow}"
+        val nowMs = System.currentTimeMillis()
+        if (stateKey != lastDiagKey || nowMs - lastDiagAtMs >= 500L) {
+            lastDiagKey = stateKey
+            lastDiagAtMs = nowMs
+            val line = rendered.lines.getOrNull(rendered.cursorLineIndex)
+            val cellChar = line?.text?.getOrNull(rendered.cursorCol)
+            val charCode = cellChar?.let { "U+%04X".format(it.code) } ?: "none"
+            val vis = listState.layoutInfo.visibleItemsInfo
+            val firstVis = vis.firstOrNull()?.index
+            val lastVis = vis.lastOrNull()?.index
+            DesktopDiagLog.log(
+                "term-cursor",
+                "render rev=$rev writable=$writable visible=${rendered.cursorVisible} " +
+                    "row=${rendered.cursorRow} col=${rendered.cursorCol} lineIdx=${rendered.cursorLineIndex}/${rendered.lines.size} " +
+                    "vis=$firstVis..$lastVis alt=${rendered.isAltScreen} char=$charCode spans=${line?.spanStyles?.size ?: 0}",
+            )
+        }
     }
 
     LaunchedEffect(rev, rendered.lines.size) {
