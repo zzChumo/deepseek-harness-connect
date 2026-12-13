@@ -5,8 +5,13 @@ PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO="$(cd "$PKG_DIR/.." && pwd)"
 APP_SRC="${APP_SRC:-$REPO/desktop/build/linux/app}"
 OUT="${OUT:-$PKG_DIR/out/DSH-Connect-dev-amd64.deb}"
-VERSION="${VERSION:-0.0.0-dev}"
+VERSION="${VERSION:-${DSH_VERSION_NAME:-0.0.0-dev}}"
 LAUNCHER_TEMPLATE="$PKG_DIR/linux/dsh-connect-launcher.sh"
+# shellcheck source=../version.sh
+source "$PKG_DIR/version.sh"
+if [[ -d $APP_SRC ]]; then
+  dsh_check_app_version "$APP_SRC" "$VERSION"
+fi
 WORK="$(mktemp -d)"
 ROOT="$WORK/pkg"
 
