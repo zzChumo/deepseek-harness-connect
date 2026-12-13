@@ -58,7 +58,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import com.labteto.dshmobile.data.wallClockMillis
 import com.labteto.dshmobile.ui.theme.DsAnimations
 import com.labteto.dshmobile.ui.theme.DsTheme
 import kotlin.math.roundToInt
@@ -165,10 +164,6 @@ fun rememberPullToRefresh(
         snapshotFlow { isPullLatched(state.distanceFraction) }
             .distinctUntilChanged()
             .collect { latched ->
-                DesktopDiagLog.log(
-                    "pull-refresh",
-                    "latch=$latched fraction=${state.distanceFraction} phase=$phaseNow enabled=$enabledNow",
-                )
                 if (latched && enabledNow && phaseNow == PullRefreshPhase.Idle) haptics.tick()
             }
     }
@@ -199,10 +194,6 @@ fun rememberPullToRefresh(
                     settleActive = settleJob?.isActive == true,
                 )
                 if (ready) {
-                    DesktopDiagLog.log(
-                        "pull-refresh",
-                        "pre-fling fraction=${state.distanceFraction} latched=${isPullLatched(state.distanceFraction)}",
-                    )
                     // Launch on the outer LaunchedEffect scope so animation frame updates or
                     // subsequent scroll ticks cannot cancel an in-flight pre-fling (otherwise
                     // collectLatest aborts M3's animateToHidden() after a single frame and
@@ -210,12 +201,6 @@ fun rememberPullToRefresh(
                     settleJob = launch {
                         dispatcher.dispatchPreFling(Velocity.Zero)
                     }
-                } else if (state.distanceFraction > 0f) {
-                    DesktopDiagLog.log(
-                        "pull-refresh",
-                        "settle-skipped fraction=${state.distanceFraction} pressed=$pointerPressed " +
-                            "phase=$phaseNow animating=${state.isAnimating} settleActive=${settleJob?.isActive == true}",
-                    )
                 }
             }
         }
@@ -229,13 +214,7 @@ fun rememberPullToRefresh(
                 state = state,
                 enabled = enabled,
                 threshold = PullToRefreshDefaults.PositionalThreshold,
-                onRefresh = {
-                    DesktopDiagLog.log(
-                        "pull-refresh",
-                        "trigger-refresh fraction=${state.distanceFraction} phase=$phaseNow",
-                    )
-                    refreshNow()
-                },
+                onRefresh = { refreshNow() },
             )
             .nestedScroll(scrollObserver, dispatcher)
             .pointerInput(Unit) {
@@ -251,7 +230,6 @@ fun rememberPullToRefresh(
             // them before LazyColumn ever calls NestedScrollDispatcher. Observe unconsumed Scroll
             // events on Final and forward them into the pull-to-refresh nested-scroll parent.
             .pointerInput(dispatcher, wheelStepPx) {
-                var lastLogAtMs = 0L
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Final)
@@ -265,7 +243,6 @@ fun rememberPullToRefresh(
                             stepPx = wheelStepPx,
                         )
                         if (dy == 0f) continue
-                        val before = state.distanceFraction
                         val preConsumed = dispatcher.dispatchPreScroll(
                             Offset(0f, dy),
                             NestedScrollSource.UserInput,
@@ -280,15 +257,6 @@ fun rememberPullToRefresh(
                         if (consumedY != 0f) {
                             change.consume()
                             scrollTick++
-                            val nowMs = wallClockMillis()
-                            if (before == 0f || nowMs - lastLogAtMs >= 180L) {
-                                lastLogAtMs = nowMs
-                                DesktopDiagLog.log(
-                                    "pull-refresh",
-                                    "wheel-fallback dy=${dy.roundToInt()} consumed=${consumedY.roundToInt()} " +
-                                        "before=$before animating=${state.isAnimating}",
-                                )
-                            }
                         }
                     }
                 }

@@ -161,8 +161,14 @@ internal class DesktopTerminalEmulator(
             var prevWasCursor = false
             for (i in 0 until length) {
                 val isCursor = i == cursorColIdx && cursorSpan != null
-                val ch = if (i < chars.size) chars[i] else ' '
+                val rawCh = if (i < chars.size) chars[i] else ' '
                 val cellStyle = if (i < chars.size) (styles?.get(i) ?: VtScreenBuffer.CellStyle.Default) else VtScreenBuffer.CellStyle.Default
+                // Skia's Paragraph skips painting SpanStyle.background on trailing ASCII spaces
+                // (U+0020). Substituting NBSP (U+00A0) for space cells with a painted background
+                // (the cursor block, or bg-colored/inverse spaces) keeps monospace cell width
+                // intact while ensuring Skia actually renders the highlight.
+                val hasBg = isCursor || cellStyle.bgArgb != null || cellStyle.inverse
+                val ch = if (rawCh == ' ' && hasBg) '\u00A0' else rawCh
                 if (i == 0) {
                     runStyle = if (isCursor) cursorSpan else cellStyleToSpan(cellStyle, defaultFg, defaultBg)
                     prevCellStyle = cellStyle

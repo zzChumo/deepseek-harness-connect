@@ -125,7 +125,6 @@ fun DsBottomSheet(
     }
     ModalBottomSheet(
         onDismissRequest = {
-            DesktopDiagLog.log("hold-menu", "sheet-dismiss-request title=${title != null}")
             haptics.tap()
             onDismiss()
         },

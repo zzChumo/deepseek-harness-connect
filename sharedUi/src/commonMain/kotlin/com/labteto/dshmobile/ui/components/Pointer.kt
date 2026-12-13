@@ -114,11 +114,6 @@ fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: () -> Unit): Mod
                         when (event.type) {
                             PointerEventType.Press -> {
                                 if (isSecondary && nonTouch) {
-                                    DesktopDiagLog.log(
-                                        "sec-compose",
-                                        "Press btn=${event.button} sec=${event.buttons.isSecondaryPressed} " +
-                                            "unconsumed=$hasUnconsumed ptr=${event.changes.firstOrNull()?.type}",
-                                    )
                                     if (hasUnconsumed) {
                                         handledPress = true
                                         event.changes.forEach { it.consume() }
@@ -132,10 +127,6 @@ fun Modifier.onSecondaryClick(enabled: Boolean = true, onClick: () -> Unit): Mod
                                 val wasSecondaryRelease =
                                     event.button == PointerButton.Secondary || handledPress
                                 if (wasSecondaryRelease && nonTouch) {
-                                    DesktopDiagLog.log(
-                                        "sec-compose",
-                                        "Release btn=${event.button} handledPress=$handledPress unconsumed=$hasUnconsumed",
-                                    )
                                     // Fallback if a platform activation/focus quirk swallowed the Press
                                     // before Compose saw it and delivered the secondary Release directly.
                                     if (!handledPress && hasUnconsumed) {
