@@ -216,7 +216,7 @@
 
         <a id="home" name="home"></a>
         <div onpointerdown="ripplet(arguments[0])" class="headinfo">
-            <div class="badge">Latest · 0.25.2-Release</div>
+            <div class="badge">Latest · 0.25.3-Release</div>
             <h1>DSH Connect</h1>
             <p class="sub">远程管理局域网或其他内网下的 DeepSeek Harness，亦可一键本地部署。<br>Windows 与 Linux 原生窗口、离线语音输入、内置终端与文件预览。</p>
         </div>
@@ -228,14 +228,14 @@
         <br>
         <br>
         <div class="side-title">
-            <h2>0.25.2-Release</h2>
+            <h2>0.25.3-Release</h2>
         </div>
         <div class="rel">
             <span class="tag">Latest</span>
             <ul>
-                <li>Fixed <code>workspace-file/not-found</code> when a message links to a file relative to the model's working directory.</li>
-                <li>Reduced desktop memory and CPU use.</li>
-                <li>Sherpa-ONNX is no longer a lie. We love cakes, and we love Sherpa-ONNX too.</li>
+                <li>Added composer message history navigation: press Up and Down in the composer to walk previously sent prompts without losing your current draft when stepping back.</li>
+                <li>Added native multi-touch touchscreen support on both Windows and Linux: Windows intercepts <code>WM_POINTER</code> (<code>PT_TOUCH</code> inside the client area) and Linux subscribes to XInput 2.2 <code>XI_Touch</code> directly on the leaf <code>SkiaLayer</code> (<code>sun-awt-X11-XCanvasPeer</code>) XID, feeding real <code>PointerType.Touch</code> pointers into <code>ComposeScene</code> for native inertial scrolling, sideways code swipes, pinch-to-zoom and long-press (disable with <code>-Ddsh.touch=false</code> if needed). Touch long-press on sent user message bubbles now opens <code>HoldMenu</code> cleanly instead of triggering inline text selection, while mouse drag selection and right-click stay intact.</li>
+                <li>Fixed the terminal cursor vanishing on trailing blank spaces: space cells carrying a cursor or background highlight are now emitted as <code>U+00A0</code> so Skia's <code>Paragraph</code> paints them at full monospace width, and <code>ESC c</code> resets the cursor to visible.</li>
             </ul>
         </div>
 
@@ -269,11 +269,11 @@
         <p class="muted">Latest构建，遇到问题可向我们提出 <a href="https://github.com/zzChumo/deepseek-harness-connect/issues">Issues</a>。</p>
         <div>
             <p class="z">
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.2-Release/DSH-Connect-Setup-0.25.2-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.3-Release/DSH-Connect-Setup-0.25.3-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.2-Release/DSH-Connect-0.25.2-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.3-Release/DSH-Connect-0.25.3-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.2-Release/DSH-Connect-0.25.2-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.25.3-Release/DSH-Connect-0.25.3-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
             </p>
         </div>
         <p class="muted">需要旧版本与预发布构建？<a href="https://github.com/zzChumo/deepseek-harness-connect/releases">全部版本</a></p>
