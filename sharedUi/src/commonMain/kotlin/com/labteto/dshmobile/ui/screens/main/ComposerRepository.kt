@@ -74,6 +74,25 @@ class ComposerDraft(val key: ComposerKey, saved: SavedComposer = SavedComposer()
         if (text.isBlank()) text = submittedText
         attachments.addAll(0, submitted.filterNot { it in attachments })
     }
+
+    /**
+     * Put a whole draft back, chips and caret included — what walking back down the message history
+     * does with the draft the walk started from.
+     *
+     * Assigning [text] instead would run the chips through [adjustReferences] against whatever the
+     * field holds at that moment, and a draft arriving from a history message holds none: the
+     * reader's `@` references would be dropped on the way in and gone when their own draft came
+     * back. [caret] is clamped, because a saved offset names a draft this one has the same text of.
+     */
+    fun restore(saved: SavedComposer, caret: Int) {
+        value = saved.text
+        references = saved.references.filter {
+            it.start >= 0 && it.end <= saved.text.length && it.end >= it.start &&
+                saved.text.substring(it.start, it.end) == it.mention
+        }
+        selection = caret.coerceIn(0, saved.text.length)
+        persist()
+    }
 }
 
 class ComposerRepository(private val preferences: KeyValueStore? = null) {

@@ -3,6 +3,85 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.25.3-Pre_Release] - 2026-12-13
+
+### Bug Fixes
+
+- **packaging**: Sanitize underscores in Debian control Version field ([`40321213`](https://github.com/zzChumo/deepseek-harness-connect/commit/403212139da147fb92f46d47ad2867472634ea94))
+- **ui**: Stop SideScrollWheelHost from hijacking plain vertical wheel over code blocks ([`1c935e8f`](https://github.com/zzChumo/deepseek-harness-connect/commit/1c935e8f01e2b4f19acc2158cef2b1b993262a7d))
+- **desktop**: Decouple Linux XToolkit bridge from java.awt peer reflection to restore XIM caret tracking ([`72c89a9f`](https://github.com/zzChumo/deepseek-harness-connect/commit/72c89a9f59241e44b69f6d47191bdd6ff5918cfb))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`d84029b9`](https://github.com/zzChumo/deepseek-harness-connect/commit/d84029b92ec04e3956dc164b5518f71940cd1503))
+
+## [0.25.3-Alpha-2-touch-fix-2] - 2026-12-13
+
+### Bug Fixes
+
+- **ui**: Disable inline SelectionContainer on touch inside holdable UserBubble ([`40649d4b`](https://github.com/zzChumo/deepseek-harness-connect/commit/40649d4bd7b95db36b7c9761f6f6d52e061cd810))
+
+## [0.25.3-Alpha-2-touch-fix-1] - 2026-12-13
+
+### Bug Fixes
+
+- **desktop**: Subscribe XInput2 touch events on leaf SkiaLayer XID ([`7738d188`](https://github.com/zzChumo/deepseek-harness-connect/commit/7738d1886866599899a66d106eac310665df0593))
+
+## [0.25.3-Alpha-2-touch-fix] - 2026-12-13
+
+### Features
+
+- **desktop**: Add native Windows WM_POINTER and Linux XInput2 touch bridge ([`d6186a01`](https://github.com/zzChumo/deepseek-harness-connect/commit/d6186a01f853136c5aafd5a67f20b551036bd365))
+
+### Bug Fixes
+
+- **desktop**: Bridge Linux X11 button 6/7 and Windows WM_MOUSEHWHEEL to horizontal scroll ([`7384e6bf`](https://github.com/zzChumo/deepseek-harness-connect/commit/7384e6bf5f18c6e00681d1b82fd178af5160cced))
+
+## [0.25.3-Alpha-2] - 2026-12-13
+
+### Bug Fixes
+
+- **ui,desktop**: Intercept wheel events above vertical scroll hosts for SideScroll ([`026e10c4`](https://github.com/zzChumo/deepseek-harness-connect/commit/026e10c4198bb90aae1a7f5d9394d6a0d6ec18ad))
+- **desktop**: Stamp the app version from DSH_VERSION_NAME ([`25e7f496`](https://github.com/zzChumo/deepseek-harness-connect/commit/25e7f49674ff9c575fbac3088a4cc60f9a1a903f))
+- **desktop**: Harden log writer against trailing NULs and add rotation ([`b2832f12`](https://github.com/zzChumo/deepseek-harness-connect/commit/b2832f122406812a44458e075c80be0ca9f60a8a))
+- **desktop**: Paint terminal cursor on trailing spaces and remove temporary diagnostics ([`d29425e0`](https://github.com/zzChumo/deepseek-harness-connect/commit/d29425e0ca4c3f4ae0ed96f71be0cda860441fac))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`f07d1ff3`](https://github.com/zzChumo/deepseek-harness-connect/commit/f07d1ff30d20b315142d7473b0f59008f3b072c4))
+
+### Miscellaneous
+
+- Ignore the packaging build environment at the repository root ([`bd0fbd1a`](https://github.com/zzChumo/deepseek-harness-connect/commit/bd0fbd1adbf13d3bd44977a4af7bfd837d264c83))
+
+## [0.25.3-Alpha] - 2026-12-12
+
+### Features
+
+- **sharedUi**: Walk the composer's message history with Up and Down ([`63dff99f`](https://github.com/zzChumo/deepseek-harness-connect/commit/63dff99f496892ca54a5003d9f71cdd67cca2bba))
+- **site**: Retarget the landing page to 0.25.2-Release ([`8583a548`](https://github.com/zzChumo/deepseek-harness-connect/commit/8583a548ee6014a88a8886b76cc3f40f20f93610))
+- **site**: Add a GAF-based landing page sample for the latest pre-release ([`5c7d4065`](https://github.com/zzChumo/deepseek-harness-connect/commit/5c7d4065960c75221dfb5dbfdcd17a10acad590b))
+
+### Bug Fixes
+
+- **ui,desktop**: Forward unconsumed top wheel pull-to-refresh, harden right-click, and log diagnostics ([`ff71a0b2`](https://github.com/zzChumo/deepseek-harness-connect/commit/ff71a0b24d41f81b995eb10dc53a4b249c72c186))
+
+### Documentation
+
+- **readme**: Take the centred logo from main ([`39a1d0ce`](https://github.com/zzChumo/deepseek-harness-connect/commit/39a1d0ce8ff7fab9fa66dc91e067e6457d027287))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5d9abb3f`](https://github.com/zzChumo/deepseek-harness-connect/commit/5d9abb3f5a4c71fa88cb6ed2055fe10879a57b90))
+
+### Miscellaneous
+
+- **desktop**: Add terminal cursor state diagnostic logging ([`8d3a84c0`](https://github.com/zzChumo/deepseek-harness-connect/commit/8d3a84c0e355a64b818a3e2620d7dbc951ae9be2))
+- **site**: Move the landing page to the pages branch ([`00d2dfc6`](https://github.com/zzChumo/deepseek-harness-connect/commit/00d2dfc66e3d7216d63847d96a5a3b9e069b26a8))
+
+## [0.25.2-Release] - 2026-12-10
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`510e99df`](https://github.com/zzChumo/deepseek-harness-connect/commit/510e99df2a376e5f6351d3c82f35ebf5e2a8822e))
+
 ## [0.25.2-Pre_Release] - 2026-12-09
 
 ### Bug Fixes

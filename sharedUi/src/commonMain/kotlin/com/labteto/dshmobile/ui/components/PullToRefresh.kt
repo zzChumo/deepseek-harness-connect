@@ -51,6 +51,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollDispatcher
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -136,6 +137,7 @@ fun rememberPullToRefresh(
     val state = rememberPullToRefreshState()
     val haptics = rememberDsHaptics()
     val density = LocalDensity.current
+    val wheelStepPx = with(density) { WheelPullStep.toPx() }
     val phaseNow by rememberUpdatedState(phase)
     val enabledNow by rememberUpdatedState(enabled)
     val refreshNow by rememberUpdatedState(onRefresh)
@@ -157,8 +159,9 @@ fun rememberPullToRefresh(
 
     // The latch is felt before it is read: one tick as the ring closes under the finger. Pulling
     // while a read is already running (or while a row is held) must not tick.
+    // M3's PullToRefreshModifierNode.onRelease requires strictly > thresholdPx (`distanceFraction > 1f`).
     LaunchedEffect(state) {
-        snapshotFlow { state.distanceFraction >= 1f }
+        snapshotFlow { isPullLatched(state.distanceFraction) }
             .distinctUntilChanged()
             .collect { latched ->
                 if (latched && enabledNow && phaseNow == PullRefreshPhase.Idle) haptics.tick()
@@ -168,8 +171,8 @@ fun rememberPullToRefresh(
     // Material 3's PullToRefreshModifierNode only invokes onRefresh() / animateToHidden() inside
     // nested-scroll onPreFling(). Desktop mouse-wheel and trackpad scrolling dispatch onPostScroll
     // (filling the ring) without ever dispatching onPreFling(), leaving the ring stuck at the top.
-    // Once scrolling settles with no pointer pressed, synthesize a zero-velocity pre-fling so M3
-    // triggers onRefresh() if latched or springs the partial ring cleanly back to hidden.
+    // Once scrolling settles with no pointer pressed (and no M3 spring animation in flight),
+    // synthesize a zero-velocity pre-fling so M3 triggers onRefresh() if latched or retracts cleanly.
     LaunchedEffect(state, dispatcher) {
         var settleJob: Job? = null
         snapshotFlow {
@@ -177,17 +180,20 @@ fun rememberPullToRefresh(
                 pulled = state.distanceFraction > 0f,
                 pressed = pointerPressed,
                 phase = phaseNow,
+                animating = state.isAnimating,
                 tick = scrollTick,
             )
         }.collectLatest { snap ->
-            if (snap.pulled && !snap.pressed && snap.phase == PullRefreshPhase.Idle) {
+            if (snap.pulled && !snap.pressed && snap.phase == PullRefreshPhase.Idle && !snap.animating) {
                 delay(WHEEL_SETTLE_DELAY_MS)
-                if (!pointerPressed &&
-                    phaseNow == PullRefreshPhase.Idle &&
-                    state.distanceFraction > 0f &&
-                    !state.isAnimating &&
-                    settleJob?.isActive != true
-                ) {
+                val ready = shouldDispatchPullSettle(
+                    pulled = state.distanceFraction > 0f,
+                    pressed = pointerPressed,
+                    phase = phaseNow,
+                    animating = state.isAnimating,
+                    settleActive = settleJob?.isActive == true,
+                )
+                if (ready) {
                     // Launch on the outer LaunchedEffect scope so animation frame updates or
                     // subsequent scroll ticks cannot cancel an in-flight pre-fling (otherwise
                     // collectLatest aborts M3's animateToHidden() after a single frame and
@@ -218,6 +224,42 @@ fun rememberPullToRefresh(
                         pointerPressed = event.changes.any { it.pressed }
                     }
                 }
+            }
+            // Desktop MouseWheelScrollingLogic rejects wheel/trackpad Scroll events when the list
+            // is resting at the very top (`canScrollBackward == false && !isScrolling`), dropping
+            // them before LazyColumn ever calls NestedScrollDispatcher. Observe unconsumed Scroll
+            // events on Final and forward them into the pull-to-refresh nested-scroll parent.
+            .pointerInput(dispatcher, wheelStepPx) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.type != PointerEventType.Scroll) continue
+                        if (!enabledNow || phaseNow != PullRefreshPhase.Idle) continue
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.isConsumed) continue
+                        val dy = unconsumedWheelPullDeltaPx(
+                            scrollDeltaY = change.scrollDelta.y,
+                            distanceFraction = state.distanceFraction,
+                            stepPx = wheelStepPx,
+                        )
+                        if (dy == 0f) continue
+                        val preConsumed = dispatcher.dispatchPreScroll(
+                            Offset(0f, dy),
+                            NestedScrollSource.UserInput,
+                        )
+                        val remaining = dy - preConsumed.y
+                        val postConsumed = dispatcher.dispatchPostScroll(
+                            preConsumed,
+                            Offset(0f, remaining),
+                            NestedScrollSource.UserInput,
+                        )
+                        val consumedY = preConsumed.y + postConsumed.y
+                        if (consumedY != 0f) {
+                            change.consume()
+                            scrollTick++
+                        }
+                    }
+                }
             },
         followModifier = Modifier.offset {
             val travel = with(density) { FollowDistance.toPx() } * state.distanceFraction.coerceIn(0f, 1f)
@@ -230,10 +272,38 @@ private data class PullSettleState(
     val pulled: Boolean,
     val pressed: Boolean,
     val phase: PullRefreshPhase,
+    val animating: Boolean,
     val tick: Int,
 )
 
 private const val WHEEL_SETTLE_DELAY_MS = 180L
+private val WheelPullStep = 48.dp
+
+/** Matches M3 `PullToRefreshModifierNode.onRelease`: strictly past 1.0x threshold triggers refresh. */
+internal fun isPullLatched(distanceFraction: Float): Boolean = distanceFraction > 1f
+
+/**
+ * Converts an unconsumed desktop wheel/trackpad scroll delta into vertical pull-to-refresh pixels:
+ * negative `scrollDeltaY` (scrolling up at the top of the list) pulls the indicator down (+dy),
+ * while positive `scrollDeltaY` retracts an already-pulled indicator (-dy).
+ */
+internal fun unconsumedWheelPullDeltaPx(
+    scrollDeltaY: Float,
+    distanceFraction: Float,
+    stepPx: Float,
+): Float = when {
+    scrollDeltaY < 0f -> -scrollDeltaY * stepPx
+    scrollDeltaY > 0f && distanceFraction > 0f -> -scrollDeltaY * stepPx
+    else -> 0f
+}
+
+internal fun shouldDispatchPullSettle(
+    pulled: Boolean,
+    pressed: Boolean,
+    phase: PullRefreshPhase,
+    animating: Boolean,
+    settleActive: Boolean,
+): Boolean = pulled && !pressed && phase == PullRefreshPhase.Idle && !animating && !settleActive
 
 /**
  * The floating pill that follows the finger, drawn above the scrollable's top edge.
@@ -286,7 +356,7 @@ private fun RefreshPill(
     val colors = DsTheme.colors
     // M3 lets the fraction run past 1 while the finger keeps going; the drawing never should.
     val fraction = state.distanceFraction.coerceIn(0f, 1f)
-    val latched = fraction >= 1f
+    val latched = isPullLatched(state.distanceFraction)
 
     val glyphColor by animateColorAsState(
         targetValue = when {

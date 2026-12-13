@@ -331,6 +331,7 @@ internal class VtScreenBuffer(
                 cursorRow = 0
                 cursorCol = 0
                 pendingWrap = false
+                cursorVisible = true
                 style = CellStyle.Default
                 scrollTop = 0
                 scrollBottom = rows - 1

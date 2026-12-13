@@ -213,6 +213,11 @@ fun Composer(
      * whatever this says.
      */
     dictation: ComposerVoiceSource? = null,
+    /**
+     * Up and Down walking back through what the reader already sent, once the caret has nowhere
+     * left to go inside the draft. Null (the default) leaves both keys to the field.
+     */
+    history: ComposerHistorySession? = null,
 ) {
     var editor by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(cursor))) }
     androidx.compose.runtime.LaunchedEffect(draft, cursor) {
@@ -261,6 +266,9 @@ fun Composer(
         val text = currentDraft
         editor = androidx.compose.ui.text.input.TextFieldValue("")
         currentOnDraftChange("")
+        // The walk back through the history, and the draft it was holding, end with the send: the
+        // message just delivered is the newest thing to walk to next time.
+        history?.reset()
         haptics.confirm()
         deliver(text)
     }
@@ -438,6 +446,18 @@ fun Composer(
                             if (event.type == KeyEventType.KeyDown && isPasteChord(event)) {
                                 val files = onPasteFiles
                                 if (files != null && files()) return@onPreviewKeyEvent true
+                            }
+                            // Up and Down first walk the draft and then, at its first and last line,
+                            // the messages already sent (see decideComposerHistory).
+                            arrowHistoryStep(event)?.let { up ->
+                                val walked = history?.handle(
+                                    up = up,
+                                    text = editor.text,
+                                    caret = editor.selection.end,
+                                    collapsed = editor.selection.collapsed,
+                                    references = references,
+                                ) == true
+                                if (walked) return@onPreviewKeyEvent true
                             }
                             when (decideComposerKey(event.toComposerKeyPress(), hardwareKeyboard)) {
                                 ComposerKeyOutcome.Send -> {
@@ -704,8 +724,24 @@ fun Composer(
                 }
             },
             onDismiss = { fullScreen = false },
+            references = references,
+            history = history,
         )
     }
+}
+
+/**
+ * True for an Up press and false for a Down, and null for every other key.
+ *
+ * Shift+Up selects, Ctrl+Up and Alt+Up move by word and paragraph, and Meta belongs to the window:
+ * a press carrying any of them is the field's, whatever the history behind the draft holds.
+ */
+private fun arrowHistoryStep(event: KeyEvent): Boolean? = when {
+    event.type != KeyEventType.KeyDown -> null
+    event.isShiftPressed || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed -> null
+    event.key == Key.DirectionUp -> true
+    event.key == Key.DirectionDown -> false
+    else -> null
 }
 
 /**
@@ -738,6 +774,9 @@ private fun FullScreenComposer(
     onPermissionPick: (String) -> Unit,
     onSend: () -> Unit,
     onDismiss: () -> Unit,
+    references: List<DraftReference>,
+    /** The same walk back through the history the card offers; the page edits the same draft. */
+    history: ComposerHistorySession?,
 ) {
     val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
@@ -857,6 +896,16 @@ private fun FullScreenComposer(
                         // The page is for long text, so plain Enter keeps adding a line here; the
                         // send chord still sends, and Escape (the window's) goes back to the card.
                         .onPreviewKeyEvent { event ->
+                            arrowHistoryStep(event)?.let { up ->
+                                val walked = history?.handle(
+                                    up = up,
+                                    text = value.text,
+                                    caret = value.selection.end,
+                                    collapsed = value.selection.collapsed,
+                                    references = references,
+                                ) == true
+                                if (walked) return@onPreviewKeyEvent true
+                            }
                             when (decideComposerKey(event.toComposerKeyPress(), hardwareKeyboard = false)) {
                                 ComposerKeyOutcome.Send -> {
                                     if (canSend) onSend()

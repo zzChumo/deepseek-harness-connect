@@ -22,6 +22,8 @@ umask 022
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 PKG_DIR=$SCRIPT_DIR
+# shellcheck source=version.sh
+source "$PKG_DIR/version.sh"
 CACHE_DIR=$PKG_DIR/cache
 BUILD_DIR=$PKG_DIR/build
 OUT_DIR=$PKG_DIR/out
@@ -29,7 +31,7 @@ NSI_FILE=$PKG_DIR/installer/DSH-Connect.nsi
 ICON_ICO=${ICON_ICO:-$PKG_DIR/icon/DSH-Connect.ico}
 
 # ------------------------------------------------------------------ defaults --
-PRODUCT_VERSION=${PRODUCT_VERSION:-0.0.0-test}
+PRODUCT_VERSION=${PRODUCT_VERSION:-${DSH_VERSION_NAME:-0.0.0-test}}
 VI_VERSION=${VI_VERSION:-0.0.0.0}
 COMPRESSOR=${COMPRESSOR:-zlib}
 JRE_URL=${JRE_URL:-https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse}
@@ -327,6 +329,7 @@ mkdir -p -- "$APP_STAGE"
 
 if [[ -n $APP_SRC ]]; then
   [[ -d $APP_SRC ]] || die "APP_SRC is not a directory: $APP_SRC"
+  dsh_check_app_version "$APP_SRC" "$PRODUCT_VERSION"
   log "staging real app-image from APP_SRC=$APP_SRC (JRE download skipped)"
   cp -a -- "$APP_SRC/." "$APP_STAGE/"
   if [[ ! -f "$APP_STAGE/app.jar" && -d "$APP_STAGE/lib" ]]; then

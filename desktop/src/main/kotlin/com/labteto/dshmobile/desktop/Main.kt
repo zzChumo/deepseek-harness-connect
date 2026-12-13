@@ -87,6 +87,7 @@ fun main() {
     LinuxX11Support.setAppClassName("DSH-Connect")
     application {
         DesktopRuntime.installExceptionHandlers()
+        DesktopHorizontalWheel.installLinuxFilterIfNeeded()
         // The Android app constructs the SessionStore at process start (Hilt injects it into
         // DshApplication), so it is already collecting connection state when the connection flips to
         // CONNECTED — and that transition is what starts the host streams and loads the session list.

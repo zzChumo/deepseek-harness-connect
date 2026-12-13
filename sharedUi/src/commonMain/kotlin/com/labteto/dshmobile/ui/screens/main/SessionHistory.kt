@@ -60,6 +60,14 @@ fun historyEntries(
     .asReversed()
 
 /**
+ * What Up and Down walk back through in the composer: the same prompts the history sheet lists,
+ * oldest first so that "one step back" is one step back in time, and without the blank ones — a
+ * prompt that was only an image has no text to put in the field.
+ */
+fun composerHistoryTexts(nodes: List<ChatNode>, running: Boolean): List<String> =
+    historyEntries(nodes, running).asReversed().mapNotNull { it.text.takeIf { text -> text.isNotBlank() } }
+
+/**
  * A prompt is its own row — only tool calls and injected context group — so the row carries it.
  *
  * The sheet lists prompts from the same loaded nodes the rows are built from, so a miss means the

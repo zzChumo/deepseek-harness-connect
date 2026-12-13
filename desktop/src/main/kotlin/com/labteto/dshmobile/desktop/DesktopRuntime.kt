@@ -4,7 +4,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import java.io.File
 import java.net.URI
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The process-wide desktop environment: where the app keeps its data, and the handful of Android
@@ -38,6 +44,9 @@ object DesktopRuntime {
         }
     }
 
+    private val logStore = DesktopLogStore { File(appDataDir, "logs") }
+    private val shutdownHookRegistered = AtomicBoolean(false)
+
     /**
      * Surfacing crashes matters more on Windows than on a phone: the launcher is `javaw`, which has
      * no console, so an uncaught exception would otherwise vanish without a trace. The handler
@@ -50,20 +59,17 @@ object DesktopRuntime {
         if (!java.awt.GraphicsEnvironment.isHeadless()) {
             System.setProperty("sun.awt.exception.handler", "com.labteto.dshmobile.desktop.AwtExceptionHandler")
         }
+        if (shutdownHookRegistered.compareAndSet(false, true)) {
+            runCatching {
+                Runtime.getRuntime().addShutdownHook(Thread({ logStore.syncOpened() }, "dsh-log-flush"))
+            }
+        }
     }
 
     /** General diagnostic event log (connection handshake steps, mux sockets, failures). */
-    fun logEvent(message: String) = appendLog("app.log", message)
+    fun logEvent(message: String) = logStore.append("app.log", "${java.time.Instant.now()} $message\n")
 
-    fun logStartup(message: String) = appendLog("app.log", message)
-
-    private fun appendLog(fileName: String, message: String) {
-        runCatching {
-            val dir = File(appDataDir, "logs")
-            dir.mkdirs()
-            File(dir, fileName).appendText("${java.time.Instant.now()} $message\n")
-        }
-    }
+    fun logStartup(message: String) = logStore.append("app.log", "${java.time.Instant.now()} $message\n", sync = true)
 
     /** One line per click handler the app runs; capped so a chatty app cannot grow it forever. */
     private val clickCounter = java.util.concurrent.atomic.AtomicInteger(0)
@@ -71,12 +77,9 @@ object DesktopRuntime {
     fun logClick(source: String) {
         if (clickCounter.incrementAndGet() > 512) return
         runCatching {
-            File(appDataDir, "logs").mkdirs()
             val pointer = if (java.awt.GraphicsEnvironment.isHeadless()) "headless"
                 else java.awt.MouseInfo.getPointerInfo()?.location?.let { "${it.x},${it.y}" } ?: "?"
-            File(appDataDir, "logs/clicks.log").appendText(
-                "${java.time.Instant.now()} pointer=$pointer source=$source\n"
-            )
+            logStore.append("clicks.log", "${java.time.Instant.now()} pointer=$pointer source=$source\n")
         }
     }
 
@@ -85,10 +88,7 @@ object DesktopRuntime {
 
     fun logNet(line: String) {
         if (netLines.incrementAndGet() > 2000) return
-        runCatching {
-            File(appDataDir, "logs").mkdirs()
-            File(appDataDir, "logs/net.log").appendText("${java.time.Instant.now()} $line\n")
-        }
+        logStore.append("net.log", "${java.time.Instant.now()} $line\n")
     }
 
     /** Logs every outgoing request with its duration, so a slow first connect is attributable. */
@@ -109,16 +109,9 @@ object DesktopRuntime {
     }
 
     fun reportCrash(threadName: String, error: Throwable) {
-        val logDir = File(appDataDir, "logs").apply { mkdirs() }
         val trace = error.stackTraceToString()
-        runCatching {
-            File(logDir, "crash.log").appendText(
-                "\n==== ${java.time.Instant.now()} thread=$threadName ====\n$trace\n"
-            )
-            File(logDir, "app.log").appendText(
-                "${java.time.Instant.now()} crash in thread $threadName: ${error.message}\n$trace\n"
-            )
-        }
+        logStore.append("crash.log", "\n==== ${java.time.Instant.now()} thread=$threadName ====\n$trace\n", sync = true)
+        logStore.append("app.log", "${java.time.Instant.now()} crash in thread $threadName: ${error.message}\n$trace\n", sync = true)
         if (!java.awt.GraphicsEnvironment.isHeadless()) {
             runCatching {
                 javax.swing.JOptionPane.showMessageDialog(
@@ -140,5 +133,124 @@ object DesktopRuntime {
         }
         dir.mkdirs()
         return dir
+    }
+}
+
+/**
+ * Serialized UTF-8 log writer that recovers from unclean shutdowns on filesystems such as ext4
+ * (which can leave trailing `0x00` bytes after a sudden power loss), rotates oversized logs on
+ * startup, and strips stray NUL characters before writing.
+ */
+internal class DesktopLogStore(
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+    private val logDirProvider: () -> File,
+) {
+    private val lock = Any()
+    private val prepared = HashSet<String>()
+
+    fun append(fileName: String, text: String, sync: Boolean = false) {
+        val sanitized = if (text.indexOf('\u0000') >= 0) text.replace("\u0000", "") else text
+        val bytes = sanitized.toByteArray(Charsets.UTF_8)
+        if (bytes.isEmpty()) return
+        synchronized(lock) {
+            runCatching {
+                val dir = logDirProvider().apply { mkdirs() }
+                val file = File(dir, fileName)
+                if (prepared.add(fileName)) {
+                    prepareFileLocked(dir, file, fileName)
+                }
+                FileChannel.open(
+                    file.toPath(),
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.APPEND,
+                ).use { channel ->
+                    val buf = ByteBuffer.wrap(bytes)
+                    while (buf.hasRemaining()) {
+                        channel.write(buf)
+                    }
+                    if (sync) {
+                        channel.force(false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun syncOpened() {
+        synchronized(lock) {
+            if (prepared.isEmpty()) return
+            val dir = runCatching { logDirProvider() }.getOrNull() ?: return
+            for (fileName in prepared) {
+                runCatching {
+                    val file = File(dir, fileName)
+                    if (!file.isFile) return@runCatching
+                    FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { channel ->
+                        channel.force(false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun prepareFileLocked(dir: File, file: File, fileName: String) {
+        if (!file.isFile) return
+        stripTrailingNulsLocked(file)
+        if (file.length() > maxBytes) {
+            val backup = File(dir, "$fileName.1")
+            runCatching {
+                Files.move(file.toPath(), backup.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }.onFailure {
+                backup.delete()
+                file.renameTo(backup)
+            }
+        }
+    }
+
+    private fun stripTrailingNulsLocked(file: File) {
+        FileChannel.open(file.toPath(), StandardOpenOption.READ, StandardOpenOption.WRITE).use { channel ->
+            val size = channel.size()
+            if (size <= 0L) return
+            val chunk = ByteArray(4096)
+            var pos = size
+            var cleanEnd = 0L
+            while (pos > 0L) {
+                val toRead = minOf(chunk.size.toLong(), pos).toInt()
+                val start = pos - toRead
+                val buf = ByteBuffer.wrap(chunk, 0, toRead)
+                var readTotal = 0
+                while (readTotal < toRead) {
+                    val n = channel.read(buf, start + readTotal)
+                    if (n <= 0) break
+                    readTotal += n
+                }
+                var nonZeroIdx = -1
+                for (i in readTotal - 1 downTo 0) {
+                    if (chunk[i] != 0.toByte()) {
+                        nonZeroIdx = i
+                        break
+                    }
+                }
+                if (nonZeroIdx >= 0) {
+                    cleanEnd = start + nonZeroIdx + 1
+                    break
+                }
+                pos = start
+            }
+            if (cleanEnd < size) {
+                channel.truncate(cleanEnd)
+                if (cleanEnd > 0L) {
+                    val lastByte = ByteBuffer.allocate(1)
+                    if (channel.read(lastByte, cleanEnd - 1) == 1 && lastByte.get(0) != '\n'.code.toByte()) {
+                        channel.write(ByteBuffer.wrap(byteArrayOf('\n'.code.toByte())), cleanEnd)
+                    }
+                }
+                channel.force(true)
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_BYTES: Long = 5L * 1024 * 1024
     }
 }

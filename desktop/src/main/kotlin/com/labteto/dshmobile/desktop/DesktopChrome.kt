@@ -275,6 +275,20 @@ internal fun WindowChrome(
             }
         }
 
+        // Linux: attach XInput2 multi-touch reader once the X11 window peer has an XID, and
+        // tear down both the reader and any active touch state when the window disposes.
+        LaunchedEffect(window) {
+            if (!isLinux) return@LaunchedEffect
+            kotlinx.coroutines.delay(150)
+            LinuxX11TouchBridge.attach(window)
+        }
+        androidx.compose.runtime.DisposableEffect(window) {
+            onDispose {
+                if (isLinux) LinuxX11TouchBridge.detach(window)
+                DesktopTouchBridge.resetWindow(window)
+            }
+        }
+
         // Windows 11 draws system-cornered windows; ask DWM for that treatment, and drop it while
         // this port's maximise fills the work area (a native maximised window is square). Older
         // Windows versions ignore the request and keep the square undecorated frame.
@@ -304,7 +318,11 @@ internal fun WindowChrome(
                             DesktopWindowFocus.needsKeyboardFocus(window)
                         ) {
                             DesktopRuntime.logEvent("pointer press requests window focus | ${focusCallSite()}")
-                            DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
+                            // Defer to the next EDT turn so requesting AWT focus cannot mutate Swing
+                            // focus state synchronously while ComposeSceneMediator is mid-press.
+                            java.awt.EventQueue.invokeLater {
+                                DesktopWindowFocus.ensureKeyboardFocus(window, bringToFront = false)
+                            }
                         }
                     }
                 }

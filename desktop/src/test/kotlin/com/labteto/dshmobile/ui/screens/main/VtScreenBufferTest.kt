@@ -1,5 +1,6 @@
 package com.labteto.dshmobile.ui.screens.main
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,6 +75,33 @@ class VtScreenBufferTest {
         vt.write("\u001B[?2004l\u001B[?25h")
         assertFalse(vt.bracketedPaste)
         assertTrue(vt.cursorVisible)
+
+        // RIS (ESC c) resets cursor visibility back to visible.
+        vt.write("\u001B[?25l")
+        assertFalse(vt.cursorVisible)
+        vt.write("\u001Bc")
+        assertTrue(vt.cursorVisible)
+    }
+
+    @Test
+    fun `cursor on trailing blank cell emits NBSP with cursor background so Skia paints it`() {
+        val emu = DesktopTerminalEmulator(initialCols = 40, initialRows = 4)
+        emu.write("user@host:~$ ")
+        val rendered = emu.render(
+            defaultFg = Color.White,
+            defaultBg = Color.Black,
+            cursorBg = Color.Cyan,
+            cursorFg = Color.Black,
+            showCursor = true,
+        )
+        val line = rendered.lines[0]
+        assertEquals(13, rendered.cursorCol)
+        assertEquals('\u00A0', line.text[13])
+        assertTrue(
+            line.spanStyles.any { it.start == 13 && it.end == 14 && it.item.background == Color.Cyan },
+        )
+        // plainText() still reads the raw VT buffer without NBSP.
+        assertEquals("user@host:~$", emu.plainText())
     }
 
     @Test
