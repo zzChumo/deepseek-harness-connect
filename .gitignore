@@ -1,0 +1,11 @@
+# Build artifacts and the downloaded packaging environment never belong on the publishing
+# branch. This branch is an orphan: it carries none of `dev`'s ignore rules, so while the main
+# working tree sits here `packaging/cache`, `packaging/out` and `*/build` stop being "ignored"
+# and become ordinary untracked directories — which a single `git clean -fd` then deletes for
+# good, because they were never tracked and a later checkout back to `dev` cannot restore them.
+/packaging/cache/
+/packaging/out/
+/packaging/build/
+/build/
+**/build/
+*.part
