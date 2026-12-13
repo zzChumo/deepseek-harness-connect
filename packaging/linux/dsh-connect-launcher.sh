@@ -96,6 +96,7 @@ exec "$JAVA_BIN" \
   -XX:MaxHeapFreeRatio=30 \
   -XX:G1PeriodicGCInterval=60000 \
   -XX:+G1PeriodicGCInvokesConcurrent \
+  --add-opens java.desktop/java.awt=ALL-UNNAMED \
   --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED \
   --add-opens java.desktop/sun.awt=ALL-UNNAMED \
   --add-opens java.desktop/sun.awt.im=ALL-UNNAMED \

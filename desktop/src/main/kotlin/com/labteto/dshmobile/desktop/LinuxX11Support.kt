@@ -24,6 +24,9 @@ internal object LinuxX11Support {
         val awtLock: Method,
         val awtUnlock: Method,
         val getDisplay: Method,
+    )
+
+    private class PeerBridge(
         val getComponentAccessor: Method,
         val getPeer: Method,
     )
@@ -32,11 +35,22 @@ internal object LinuxX11Support {
     @Volatile
     private var bridge: ToolkitBridge? = null
 
+    private val peerInitialized = AtomicBoolean(false)
+    @Volatile
+    private var peerBridge: PeerBridge? = null
+
     private fun ensureBridge(): ToolkitBridge? {
         if (initialized.compareAndSet(false, true)) {
             bridge = createBridge()
         }
         return bridge
+    }
+
+    private fun ensurePeerBridge(): PeerBridge? {
+        if (peerInitialized.compareAndSet(false, true)) {
+            peerBridge = createPeerBridge()
+        }
+        return peerBridge
     }
 
     private fun createBridge(): ToolkitBridge? {
@@ -46,15 +60,27 @@ internal object LinuxX11Support {
             val awtLock = xToolkitClass.getMethod("awtLock").apply { isAccessible = true }
             val awtUnlock = xToolkitClass.getMethod("awtUnlock").apply { isAccessible = true }
             val getDisplay = xToolkitClass.getMethod("getDisplay").apply { isAccessible = true }
-            val awtAccessorClass = Class.forName("sun.awt.AWTAccessor")
-            val getComponentAccessor = awtAccessorClass.getMethod("getComponentAccessor").apply { isAccessible = true }
-            val accessor = getComponentAccessor.invoke(null)
-            val getPeer = accessor.javaClass.getMethod("getPeer", Component::class.java).apply {
-                isAccessible = true
-            }
-            ToolkitBridge(awtLock, awtUnlock, getDisplay, getComponentAccessor, getPeer)
+            ToolkitBridge(awtLock, awtUnlock, getDisplay)
         }.onFailure {
             DesktopRuntime.logEvent("x11 toolkit bridge unavailable: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrNull()
+    }
+
+    private fun createPeerBridge(): PeerBridge? {
+        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
+        return runCatching {
+            val awtAccessorClass = Class.forName("sun.awt.AWTAccessor")
+            val getComponentAccessor = awtAccessorClass.getMethod("getComponentAccessor").apply { isAccessible = true }
+            // Resolve `getPeer` on the `sun.awt.AWTAccessor$ComponentAccessor` interface rather than
+            // on the runtime implementation `java.awt.Component$1` (which lives in `java.awt` and
+            // throws InaccessibleObjectException when `java.desktop/java.awt` is not opened).
+            val componentAccessorInterface = Class.forName("sun.awt.AWTAccessor\$ComponentAccessor")
+            val getPeer = componentAccessorInterface.getMethod("getPeer", Component::class.java).apply {
+                isAccessible = true
+            }
+            PeerBridge(getComponentAccessor, getPeer)
+        }.onFailure {
+            DesktopRuntime.logEvent("x11 peer bridge unavailable: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrNull()
     }
 
@@ -70,7 +96,9 @@ internal object LinuxX11Support {
 
     /** Resolves the native X11 window ID (XID) backing an AWT [window], or null if unavailable. */
     fun resolveWindowXid(window: Window): Long? {
-        val b = ensureBridge() ?: return null
+        val jnaXid = runCatching { Native.getWindowID(window) }.getOrDefault(0L)
+        if (jnaXid != 0L) return jnaXid
+        val b = ensurePeerBridge() ?: return null
         return runCatching {
             val accessor = b.getComponentAccessor.invoke(null) ?: return@runCatching null
             val peer = b.getPeer.invoke(accessor, window) ?: return@runCatching null
