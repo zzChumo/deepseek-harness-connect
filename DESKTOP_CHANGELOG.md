@@ -3,6 +3,29 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.25.3-Alpha-2-touch-fix] - 2026-12-13
+
+### Bug Fixes
+
+- **desktop**: Bridge Linux X11 button 6/7 and Windows WM_MOUSEHWHEEL to horizontal scroll ([`7384e6bf`](https://github.com/zzChumo/deepseek-harness-connect/commit/7384e6bf5f18c6e00681d1b82fd178af5160cced))
+
+## [0.25.3-Alpha-2] - 2026-12-13
+
+### Bug Fixes
+
+- **ui,desktop**: Intercept wheel events above vertical scroll hosts for SideScroll ([`026e10c4`](https://github.com/zzChumo/deepseek-harness-connect/commit/026e10c4198bb90aae1a7f5d9394d6a0d6ec18ad))
+- **desktop**: Stamp the app version from DSH_VERSION_NAME ([`25e7f496`](https://github.com/zzChumo/deepseek-harness-connect/commit/25e7f49674ff9c575fbac3088a4cc60f9a1a903f))
+- **desktop**: Harden log writer against trailing NULs and add rotation ([`b2832f12`](https://github.com/zzChumo/deepseek-harness-connect/commit/b2832f122406812a44458e075c80be0ca9f60a8a))
+- **desktop**: Paint terminal cursor on trailing spaces and remove temporary diagnostics ([`d29425e0`](https://github.com/zzChumo/deepseek-harness-connect/commit/d29425e0ca4c3f4ae0ed96f71be0cda860441fac))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`f07d1ff3`](https://github.com/zzChumo/deepseek-harness-connect/commit/f07d1ff30d20b315142d7473b0f59008f3b072c4))
+
+### Miscellaneous
+
+- Ignore the packaging build environment at the repository root ([`bd0fbd1a`](https://github.com/zzChumo/deepseek-harness-connect/commit/bd0fbd1adbf13d3bd44977a4af7bfd837d264c83))
+
 ## [0.25.3-Alpha] - 2026-12-12
 
 ### Features
