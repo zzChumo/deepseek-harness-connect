@@ -57,6 +57,7 @@ import com.labteto.dshmobile.ui.components.DsButton
 import com.labteto.dshmobile.ui.components.DsButtonSize
 import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.EmptyHero
+import com.labteto.dshmobile.ui.components.SideScrollWheelHost
 import com.labteto.dshmobile.ui.components.clearSelectionOnTap
 import com.labteto.dshmobile.ui.components.skeleton
 import com.labteto.dshmobile.ui.theme.DsTheme
@@ -416,7 +417,7 @@ fun ChatTranscript(
     val readingAnchor = remember(listState, sessionId) { TranscriptReadingAnchor() }
     val readingScope = rememberCoroutineScope()
     // A tap anywhere on the transcript ends a text selection made in it (issue #90); see the modifier.
-    Box(modifier.fillMaxSize().clearSelectionOnTap().onGloballyPositioned { viewport ->
+    SideScrollWheelHost(modifier.fillMaxSize().clearSelectionOnTap().onGloballyPositioned { viewport ->
         readingAnchor.schedule(readingScope, viewport, listState) { followTail }
     }) {
     LazyColumn(

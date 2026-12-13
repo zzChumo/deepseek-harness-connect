@@ -245,7 +245,7 @@ fun Modifier.horizontalWheelScroll(state: ScrollableState): Modifier = composed 
 }
 
 /** How far one wheel notch moves a sideways list: about what a notch moves a vertical one. */
-private val WheelStep = 48.dp
+internal val WheelStep = 48.dp
 
 /**
  * The 2dp accent outline a control wears while it has keyboard focus, or null while it does not.

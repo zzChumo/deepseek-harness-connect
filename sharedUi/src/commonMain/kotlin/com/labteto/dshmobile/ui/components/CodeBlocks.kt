@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,20 +22,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -134,6 +147,111 @@ fun hasLongLine(text: String, threshold: Int = WRAP_THRESHOLD_CHARS): Boolean {
 private val SideFadeWidth = 28.dp
 
 /**
+ * Tracks active [SideScroll] blocks inside a vertical scroll host so desktop wheel events
+ * (both plain wheel and Shift+wheel) can reach them before the ancestor vertical scrollable
+ * consumes the event on [PointerEventPass.Initial].
+ */
+internal class SideScrollRegistry {
+    private class Entry(var state: ScrollState, var boundsInRoot: Rect)
+
+    private val entries = LinkedHashMap<Any, Entry>()
+
+    fun update(token: Any, state: ScrollState, boundsInRoot: Rect) {
+        val existing = entries[token]
+        if (existing != null) {
+            existing.state = state
+            existing.boundsInRoot = boundsInRoot
+        } else {
+            entries[token] = Entry(state, boundsInRoot)
+        }
+    }
+
+    fun unregister(token: Any) {
+        entries.remove(token)
+    }
+
+    /** Returns the innermost overflowing [ScrollState] whose visible root bounds contain [rootPosition]. */
+    fun find(rootPosition: Offset): ScrollState? {
+        if (entries.isEmpty()) return null
+        val values = entries.values.toList()
+        for (i in values.lastIndex downTo 0) {
+            val entry = values[i]
+            if (!entry.boundsInRoot.isEmpty && entry.boundsInRoot.contains(rootPosition) && entry.state.maxValue > 0) {
+                return entry.state
+            }
+        }
+        return null
+    }
+}
+
+internal val LocalSideScrollRegistry = compositionLocalOf<SideScrollRegistry?> { null }
+
+/**
+ * Converts a wheel event's delta into horizontal scroll pixels for a [SideScroll] block.
+ * Prefers [deltaX] (Shift+wheel or horizontal trackpad swipe) and falls back to [deltaY] (plain
+ * mouse wheel), returning `0f` when the block is already at the edge in that direction so the
+ * outer vertical scroll container can take the event instead.
+ */
+internal fun horizontalWheelDeltaPx(
+    deltaX: Float,
+    deltaY: Float,
+    canScrollBackward: Boolean,
+    canScrollForward: Boolean,
+    stepPx: Float,
+): Float {
+    val primary = if (deltaX != 0f) deltaX else deltaY
+    if (primary == 0f) return 0f
+    val canMove = if (primary > 0f) canScrollForward else canScrollBackward
+    return if (canMove) primary * stepPx else 0f
+}
+
+/**
+ * Wraps a vertical scroll container (such as the chat transcript or a Markdown preview) so
+ * desktop mouse-wheel events over any descendant [SideScroll] are dispatched to that block
+ * before the vertical container's [PointerEventPass.Initial] wheel handler swallows them.
+ */
+@Composable
+fun SideScrollWheelHost(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val registry = remember { SideScrollRegistry() }
+    val stepPx = with(LocalDensity.current) { WheelStep.toPx() }
+    var hostCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    CompositionLocalProvider(LocalSideScrollRegistry provides registry) {
+        Box(
+            modifier = modifier
+                .onGloballyPositioned { hostCoords = it }
+                .pointerInput(registry, stepPx) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.type != PointerEventType.Scroll) continue
+                            val change = event.changes.firstOrNull() ?: continue
+                            if (change.isConsumed) continue
+                            val coords = hostCoords?.takeIf { it.isAttached } ?: continue
+                            val rootPos = coords.localToRoot(change.position)
+                            val target = registry.find(rootPos) ?: continue
+                            val deltaPx = horizontalWheelDeltaPx(
+                                deltaX = change.scrollDelta.x,
+                                deltaY = change.scrollDelta.y,
+                                canScrollBackward = target.canScrollBackward,
+                                canScrollForward = target.canScrollForward,
+                                stepPx = stepPx,
+                            )
+                            if (deltaPx != 0f) {
+                                target.dispatchRawDelta(deltaPx)
+                                change.consume()
+                            }
+                        }
+                    }
+                },
+            content = content,
+        )
+    }
+}
+
+/**
  * [content] in a row that scrolls sideways and fades into [fadeColor] at each edge there is more
  * beyond. The fade is painted over the content, not laid out beside it, so it adds no size. A
  * horizontal drag scrolls this; a vertical one goes through to the transcript, and a drag that starts
@@ -152,8 +270,29 @@ fun SideScroll(
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val fade = with(LocalDensity.current) { SideFadeWidth.toPx() }
     val inset = with(LocalDensity.current) { fixedStart.toPx() }
+    val registry = LocalSideScrollRegistry.current
+    val token = remember { Any() }
+    val currentState by rememberUpdatedState(state)
+    if (registry != null) {
+        DisposableEffect(registry, token) {
+            onDispose { registry.unregister(token) }
+        }
+    }
     Box(
         modifier
+            .then(
+                if (registry != null) {
+                    Modifier.onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            registry.update(token, currentState, coords.boundsInRoot())
+                        } else {
+                            registry.unregister(token)
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .drawWithContent {
                 drawContent()
                 // "Forward" is toward the end of the line in the reading direction.

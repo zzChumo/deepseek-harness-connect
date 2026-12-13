@@ -378,13 +378,18 @@ fun PlanReviewPanel(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(DsSpacing.medium),
             ) {
-                Column(
+                SideScrollWheelHost(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 260.dp),
                 ) {
-                    MarkdownText(review.plan)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        MarkdownText(review.plan)
+                    }
                 }
                 DsButton(
                     text = stringResource(Res.string.plan_review_approve),
