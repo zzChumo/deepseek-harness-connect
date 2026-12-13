@@ -17,6 +17,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.ui.components.SideScroll
+import com.labteto.dshmobile.ui.components.UserBubble
+import com.labteto.dshmobile.ui.theme.DshTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -195,5 +197,58 @@ class DesktopTouchBridgeTest {
                 imageScene.close()
             }
         }
+    }
+
+    @Test
+    fun touchLongPressOnUserBubbleTriggersHoldMenuInsteadOfTextSelection() {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        System.setProperty("java.awt.headless", "true")
+
+        var held = false
+        SwingUtilities.invokeAndWait {
+            val imageScene = ImageComposeScene(width = 500, height = 200, density = Density(1f)) {
+                DshTheme {
+                    UserBubble(
+                        text = "hello from user bubble long press test",
+                        onHold = { held = true },
+                        holdLabel = "Message actions",
+                    )
+                }
+            }
+            val sceneField = imageScene.javaClass.getDeclaredField("scene").apply { isAccessible = true }
+            val composeScene = sceneField.get(imageScene) as ComposeScene
+            val tracker = TouchTracker()
+            var frame = 1L
+            fun pump(n: Int = 2) = repeat(n) { imageScene.render(frame++ * 16_000_000L) }
+
+            try {
+                imageScene.render(0L)
+                pump(3)
+
+                // UserBubble is right-aligned inside the 500px width, around x=420, y=20.
+                val down = tracker.onEvent(TouchPhase.DOWN, 1L, 420f, 20f)!!
+                composeScene.sendPointerEvent(
+                    eventType = down.eventType,
+                    pointers = down.pointers,
+                    timeMillis = System.currentTimeMillis(),
+                )
+                // Pump frames past Compose's default longPressTimeoutMillis (~400-500ms) while holding.
+                val deadline = System.currentTimeMillis() + 700L
+                while (System.currentTimeMillis() < deadline && !held) {
+                    pump(1)
+                    Thread.sleep(20)
+                }
+                val up = tracker.onEvent(TouchPhase.UP, 1L, 420f, 20f)!!
+                composeScene.sendPointerEvent(
+                    eventType = up.eventType,
+                    pointers = up.pointers,
+                    timeMillis = System.currentTimeMillis(),
+                )
+                pump(2)
+            } finally {
+                imageScene.close()
+            }
+        }
+        assertTrue("Touch long-press on UserBubble must trigger onHold", held)
     }
 }
