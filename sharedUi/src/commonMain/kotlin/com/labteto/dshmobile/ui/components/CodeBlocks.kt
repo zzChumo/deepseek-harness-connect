@@ -187,10 +187,11 @@ internal class SideScrollRegistry {
 internal val LocalSideScrollRegistry = compositionLocalOf<SideScrollRegistry?> { null }
 
 /**
- * Converts a wheel event's delta into horizontal scroll pixels for a [SideScroll] block.
- * Prefers [deltaX] (Shift+wheel or horizontal trackpad swipe) and falls back to [deltaY] (plain
- * mouse wheel), returning `0f` when the block is already at the edge in that direction so the
- * outer vertical scroll container can take the event instead.
+ * Converts a horizontal wheel event's delta into horizontal scroll pixels for a [SideScroll] block.
+ *
+ * Only responds to [deltaX] (trackpad horizontal two-finger swipe, tilt wheel, or Shift+wheel) and
+ * deliberately ignores plain vertical wheel notches ([deltaY]) so scrolling through a conversation
+ * never gets trapped sideways when a wide code block passes under the cursor.
  */
 internal fun horizontalWheelDeltaPx(
     deltaX: Float,
@@ -199,10 +200,9 @@ internal fun horizontalWheelDeltaPx(
     canScrollForward: Boolean,
     stepPx: Float,
 ): Float {
-    val primary = if (deltaX != 0f) deltaX else deltaY
-    if (primary == 0f) return 0f
-    val canMove = if (primary > 0f) canScrollForward else canScrollBackward
-    return if (canMove) primary * stepPx else 0f
+    if (deltaX == 0f) return 0f
+    val canMove = if (deltaX > 0f) canScrollForward else canScrollBackward
+    return if (canMove) deltaX * stepPx else 0f
 }
 
 /**

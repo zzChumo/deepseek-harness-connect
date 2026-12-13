@@ -41,7 +41,7 @@ class SideScrollWheelHostTest {
                     Spacer(Modifier.height(40.dp))
                     SideScrollWheelHost(Modifier.height(260.dp).fillMaxWidth()) {
                         Column(Modifier.height(260.dp).fillMaxWidth().verticalScroll(vState)) {
-                            Spacer(Modifier.height(20.dp))
+                            Spacer(Modifier.height(100.dp))
                             SideScroll(
                                 fadeColor = Color.Black,
                                 modifier = Modifier.fillMaxWidth(),
@@ -72,33 +72,29 @@ class SideScrollWheelHostTest {
                 pump()
                 assertTrue("SideScroll must overflow horizontally", hState.maxValue > 0)
 
-                // 1) Shift+wheel (deltaX > 0) scrolls SideScroll right, leaving outer vertical untouched.
-                scroll(dx = 1f, dy = 0f, y = 68f)
+                // 1) Horizontal wheel (Shift+wheel or trackpad swipe, deltaX > 0) scrolls SideScroll right,
+                //    leaving outer vertical list untouched. SideScroll sits at y = 40 + 100 = 140..158.
+                scroll(dx = 1f, dy = 0f, y = 148f)
                 val afterShift = hState.value
-                assertTrue("Shift+wheel should scroll horizontally (got $afterShift)", afterShift > 0)
-                assertEquals("Shift+wheel should not scroll outer vertical list", 0, vState.value)
+                assertTrue("Horizontal wheel should scroll horizontally (got $afterShift)", afterShift > 0)
+                assertEquals("Horizontal wheel should not scroll outer vertical list", 0, vState.value)
 
-                // 2) Plain wheel down (deltaY > 0) continues scrolling SideScroll right.
-                scroll(dx = 0f, dy = 1f, y = 68f)
-                val afterPlainDown = hState.value
-                assertTrue("Plain wheel down should advance horizontal scroll ($afterPlainDown > $afterShift)", afterPlainDown > afterShift)
-                assertEquals("Plain wheel inside horizontal block should not scroll outer list", 0, vState.value)
+                // 2) Horizontal wheel left (deltaX < 0) returns SideScroll to 0.
+                repeat(4) { scroll(dx = -1f, dy = 0f, y = 148f) }
+                assertEquals("Horizontal wheel left should return horizontal scroll to 0", 0, hState.value)
 
-                // 3) Plain wheel up (deltaY < 0) returns SideScroll to 0.
-                repeat(4) { scroll(dx = 0f, dy = -1f, y = 68f) }
-                assertEquals("Plain wheel up should return horizontal scroll to 0", 0, hState.value)
-
-                // 4) Plain wheel outside SideScroll (over filler text) scrolls the outer vertical list.
-                repeat(2) { scroll(dx = 0f, dy = 1f, y = 180f) }
+                // 3) Plain vertical wheel (deltaX == 0, deltaY > 0) RIGHT OVER SideScroll must NOT
+                //    hijack sideways scrolling — it passes straight through to scroll the vertical list.
+                repeat(2) { scroll(dx = 0f, dy = 1f, y = 148f) }
                 val scrolledV = vState.value
-                assertTrue("Wheel over filler text should scroll outer vertical list (got $scrolledV)", scrolledV > 0)
-                assertEquals("Wheel outside SideScroll should not move it", 0, hState.value)
+                assertTrue("Plain vertical wheel over SideScroll should scroll outer vertical list (got $scrolledV)", scrolledV > 0)
+                assertEquals("Plain vertical wheel must not scroll SideScroll horizontally", 0, hState.value)
 
-                // 5) After outer vertical scroll moved SideScroll up by `scrolledV`, at left edge (h == 0)
-                //    plain wheel up passes through to scroll the outer list back up.
-                val shiftedY = (68f - scrolledV).coerceAtLeast(45f)
-                scroll(dx = 0f, dy = -1f, y = shiftedY)
-                assertTrue("At left edge, wheel up should pass through to outer vertical list", vState.value < scrolledV)
+                // 4) After outer vertical scroll shifted SideScroll up by scrolledV, horizontal wheel at
+                //    the new y position still hits and scrolls it.
+                val shiftedY = 148f - scrolledV
+                scroll(dx = 1f, dy = 0f, y = shiftedY)
+                assertTrue("Horizontal wheel after vertical scroll should still move SideScroll", hState.value > 0)
             } finally {
                 scene.close()
             }

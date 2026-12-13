@@ -20,15 +20,13 @@ class SideScrollWheelTest {
     }
 
     @Test
-    fun plainWheelFallsBackToDeltaYAndReleasesAtEdges() {
+    fun plainVerticalWheelNeverHijacksSideScroll() {
         val step = 48f
-        assertEquals(48f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = 1f, canScrollBackward = false, canScrollForward = true, stepPx = step))
-        assertEquals(-48f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = -1f, canScrollBackward = true, canScrollForward = true, stepPx = step))
-        // At the left edge, scrolling up passes through to the vertical transcript.
-        assertEquals(0f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = -1f, canScrollBackward = false, canScrollForward = true, stepPx = step))
-        // At the right edge, scrolling down passes through to the vertical transcript.
+        // Plain vertical wheel over a wide code block must always return 0f so conversation
+        // scrolling is never trapped sideways when a code block passes under the cursor.
+        assertEquals(0f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = 1f, canScrollBackward = false, canScrollForward = true, stepPx = step))
+        assertEquals(0f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = -1f, canScrollBackward = true, canScrollForward = true, stepPx = step))
         assertEquals(0f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = 1f, canScrollBackward = true, canScrollForward = false, stepPx = step))
-        // Non-overflowing block never consumes.
         assertEquals(0f, horizontalWheelDeltaPx(deltaX = 0f, deltaY = 1f, canScrollBackward = false, canScrollForward = false, stepPx = step))
     }
 
