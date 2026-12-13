@@ -64,7 +64,13 @@ internal object WindowsNativeChrome {
     private const val WM_NCLBUTTONUP = 0x00A2
     private const val WM_NCLBUTTONDBLCLK = 0x00A3
     private const val WM_SYSCOMMAND = 0x0112
+    private const val WM_POINTERUPDATE = 0x0245
+    private const val WM_POINTERDOWN = 0x0246
+    private const val WM_POINTERUP = 0x0247
+    private const val WM_POINTERCAPTURECHANGED = 0x024C
     private const val WM_NCMOUSELEAVE = 0x02A2
+
+    private const val PT_TOUCH = 2
 
     private const val SC_MINIMIZE = 0xF020L
     private const val SC_MAXIMIZE = 0xF030L
@@ -105,6 +111,7 @@ internal object WindowsNativeChrome {
         fun MonitorFromWindow(hwnd: HWND, flags: Int): Pointer?
         fun GetMonitorInfoW(hMonitor: Pointer, monitorInfo: Pointer): Boolean
         fun EnumChildWindows(parent: HWND, callback: EnumWindowsProc, lParam: Long): Boolean
+        fun GetPointerType(pointerId: Int, pointerType: Pointer): Boolean
     }
 
     private interface WndProc : StdCallLibrary.StdCallCallback {
@@ -137,9 +144,12 @@ internal object WindowsNativeChrome {
     private val rects = HitRects()
     private val hoverListener = AtomicReference<((Int) -> Unit)?>(null)
     private val childHooks = ConcurrentHashMap<Long, ChildHook>()
+    private val activeTouchPointers = ConcurrentHashMap.newKeySet<Int>()
     private val lastPostedHover = AtomicInteger(HTCLIENT)
     private val hitTestPointBuf = ThreadLocal.withInitial { Memory(8) }
     private val hitTestRectBuf = ThreadLocal.withInitial { Memory(16) }
+    private val pointerTypeBuf = ThreadLocal.withInitial { Memory(4) }
+    private val touchPointBuf = ThreadLocal.withInitial { Memory(8) }
     private val monitorInfoBuf = ThreadLocal.withInitial { Memory(40) }
     private val trackMouseEventBuf = ThreadLocal.withInitial {
         Memory(if (Native.POINTER_SIZE == 8) 24L else 16L)
@@ -320,8 +330,96 @@ internal object WindowsNativeChrome {
                 DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
                 return 0L
             }
+
+            WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED -> {
+                if (handlePointerMessage(api, hwndArg, msg, wParam, lParam)) {
+                    return 0L
+                }
+            }
         }
         return api.CallWindowProcW(originalProc, hwndArg, msg, wParam, lParam)
+    }
+
+    private fun handlePointerMessage(
+        api: User32Ex,
+        parentHwnd: HWND,
+        msg: Int,
+        wParam: Long,
+        lParam: Long,
+    ): Boolean {
+        if (!DesktopTouchBridge.enabled) return false
+        val frame = frameRef ?: return false
+        val pointerId = (wParam and 0xFFFFL).toInt()
+        return runCatching {
+            when (msg) {
+                WM_POINTERDOWN -> {
+                    val typeBuf = pointerTypeBuf.get()
+                    typeBuf.setInt(0, 0)
+                    if (!api.GetPointerType(pointerId, typeBuf) || typeBuf.getInt(0) != PT_TOUCH) {
+                        return@runCatching false
+                    }
+                    // Keep native titlebar/border touch drag and caption buttons intact.
+                    if (hitTest(api, parentHwnd, lParam) != HTCLIENT) {
+                        return@runCatching false
+                    }
+                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
+                    val handled = DesktopTouchBridge.dispatchTouch(
+                        window = frame,
+                        phase = TouchPhase.DOWN,
+                        pointerId = pointerId.toLong(),
+                        xPx = pt.first,
+                        yPx = pt.second,
+                    )
+                    if (handled) activeTouchPointers.add(pointerId)
+                    handled
+                }
+                WM_POINTERUPDATE -> {
+                    if (!activeTouchPointers.contains(pointerId)) return@runCatching false
+                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
+                    DesktopTouchBridge.dispatchTouch(
+                        window = frame,
+                        phase = TouchPhase.MOVE,
+                        pointerId = pointerId.toLong(),
+                        xPx = pt.first,
+                        yPx = pt.second,
+                    )
+                }
+                WM_POINTERUP -> {
+                    if (!activeTouchPointers.remove(pointerId)) return@runCatching false
+                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
+                    DesktopTouchBridge.dispatchTouch(
+                        window = frame,
+                        phase = TouchPhase.UP,
+                        pointerId = pointerId.toLong(),
+                        xPx = pt.first,
+                        yPx = pt.second,
+                    )
+                }
+                WM_POINTERCAPTURECHANGED -> {
+                    if (activeTouchPointers.remove(pointerId)) {
+                        DesktopTouchBridge.dispatchTouch(
+                            window = frame,
+                            phase = TouchPhase.CANCEL,
+                            pointerId = pointerId.toLong(),
+                            xPx = 0f,
+                            yPx = 0f,
+                        )
+                    }
+                    false
+                }
+                else -> false
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun screenLParamToClient(api: User32Ex, parentHwnd: HWND, lParam: Long): Pair<Float, Float>? {
+        val screenX = (lParam and 0xFFFFL).toShort().toInt()
+        val screenY = ((lParam shr 16) and 0xFFFFL).toShort().toInt()
+        val ptBuf = touchPointBuf.get()
+        ptBuf.setInt(0, screenX)
+        ptBuf.setInt(4, screenY)
+        if (!api.ScreenToClient(parentHwnd, ptBuf)) return null
+        return ptBuf.getInt(0).toFloat() to ptBuf.getInt(4).toFloat()
     }
 
     private fun clampMaximizedRectToWorkArea(api: User32Ex, hwndArg: HWND, lParam: Long) {
@@ -367,6 +465,15 @@ internal object WindowsNativeChrome {
                         } else if (msg == DesktopHorizontalWheel.WM_MOUSEHWHEEL) {
                             DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
                             return 0L
+                        } else if (
+                            msg == WM_POINTERDOWN ||
+                            msg == WM_POINTERUPDATE ||
+                            msg == WM_POINTERUP ||
+                            msg == WM_POINTERCAPTURECHANGED
+                        ) {
+                            if (handlePointerMessage(api, parentHandle, msg, wParam, lParam)) {
+                                return 0L
+                            }
                         }
                         val targetProc = origRef.get()
                         return if (targetProc != 0L) {
