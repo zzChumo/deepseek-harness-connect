@@ -50,9 +50,11 @@ cp "$REPO/desktop/src/main/resources/dsh-res/icon.png" \
    "$ROOT/usr/share/icons/hicolor/256x256/apps/dsh-connect.png" 2>/dev/null || true
 
 INSTALLED_KB=$(du -sk "$ROOT" | cut -f1)
+# Debian package versions forbid underscores (e.g. 0.25.3-Pre_Release -> 0.25.3-Pre-Release).
+DEB_VERSION="${VERSION//_/-}"
 cat > "$ROOT/DEBIAN/control" <<CONTROL
 Package: dsh-connect
-Version: $VERSION
+Version: $DEB_VERSION
 Section: net
 Priority: optional
 Architecture: amd64
