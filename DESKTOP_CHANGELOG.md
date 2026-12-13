@@ -3,7 +3,35 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.25.3-Pre_Release] - 2026-12-13
+
+### Bug Fixes
+
+- **packaging**: Sanitize underscores in Debian control Version field ([`40321213`](https://github.com/zzChumo/deepseek-harness-connect/commit/403212139da147fb92f46d47ad2867472634ea94))
+- **ui**: Stop SideScrollWheelHost from hijacking plain vertical wheel over code blocks ([`1c935e8f`](https://github.com/zzChumo/deepseek-harness-connect/commit/1c935e8f01e2b4f19acc2158cef2b1b993262a7d))
+- **desktop**: Decouple Linux XToolkit bridge from java.awt peer reflection to restore XIM caret tracking ([`72c89a9f`](https://github.com/zzChumo/deepseek-harness-connect/commit/72c89a9f59241e44b69f6d47191bdd6ff5918cfb))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`d84029b9`](https://github.com/zzChumo/deepseek-harness-connect/commit/d84029b92ec04e3956dc164b5518f71940cd1503))
+
+## [0.25.3-Alpha-2-touch-fix-2] - 2026-12-13
+
+### Bug Fixes
+
+- **ui**: Disable inline SelectionContainer on touch inside holdable UserBubble ([`40649d4b`](https://github.com/zzChumo/deepseek-harness-connect/commit/40649d4bd7b95db36b7c9761f6f6d52e061cd810))
+
+## [0.25.3-Alpha-2-touch-fix-1] - 2026-12-13
+
+### Bug Fixes
+
+- **desktop**: Subscribe XInput2 touch events on leaf SkiaLayer XID ([`7738d188`](https://github.com/zzChumo/deepseek-harness-connect/commit/7738d1886866599899a66d106eac310665df0593))
+
 ## [0.25.3-Alpha-2-touch-fix] - 2026-12-13
+
+### Features
+
+- **desktop**: Add native Windows WM_POINTER and Linux XInput2 touch bridge ([`d6186a01`](https://github.com/zzChumo/deepseek-harness-connect/commit/d6186a01f853136c5aafd5a67f20b551036bd365))
 
 ### Bug Fixes
 
