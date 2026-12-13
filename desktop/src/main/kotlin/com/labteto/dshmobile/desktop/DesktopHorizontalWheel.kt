@@ -52,6 +52,7 @@ internal object DesktopHorizontalWheel {
             Toolkit.getDefaultToolkit().systemEventQueue.push(
                 object : EventQueue() {
                     override fun dispatchEvent(event: AWTEvent) {
+                        if (shouldDropSyntheticTouchMouse(event)) return
                         val translated = translateLinuxHorizontalButton(event) ?: return
                         super.dispatchEvent(translated)
                     }
@@ -61,6 +62,27 @@ internal object DesktopHorizontalWheel {
         }.onFailure {
             linuxInstalled.set(false)
             DesktopRuntime.logEvent("horizontal wheel: Linux filter install failed ${it.message}")
+        }
+    }
+
+    /**
+     * True when [event] is an OS-emulated pointer mouse event arriving while [DesktopTouchBridge]
+     * is actively handling native XInput2 touch frames, so a tap or drag is not delivered twice.
+     */
+    internal fun shouldDropSyntheticTouchMouse(
+        event: AWTEvent,
+        suppressActive: Boolean = DesktopTouchBridge.shouldSuppressSyntheticMouse(),
+    ): Boolean {
+        if (!suppressActive || event !is MouseEvent || event is MouseWheelEvent) return false
+        if (event.button > MouseEvent.BUTTON3) return false
+        return when (event.id) {
+            MouseEvent.MOUSE_PRESSED,
+            MouseEvent.MOUSE_RELEASED,
+            MouseEvent.MOUSE_CLICKED,
+            MouseEvent.MOUSE_DRAGGED,
+            MouseEvent.MOUSE_MOVED,
+            -> true
+            else -> false
         }
     }
 
