@@ -8,6 +8,8 @@ import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.NativeLongByReference
+import com.sun.jna.ptr.PointerByReference
 import java.awt.GraphicsEnvironment
 import java.awt.Window
 import java.util.concurrent.ConcurrentHashMap
@@ -114,6 +116,25 @@ internal object LinuxX11TouchBridge {
         fun XGetEventData(display: Pointer, cookie: Pointer): Int
         fun XFreeEventData(display: Pointer, cookie: Pointer)
         fun XFree(data: Pointer): Int
+        fun XQueryTree(
+            display: Pointer,
+            win: NativeLong,
+            rootReturn: NativeLongByReference,
+            parentReturn: NativeLongByReference,
+            childrenReturn: PointerByReference,
+            nchildrenReturn: IntByReference,
+        ): Int
+        fun XGetGeometry(
+            display: Pointer,
+            drawable: NativeLong,
+            rootReturn: NativeLongByReference,
+            xReturn: IntByReference,
+            yReturn: IntByReference,
+            widthReturn: IntByReference,
+            heightReturn: IntByReference,
+            borderReturn: IntByReference,
+            depthReturn: IntByReference,
+        ): Int
     }
 
     private interface XiLib : Library {
@@ -156,6 +177,27 @@ internal object LinuxX11TouchBridge {
         val byteIndex = event ushr 3
         if (byteIndex !in mask.indices) return false
         return (mask[byteIndex].toInt() and (1 shl (event and 7))) != 0
+    }
+
+    internal data class X11WindowNode(
+        val xid: Long,
+        val depth: Int,
+        val width: Int,
+        val height: Int,
+    )
+
+    /**
+     * Picks the deepest child X11 window that represents the app's real canvas (ignoring 1x1
+     * helper windows like AWT's FocusProxy), breaking ties by largest area.
+     */
+    internal fun selectDeepestLargeWindow(nodes: List<X11WindowNode>, fallbackXid: Long): Long {
+        val candidate = nodes
+            .filter { it.width > 16 && it.height > 16 }
+            .maxWithOrNull(
+                compareBy<X11WindowNode> { it.depth }
+                    .thenBy { it.width.toLong() * it.height.toLong() },
+            )
+        return candidate?.xid ?: fallbackXid
     }
 
     internal fun xiEvTypeToPhase(evtype: Int): TouchPhase? = when (evtype) {
@@ -229,9 +271,12 @@ internal object LinuxX11TouchBridge {
                 return
             }
 
-            val winId = NativeLong(xid)
+            val targetXid = resolveCanvasXid(window, xid, x11Lib, display, running)
+            val winId = NativeLong(targetXid)
             if (isTouchAlreadySelected(x11Lib, xiLib, display, winId)) {
-                DesktopRuntime.logEvent("touch(linux): XI_Touch already selected on xid=0x${java.lang.Long.toHexString(xid)}, skipping")
+                DesktopRuntime.logEvent(
+                    "touch(linux): XI_Touch already selected on canvas xid=0x${java.lang.Long.toHexString(targetXid)} (frame=0x${java.lang.Long.toHexString(xid)}), skipping",
+                )
                 return
             }
 
@@ -249,7 +294,7 @@ internal object LinuxX11TouchBridge {
             xiLib.XISelectEvents(display, winId, evMask, 1)
             x11Lib.XFlush(display)
             DesktopRuntime.logEvent(
-                "touch(linux): attached XInput ${major.value}.${minor.value} on xid=0x${java.lang.Long.toHexString(xid)}",
+                "touch(linux): attached XInput ${major.value}.${minor.value} on canvas xid=0x${java.lang.Long.toHexString(targetXid)} (frame=0x${java.lang.Long.toHexString(xid)})",
             )
 
             val fd = x11Lib.XConnectionNumber(display)
@@ -260,6 +305,7 @@ internal object LinuxX11TouchBridge {
             }
             val eventBuf = Memory(192)
             val opcode = xiOpcode.value
+            val loggedFirstTouch = AtomicBoolean(false)
 
             while (running.get() && window.isDisplayable) {
                 if (x11Lib.XPending(display) <= 0) {
@@ -276,6 +322,11 @@ internal object LinuxX11TouchBridge {
                         if (cookie.extension == opcode && data != null) {
                             val phase = xiEvTypeToPhase(cookie.evtype) ?: continue
                             val dev = XIDeviceEvent(data)
+                            if (phase == TouchPhase.DOWN && loggedFirstTouch.compareAndSet(false, true)) {
+                                DesktopRuntime.logEvent(
+                                    "touch(linux): first XI_TouchBegin id=${dev.detail} pos=${dev.event_x.toInt()},${dev.event_y.toInt()}",
+                                )
+                            }
                             DesktopTouchBridge.dispatchTouch(
                                 window = window,
                                 phase = phase,
@@ -295,6 +346,82 @@ internal object LinuxX11TouchBridge {
             runCatching { x11Lib.XCloseDisplay(display) }
             sessions.remove(window)
         }
+    }
+
+    /**
+     * Resolves the heavyweight leaf `SkiaLayer` (`sun-awt-X11-XCanvasPeer`) XID inside [window].
+     *
+     * On X11/XWayland, `ComposeWindow` is a 3-layer tree (`JFrame` -> `Content window` ->
+     * `XCanvasPeer`). Selecting `XI_Touch*` only on the outer `JFrame` misses touches landing on the
+     * leaf canvas where AWT selects legacy `ButtonPressMask`; subscribing directly to the leaf
+     * canvas receives `XI_Touch*` in exact canvas pixel coordinates and suppresses core pointer
+     * emulation on that window.
+     */
+    private fun resolveCanvasXid(
+        window: Window,
+        frameXid: Long,
+        x11Lib: X11TouchLib,
+        display: Pointer,
+        running: AtomicBoolean,
+    ): Long {
+        repeat(10) { attempt ->
+            if (!running.get() || !window.isDisplayable) return frameXid
+            val awtCanvasXid = runCatching {
+                val canvas = DesktopWindowFocus.findFocusableCanvas(window)
+                if (canvas != null && canvas.isDisplayable) Native.getComponentID(canvas) else 0L
+            }.getOrDefault(0L)
+            if (awtCanvasXid != 0L && awtCanvasXid != frameXid) {
+                return awtCanvasXid
+            }
+            val treeXid = findDeepestCanvasViaXQueryTree(x11Lib, display, frameXid)
+            if (treeXid != frameXid) {
+                return treeXid
+            }
+            if (attempt < 9) {
+                runCatching { Thread.sleep(200) }
+            }
+        }
+        return frameXid
+    }
+
+    private fun findDeepestCanvasViaXQueryTree(
+        x11Lib: X11TouchLib,
+        display: Pointer,
+        frameXid: Long,
+    ): Long {
+        val collected = ArrayList<X11WindowNode>()
+        fun walk(winXid: Long, depth: Int) {
+            if (depth > 6) return
+            val rootRef = NativeLongByReference()
+            val parentRef = NativeLongByReference()
+            val childrenRef = PointerByReference()
+            val countRef = IntByReference(0)
+            if (x11Lib.XQueryTree(display, NativeLong(winXid), rootRef, parentRef, childrenRef, countRef) == 0) {
+                return
+            }
+            val childrenPtr = childrenRef.value ?: return
+            try {
+                val count = countRef.value
+                for (i in 0 until count) {
+                    val childXid = childrenPtr.getNativeLong(i.toLong() * NativeLong.SIZE).toLong()
+                    val geomRoot = NativeLongByReference()
+                    val gx = IntByReference()
+                    val gy = IntByReference()
+                    val gw = IntByReference()
+                    val gh = IntByReference()
+                    val gb = IntByReference()
+                    val gd = IntByReference()
+                    if (x11Lib.XGetGeometry(display, NativeLong(childXid), geomRoot, gx, gy, gw, gh, gb, gd) != 0) {
+                        collected += X11WindowNode(childXid, depth, gw.value, gh.value)
+                    }
+                    walk(childXid, depth + 1)
+                }
+            } finally {
+                x11Lib.XFree(childrenPtr)
+            }
+        }
+        walk(frameXid, 1)
+        return selectDeepestLargeWindow(collected, fallbackXid = frameXid)
     }
 
     private fun isTouchAlreadySelected(

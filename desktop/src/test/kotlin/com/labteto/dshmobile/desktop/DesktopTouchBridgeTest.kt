@@ -107,6 +107,22 @@ class DesktopTouchBridgeTest {
     }
 
     @Test
+    fun selectDeepestLargeWindowPicksLeafCanvasOverShellAndFocusProxy() {
+        val frameXid = 0xa00007L
+        val nodes = listOf(
+            LinuxX11TouchBridge.X11WindowNode(xid = 0xa0001fL, depth = 1, width = 1, height = 1),
+            LinuxX11TouchBridge.X11WindowNode(xid = 0xa0001cL, depth = 1, width = 2736, height = 1760),
+            LinuxX11TouchBridge.X11WindowNode(xid = 0xa00020L, depth = 2, width = 2736, height = 1760),
+        )
+        assertEquals(0xa00020L, LinuxX11TouchBridge.selectDeepestLargeWindow(nodes, fallbackXid = frameXid))
+
+        val onlyTiny = listOf(
+            LinuxX11TouchBridge.X11WindowNode(xid = 0xa0001fL, depth = 1, width = 1, height = 1),
+        )
+        assertEquals(frameXid, LinuxX11TouchBridge.selectDeepestLargeWindow(onlyTiny, fallbackXid = frameXid))
+    }
+
+    @Test
     fun syntheticMouseSuppressionDropsEmulatedMouseOnlyWhileActive() {
         val comp = JPanel()
         val press = MouseEvent(comp, MouseEvent.MOUSE_PRESSED, 100L, 0, 10, 10, 10, 10, 1, false, MouseEvent.BUTTON1)
