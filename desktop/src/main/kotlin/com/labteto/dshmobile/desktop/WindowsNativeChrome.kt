@@ -146,6 +146,7 @@ internal object WindowsNativeChrome {
     }
 
     private var user32: User32Ex? = null
+    @Volatile private var frameRef: Frame? = null
     @Volatile private var hwnd: HWND? = null
     @Volatile private var ourProcPointer: Long = 0
     @Volatile private var originalProc: Long = 0
@@ -189,6 +190,7 @@ internal object WindowsNativeChrome {
                 DesktopRuntime.logEvent("native chrome: invalid window handle")
                 return@runCatching
             }
+            this.frameRef = target
             this.hwnd = frameHandle
 
             // 1. Subclass the parent WndProc FIRST so WM_NCCALCSIZE is already intercepted when
@@ -313,6 +315,11 @@ internal object WindowsNativeChrome {
                 pressedButton = 0
                 postHover(HTCLIENT)
             }
+
+            DesktopHorizontalWheel.WM_MOUSEHWHEEL -> {
+                DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
+                return 0L
+            }
         }
         return api.CallWindowProcW(originalProc, hwndArg, msg, wParam, lParam)
     }
@@ -357,6 +364,9 @@ internal object WindowsNativeChrome {
                             if (parentCode != HTCLIENT) {
                                 return HTTRANSPARENT.toLong()
                             }
+                        } else if (msg == DesktopHorizontalWheel.WM_MOUSEHWHEEL) {
+                            DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
+                            return 0L
                         }
                         val targetProc = origRef.get()
                         return if (targetProc != 0L) {
