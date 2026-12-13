@@ -50,6 +50,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -519,48 +520,17 @@ private fun DesktopTerminalScreen(
                 .clip(DsShapes.code)
                 .background(colors.codeBlockBg)
                 .border(1.dp, if (focused) colors.accent else colors.borderL1, DsShapes.code)
-                .onPreviewKeyEvent { event ->
-                    val handled = TerminalKeyMapper.handleKeyEvent(
-                        event = event,
-                        writable = writable,
-                        onCopy = { clipboard.setText(AnnotatedString(emulator.plainText())) },
-                        onPaste = { pasteFromClipboard() },
-                        onSend = { sendInput(it) },
-                    )
-                    if (handled) runCatching { focusRequester.requestFocus() }
-                    handled
-                }
-                .focusRequester(focusRequester)
-                .onFocusChanged {
-                    focused = it.hasFocus
-                    DesktopTerminalFocus.active = it.hasFocus
-                }
-                .focusable()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        var pressPos: androidx.compose.ui.geometry.Offset? = null
-                        while (true) {
-                            // Observe on Final pass (after child SelectionContainer's Main pass) so
-                            // clicking anywhere inside the terminal keeps keyboard focus here.
-                            val event = awaitPointerEvent(PointerEventPass.Final)
-                            when (event.type) {
-                                PointerEventType.Press -> {
-                                    pressPos = event.changes.firstOrNull()?.position
-                                    runCatching { focusRequester.requestFocus() }
-                                }
-                                PointerEventType.Release -> {
-                                    val start = pressPos
-                                    val end = event.changes.firstOrNull()?.position
-                                    pressPos = null
-                                    val isClick = start == null || end == null || (end - start).getDistance() < 8f
-                                    if (isClick) {
-                                        runCatching { focusRequester.requestFocus() }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                .terminalKeyboardAndFocus(
+                    focusRequester = focusRequester,
+                    writable = writable,
+                    isFocused = { focused },
+                    onFocusChanged = { hasFocus ->
+                        focused = hasFocus
+                        DesktopTerminalFocus.active = hasFocus
+                    },
+                    onPaste = { pasteFromClipboard() },
+                    onSend = { sendInput(it) },
+                )
                 .padding(horizontal = DsSpacing.small, vertical = DsSpacing.xsmall),
         ) {
             val density = LocalDensity.current
@@ -600,8 +570,49 @@ private fun DesktopTerminalScreen(
     }
 }
 
+internal fun Modifier.terminalKeyboardAndFocus(
+    focusRequester: FocusRequester,
+    writable: Boolean,
+    isFocused: () -> Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    onPaste: () -> Unit,
+    onSend: (String) -> Unit,
+): Modifier = this
+    .onPreviewKeyEvent { event ->
+        // Ctrl+Shift+C is returned unhandled here so the focused SelectionContainer copies only
+        // the selected text; all other keys (including Ctrl+C -> SIGINT, Ctrl+V -> 0x16,
+        // Ctrl+Shift+V -> paste) are handled before SelectionContainer sees them.
+        TerminalKeyMapper.handleKeyEvent(
+            event = event,
+            writable = writable,
+            onCopy = null,
+            onPaste = onPaste,
+            onSend = onSend,
+        )
+    }
+    .onKeyEvent { event ->
+        // Consume Ctrl+Shift+C if no SelectionContainer descendant handled it so it never leaks.
+        TerminalKeyMapper.isCopyShortcut(event)
+    }
+    .focusRequester(focusRequester)
+    .onFocusChanged { onFocusChanged(it.hasFocus) }
+    .focusable()
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                // Observe on Final pass after child SelectionContainer's Main pass.
+                // Never steal focus on Press (or when a descendant SelectionContainer already
+                // holds focus), otherwise SelectionContainer clears the selection immediately.
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                if (event.type == PointerEventType.Release && !isFocused()) {
+                    runCatching { focusRequester.requestFocus() }
+                }
+            }
+        }
+    }
+
 @Composable
-private fun TerminalViewport(
+internal fun TerminalViewport(
     emulator: DesktopTerminalEmulator,
     listState: androidx.compose.foundation.lazy.LazyListState,
     textStyle: androidx.compose.ui.text.TextStyle,
@@ -641,6 +652,7 @@ private fun TerminalViewport(
                     color = colors.labelPrimary,
                     softWrap = false,
                     maxLines = 1,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

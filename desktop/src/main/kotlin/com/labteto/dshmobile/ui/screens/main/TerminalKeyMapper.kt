@@ -16,10 +16,16 @@ import androidx.compose.ui.input.key.utf16CodePoint
  */
 internal object TerminalKeyMapper {
 
+    fun isCopyShortcut(event: KeyEvent): Boolean =
+        event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed && !event.isMetaPressed && event.key == Key.C
+
+    fun isPasteShortcut(event: KeyEvent): Boolean =
+        event.isCtrlPressed && event.isShiftPressed && !event.isAltPressed && !event.isMetaPressed && event.key == Key.V
+
     fun handleKeyEvent(
         event: KeyEvent,
         writable: Boolean,
-        onCopy: () -> Unit,
+        onCopy: (() -> Unit)? = null,
         onPaste: () -> Unit,
         onSend: (String) -> Unit,
     ): Boolean {
@@ -29,12 +35,16 @@ internal object TerminalKeyMapper {
         val alt = event.isAltPressed
         val meta = event.isMetaPressed
 
-        // Ctrl+Shift+C copies visible terminal buffer; Ctrl+Shift+V / Ctrl+V pastes.
-        if (ctrl && shift && !alt && !meta && event.key == Key.C) {
-            onCopy()
-            return true
+        // Ctrl+Shift+C copies selected terminal text (delegated to SelectionContainer when onCopy is null).
+        if (isCopyShortcut(event)) {
+            if (onCopy != null) {
+                onCopy()
+                return true
+            }
+            return false
         }
-        if (((ctrl && shift) || (ctrl && !alt && !meta)) && event.key == Key.V) {
+        // Ctrl+Shift+V pastes clipboard content; plain Ctrl+V is forwarded to the terminal as 0x16.
+        if (isPasteShortcut(event)) {
             if (writable) onPaste()
             return true
         }
