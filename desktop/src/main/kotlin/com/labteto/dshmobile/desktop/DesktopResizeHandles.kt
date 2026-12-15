@@ -36,8 +36,9 @@ private enum class ResizeEdge(val x11Direction: Int, val awtCursor: Int) {
 @Composable
 internal fun ResizeHandles(window: ComposeWindow, maximized: Boolean, modifier: Modifier = Modifier) {
     // AWT window bounds (x, y, width, height) are in logical units (dp), matching window.minimumSize.
-    val minWidth = if (JnaPlatform.isWindows()) 900 else 720
-    val minHeight = if (JnaPlatform.isWindows()) 560 else 480
+    val minSize = WindowBounds.minimumWindowSize(JnaPlatform.isWindows())
+    val minWidth = minSize.width
+    val minHeight = minSize.height
     if (maximized) return
     Box(modifier) {
         Box(

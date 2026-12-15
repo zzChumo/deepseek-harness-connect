@@ -201,7 +201,7 @@ internal fun WindowChrome(
         androidx.compose.runtime.DisposableEffect(window) {
             DesktopWindowFocus.register(window)
             val disposeXimBridge = LinuxXimSpotBridge.install(window)
-            val minSize = if (isWindows) java.awt.Dimension(900, 560) else java.awt.Dimension(720, 480)
+            val minSize = WindowBounds.minimumWindowSize(isWindows)
             runCatching { window.minimumSize = minSize }
 
             val focusListener = object : java.awt.event.WindowFocusListener {

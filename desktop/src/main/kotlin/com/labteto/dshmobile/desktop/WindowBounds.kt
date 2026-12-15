@@ -1,6 +1,7 @@
 package com.labteto.dshmobile.desktop
 
 import androidx.compose.ui.awt.ComposeWindow
+import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.awt.MouseInfo
 import java.awt.Point
@@ -12,6 +13,10 @@ import java.awt.Toolkit
  * [DesktopResizeHandles].
  */
 internal object WindowBounds {
+
+    /** Minimum allowed logical window size (dp / AWT units) per platform. */
+    fun minimumWindowSize(isWindows: Boolean): Dimension =
+        Dimension(720, if (isWindows) 560 else 480)
 
     /** The mouse position in AWT/screen coordinates, or null when no pointer is available (headless). */
     fun screenPointer(): Point? = runCatching { MouseInfo.getPointerInfo()?.location }.getOrNull()
