@@ -5,6 +5,142 @@ All notable changes to DSH Mobile are documented here. Format based on
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
+### Added
+
+- **Optional festive themes for the message box.** **Settings → Appearance** now includes a
+  **Festive theme** switch (off by default) with three seasonal styles — **Winter** (crystalline
+  frost creeping inward along the glass corners, a thin snow ridge on the top edge, and sparse
+  falling snow), **Halloween** (corner cobweb silk with dewdrop glints and rising embers), and
+  **Lunar New Year** (gold-flecked corner foil, minimalist fretwork, and rising gold sparks) — plus
+  a live mini composer preview. Each style adapts to both Ink (dark) and Paper (light), keeps the
+  center of the message box unobstructed, and follows the system's reduced-motion setting. (#189)
+- **Copy a session's ID from its details.** The details panel now has a **Copy session ID**
+  button, so another session or agent can be pointed at the open one by id.
+- **Retry after a turn fails.** When a reply stops on a rate limit, a server or connection
+  fault, a timeout or a cut-off answer, the failure row in the chat now has a **Retry** button.
+  It asks the model to pick up from where it stopped, without sending your message a second time.
+  The button is there only while nothing is running and nothing is queued, and it needs harness
+  0.2.2-rc.2 or later; an older harness shows the failure as before.
+- **Works with DeepSeek Harness 0.2.2-rc.5.** The app follows what the harness changed since
+  0.2.2-rc.1 and still works with the older ones:
+  - Stopping a subagent uses the harness's new call, and a message a subagent cannot take right
+    now (its tree is at the subagent limit) keeps your draft and says so.
+  - Subagents are named. A subagent card in the chat opens the right conversation and shows whether
+    it is still running, where the newer harness refers to the subagent by name and not by id.
+  - The Team entry appears only on a session whose team mode is on. The roster is read from the
+    session's subagents and each task shows its owner.
+  - Account notices come from the harness's new notification list, and the app tells DeepSeek when
+    one was shown or dismissed.
+  - Harness settings, Web search: the DeepSeek Search API has no key of its own on the newer
+    harness. The page offers how search and fetch are billed (your account or your API key) in
+    place of the key and endpoint fields.
+
+- **Resize and pin the session tree on foldables and tablets.** On wide layouts the session list can
+  stay beside the chat or open as a drawer. Drag its edge to choose a comfortable width, use the
+  accessible resize actions, or hide it to give the chat the full window. The chosen width and pin
+  state are remembered on this device, and the phone drawer keeps its existing behavior. (#135)
+
+### Changed
+
+- **The chat's top bar is one row, and its view tabs step aside while you read back.** The session
+  title now sits over the model name, and one tap on that pair opens the model picker (a subagent's
+  chat shows its model without the picker). It replaces the boxed model button on one row and the
+  title on the next. The run status, agent preset, team and subagent tags share one row under the
+  title, and that row is only there while one of them applies. Dragging back through older messages
+  folds Chat, Trajectory and Files away so the conversation gets the room; dragging toward the newest
+  message, or reaching it, brings them back. They stay put on the Trajectory and Files views and
+  while a sheet is open.
+- **A quieter session list.** The mascot now marks only the sessions worth a look: one that is
+  running, and one that is waiting for you. Every other row, and every archived one, has a small
+  dot in its place, so the titles still line up and the list stops looking like a wall of logos.
+  The open session is still shown by its highlight.
+- **Move a session without a handle on every row.** The six-dot grips are gone. To move a session,
+  hold it and choose **Move session**: the row lifts, and you drag it to its new place (tap it or
+  **Done** to put it down). To move a project in the By project order, hold its header and drag. The
+  order of the list works exactly as before, and TalkBack still offers **Move up** and **Move
+  down** on every row.
+
+### Fixed
+
+- **A link the agent wrote from its working directory opens in the Preview tab.** A model writes
+  paths relative to the directory it works in, and a session can carry its own working directory or
+  run in a worktree beside the one it was opened in. The app resolved every relative path against
+  the session's original directory, so `art/shot.png` from such a session answered "no such file"
+  and the preview stayed empty. A path that is not found there is now looked up under the session's
+  working directory — first as a workspace path, then as an absolute one — and the preview keeps
+  showing the link as it was written. (#187)
+- **The model line no longer shimmers forever on a harness from 0.2.3-alpha.4.** That harness moved
+  the model catalog from `session/modelCatalog` to `models/catalog`, and the app knew only the old
+  path: the host answered 404, so the chat's model line stayed a placeholder and the picker said
+  only that it was loading, while the chat itself worked. The app now asks `models/catalog` first and
+  the old path only when the host reports the new one missing, so both generations fill the model
+  line and switch models. A refusal (401 or 403), a lost connection, an unreadable answer or the
+  host's own error is still shown as it came and never sends the app to the second path. (#185)
+- **Opening a large file in the workspace Preview no longer freezes the app.** Previewing a zip of
+  about 15 MB could stop the app responding until Android offered to close it. The file's bytes were
+  being picked out of the harness's answer on the main thread, in a way that got slower with the
+  square of the file's size. That now takes one pass, off the main thread, for every large file the
+  preview reads (archives, pictures, PDFs, video). (#181)
+- **A preview that says "Content changed" can be retried, and a file that changed can be saved.** If
+  a file was written again while its preview was loading, such as a zip the agent was still
+  building, the preview could end on "Couldn't load this content" with **Retry** and **Refresh**
+  only blanking it, and with **Full preview** and save greyed out. The preview now reads the file
+  again by itself when that happens, and **Retry** always starts a new read, including after a load
+  that failed while offline. Saving a copy takes the file as it is now, where it used to answer
+  "Couldn't save the file" until the preview was refreshed. (#181)
+- **A question's answer field is no longer cut off with nothing to show that the card scrolls.** When
+  the agent asked a question with a couple of options, the card stopped at about a third of the
+  screen, so the "Type your answer" field could end half hidden behind Skip and Submit and nothing
+  said there was more. The options and the field now scroll above Skip and Submit, which stay put
+  and whole; where there is more to scroll to, that edge fades into the card and ends on a thin
+  line. Tapping the field brings it fully into view, with the keyboard up too, and the second
+  question of a pair opens at its top. On a phone held sideways the card used to shrink to its title
+  with no way to answer it; it now folds to a strip with a button that opens the whole question in
+  a sheet.
+- **The "Sessions" title was cut to "Ses…" in a narrow list**, such as the list docked beside the
+  chat on a phone held sideways. It now steps down a size, and when that is still too wide the sort
+  order moves into the **More** menu (and, at the largest text sizes, the buttons go under the
+  title), so the name is always whole and no button is cut off.
+- **Add-ons: a plugin's name now reads like the other section labels** in Settings, in capitals and
+  in the same style, instead of in a style of its own.
+- **On a phone held sideways, the session list now gets the screen's height.** In the list docked
+  beside the chat, the title, the filters, the "Needs you" card and the "Start a task" bar used up
+  the height and left room for no session at all (and at the largest text sizes, not even for the
+  list's first heading). When the screen is that short, the title, the filters, the search field
+  and a waiting session scroll away with the list, so dragging up shows several sessions at once.
+  The "DSH" name, the harness and the settings gear stay in place at the top. A waiting session is
+  now one line with its name; tap it to open its card, with Review and Approve both in view (the
+  title and the command scroll if they do not fit), in place of the list, and tap its top line or
+  Back to close it. Moving a session works as before. A phone held upright looks as it did.
+- **The settings gear is no longer pushed out of a narrow session list at larger text sizes.** In
+  the list docked beside the chat on a phone held sideways, the "DSH" name and the harness button
+  took the whole top row and the gear slid past the edge. The gear now always keeps its place at the
+  end of the row: the "DSH" name steps aside first, and the harness button shortens its label to
+  fit.
+- **The session list no longer repeats a date heading.** In Manual order it could read "Today",
+  "Nov 26" and then "Today" again, because that order is yours (and each project's own) and does not
+  follow the dates, so a heading opened every time the day changed. Manual order now has no date
+  headings at all: the rows stay exactly where you put them and each one still shows how long ago it
+  changed. When you have pinned sessions, a **Sessions** heading marks where the rest of the list
+  begins. **Sort by last update** keeps its date headings, and there each day is named once. Group
+  by project is unchanged.
+- **Add-ons no longer get in the way of the chat.** A plugin's pet or button drawn over the chat
+  could sit on a link, a tool card or an approval's buttons, and a tap there went to the add-on, so
+  what was underneath could not be reached. Now:
+  - The newest message always rests above an add-on that sits low in the chat (like the example
+    pet's corner above the message box), the way a list makes room for a floating button, and the
+    oldest one below an add-on under the top bar. Older messages still scroll under it, so you can
+    stop anywhere and tap what you need. The jump to the latest message moves up with it.
+  - Add-ons now keep above the task list, the approval and question cards and the message box, not
+    just above the message box.
+  - Press and hold an add-on to open its menu: **Hide add-ons in this chat** clears them out of that
+    chat (the phone remembers), and **Add-on settings** opens the page where you choose where each
+    one shows. Tapping and dragging an add-on work as before.
+  - The chat's **Details** has a **Show add-ons in this chat** switch, to bring them back or to hide
+    them without the hold. TalkBack reaches everything in the chat by swiping, add-on or not.
+
 ## [0.25.0] - 2026-11-28
 
 ![An iPhone and an iPad side by side: the iPhone shows a chat asking to allow a command, the iPad shows the session list beside a chat](docs/images/releases/0.25.0/devices/ios-beta-iphone-ipad.png)

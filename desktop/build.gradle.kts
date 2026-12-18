@@ -58,6 +58,7 @@ val generateVersionInfo = tasks.register("generateVersionInfo") {
                 |    const val VERSION_NAME: String = "$versionName"
                 |    const val DEBUG: Boolean = true
                 |    const val APPLICATION_ID: String = "com.labteto.dshmobile"
+                |    const val DISTRIBUTION: String = "github"
                 |}
                 |""".trimMargin()
             )
@@ -178,16 +179,31 @@ val syncReusedAppSources = tasks.register<Sync>("syncReusedAppSources") {
             "com/labteto/dshmobile/ui/screens/main/preview/PreviewLoader.kt",
             "com/labteto/dshmobile/ui/screens/main/preview/WebViews.kt",
             "com/labteto/dshmobile/ui/screens/settings/HapticsPanel.kt",
-            // Android-specific WebView UI addons, in-app browser and speech recognition
+            // Android-specific WebView UI addons, web downloads, in-app browser and speech recognition
+            "com/labteto/dshmobile/ui/addons/UiAddonsHere.kt",
+            "com/labteto/dshmobile/ui/addons/UiAddonsHiddenChats.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsHost.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsWebView.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsInput.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsPolicy.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsRecovery.kt",
             "com/labteto/dshmobile/ui/addons/UiAddonsLayer.kt",
+            "com/labteto/dshmobile/ui/web/**",
             "com/labteto/dshmobile/ui/screens/main/browser/**",
             "com/labteto/dshmobile/ui/voice/AndroidSpeechEngine.kt",
             "com/labteto/dshmobile/ui/screens/main/ComposerDictation.kt",
+        )
+    }
+    from(rootProject.file("app/src/github/java")) {
+        include("**/*.kt")
+        exclude(
+            "com/labteto/dshmobile/distribution/DistributionModule.kt",
+            "com/labteto/dshmobile/runtime/**",
+            "com/labteto/dshmobile/update/**",
+            "com/labteto/dshmobile/ui/update/**",
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectDialogs.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/ProjectsPage.kt",
+            "com/labteto/dshmobile/ui/screens/runtime/RuntimeSystem.kt",
         )
     }
     into(reusedAppSources)

@@ -23,8 +23,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import com.labteto.dshmobile.ui.addons.UiAddonsRoom
 import com.labteto.dshmobile.ui.addons.uiAddonsComposer
 import com.labteto.dshmobile.ui.addons.uiAddonsContentTop
+import com.labteto.dshmobile.ui.addons.uiAddonsTabArea
+import androidx.compose.ui.platform.LocalDensity
 import com.labteto.dshmobile.ui.adaptive.ListControl
 import com.labteto.dshmobile.ui.adaptive.TabletopSplit
 import com.labteto.dshmobile.connection.AppSettings
@@ -60,7 +63,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.io.asSource
 import kotlinx.io.buffered
 import com.labteto.dshmobile.core.session.readImageBounded
+import com.labteto.dshmobile.core.session.continuableFailureSeq
 import com.labteto.dshmobile.core.wire.dto.ImageRejection
+import com.labteto.dshmobile.core.wire.dto.subagentEntryName
 
 /**
  * The chat surface on Android: the shared [ChatContent] (transcript, docks, composer and the send path, the same code
@@ -105,6 +110,7 @@ fun ChatScreen(
     val imageErrorCopy = rememberImageErrorCopy()
     // Where the plugin add-on layer over the chat keeps its trays: below the top bar, above the composer.
     val addonsChrome = com.labteto.dshmobile.ui.addons.LocalUiAddonsChrome.current
+    val addonsRoom = addonsChrome?.room ?: UiAddonsRoom.None
 
     val conversation by store.currentConversation.collectAsStateWithLifecycle()
     val currentSessionId by store.currentSessionId.collectAsStateWithLifecycle()
@@ -123,8 +129,9 @@ fun ChatScreen(
     // Null for an ordinary session, non-null while a subagent child is open. A child is the
     // harness's to drive, not the reader's: which controls still mean anything depends on it.
     val currentSubagent by store.currentSubagent.collectAsStateWithLifecycle()
-    // Experimental Agent Teams: null unless the host publishes this session's `agentTeam` projection.
-    val agentTeam = rememberAgentTeam(conversation, isChild = currentSubagent != null)
+    // Experimental Agent Teams: null unless the host publishes this session's `agentTeam` projection
+    // and, on a harness where teams are a mode of every session, the mode is on.
+    val agentTeam = rememberAgentTeam(conversation, isChild = currentSubagent != null, currentSessionId, subagents)
     val connectionError by store.connectionError.collectAsStateWithLifecycle()
     val loadingOlder by store.loadingOlder.collectAsStateWithLifecycle()
     val loadOlderFailed by store.loadOlderFailed.collectAsStateWithLifecycle()
@@ -485,8 +492,20 @@ fun ChatScreen(
         // transcript.
         jobStates = remember(jobs.map { it.id to it.status }) { jobs.associate { it.id to it.status } },
         onOpenJob = { id -> openJobId = id },
+        // A failed turn the harness can pick up again gets a Retry button on its failure row.
+        continuableFailureSeq = remember(conversation?.projections, conversation?.running, conversation?.queue, currentSubagent) {
+            conversation?.let {
+                continuableFailureSeq(it.projections, it.running, isChild = currentSubagent != null, queued = it.queue.size)
+            }
+        },
+        onContinueGeneration = { seq -> store.continueGeneration(seq) },
+        // By session id and, on a harness whose `subagent` receipt names the child instead
+        // (0.2.2-rc.2), by that name too: the card looks its child up by whichever it was given.
         subagentRunning = remember(subagents) {
-            subagents.mapNotNull { entry -> subagentId(entry)?.let { it to subagentRunning(entry) } }.toMap()
+            subagents.flatMap { entry ->
+                val running = subagentRunning(entry)
+                listOfNotNull(subagentId(entry), subagentEntryName(entry)).map { it to running }
+            }.toMap()
         },
     )
 
@@ -510,9 +529,18 @@ fun ChatScreen(
         onJumpConsumed = { pendingJumpSeq = null },
         contentModifier = Modifier.uiAddonsContentTop(addonsChrome),
         composerBlockModifier = Modifier.uiAddonsComposer(addonsChrome),
+        tabAreaModifier = Modifier.uiAddonsTabArea(addonsChrome),
+        // Room at the transcript's ends for an add-on drawn over them (the pet's corner above the
+        // composer, a button row under the top bar), so the newest row is never under one.
+        overlayTopRoom = addonsRoom.let { with(LocalDensity.current) { it.top.toDp() } },
+        overlayBottomRoom = addonsRoom.let { with(LocalDensity.current) { it.bottom.toDp() } },
         footerQuotaText = usageFooterText(quota, quotaProvider, quotaLimit, quotaNow),
-        topBar = {
+        // A sheet or panel over the chat keeps the bar's view tabs where they are.
+        tabsLocked = sheet != null || panelKey != null || popup != null || rewindFrom != null ||
+            referencePicker != null || openJobId != null,
+        topBar = { tabsVisible ->
             ChatTopBar(
+                tabsVisible = tabsVisible,
                 title = title,
                 running = conversation?.running == true,
                 needsYou = pendingApproval?.sessionId == currentSessionId ||
@@ -567,7 +595,7 @@ fun ChatScreen(
             // When the harness is the one on this phone and it is down, its own notice says why
             // and offers Restart. The stream error and the plain "Reconnecting" strip would only
             // say half of that, in transport words, so they stand aside while it shows.
-            com.labteto.dshmobile.ui.screens.runtime.BuiltInChatNotice {
+            com.labteto.dshmobile.distribution.BuiltInChatNoticeSlot {
                 val folderGone = stringResource(R.string.projects_session_folder_gone)
                 ChatConnectionBanners(
                     error = shownError,
@@ -575,7 +603,7 @@ fun ChatScreen(
                     onRetry = { store.retryConnection() },
                     // The session's folder was deleted or renamed (a project removed on the phone):
                     // said plainly rather than as the harness's working-directory error.
-                    describe = { if (com.labteto.dshmobile.runtime.workspace.ProjectList.isMissingFolderError(it)) folderGone else it },
+                    describe = { if (com.labteto.dshmobile.distribution.isMissingProjectFolderError(it)) folderGone else it },
                 )
             }
 
@@ -586,7 +614,7 @@ fun ChatScreen(
             // A command refused for want of a sandbox (SANDBOX_UNAVAILABLE): this session is on a
             // mode a phone cannot give it. On the built-in harness, one tap switches it.
             if (connected && currentSubagent == null) {
-                com.labteto.dshmobile.ui.screens.runtime.SandboxRefusalNotice(
+                com.labteto.dshmobile.distribution.SandboxRefusalSlot(
                     nodes = conversation?.nodes.orEmpty(),
                     permissions = permissions,
                     pending = pendingPermission,

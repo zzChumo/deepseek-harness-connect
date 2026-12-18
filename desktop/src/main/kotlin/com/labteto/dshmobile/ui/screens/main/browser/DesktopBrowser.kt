@@ -180,9 +180,9 @@ internal fun BrowserSection(
         }
         state.notice?.let { notice ->
             NoticeRow(
-                text = stringResource(
-                    if (notice == BrowserNotice.Download) R.string.browser_download_notice else R.string.browser_file_notice,
-                ),
+                text = when (notice) {
+                    BrowserNotice.FileChooser -> stringResource(R.string.browser_file_notice)
+                },
                 onOpen = state.url?.let { url -> { if (!openExternalBrowser(url)) toast.second(noApp) } },
                 onDismiss = { state.notice = null },
             )

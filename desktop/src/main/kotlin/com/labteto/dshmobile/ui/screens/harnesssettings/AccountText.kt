@@ -1,14 +1,14 @@
 package com.labteto.dshmobile.ui.screens.harnesssettings
 
 import android.content.Context
-import com.labteto.dshmobile.core.wire.dto.AccountBonus
+import com.labteto.dshmobile.core.account.AccountNotice
 import java.time.Instant
 import java.time.OffsetDateTime
 
-internal fun liveBonuses(bonuses: List<AccountBonus>, now: Instant): List<AccountBonus> =
-    bonuses.filter { bonus ->
-        val expires = parseInstant(bonus.expiresAt)
-        bonus.expiresAt.isEmpty() || expires == null || expires.isAfter(now)
+internal fun liveNotices(notices: List<AccountNotice>, now: Instant): List<AccountNotice> =
+    notices.filter { notice ->
+        val expires = parseInstant(notice.expiresAt)
+        notice.expiresAt.isEmpty() || expires == null || expires.isAfter(now)
     }
 
 private fun parseInstant(text: String): Instant? {

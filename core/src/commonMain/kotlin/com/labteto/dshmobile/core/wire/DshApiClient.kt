@@ -69,6 +69,8 @@ import com.labteto.dshmobile.core.wire.dto.WorkspaceRenameRequest
 import com.labteto.dshmobile.core.wire.dto.WorkspaceValue
 import com.labteto.dshmobile.core.wire.dto.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import kotlinx.io.Source
 import kotlinx.serialization.KSerializer
@@ -88,6 +90,9 @@ import kotlinx.serialization.serializer
 
 /** The gateway's refusal of an argument object that does not match the host method's parameters. */
 private const val ARGUMENTS_INVALID = "gateway/arguments-invalid"
+
+/** A JSON answer at least this long is decoded off the caller's thread; see `unaryWith`. */
+private const val LARGE_ANSWER_CHARS = 64 * 1024
 
 /** The mux has no HTTP 404; the gateway reports an absent/withdrawn export in its envelope. */
 fun RpcError.classifyCapability(): RpcError = when (code) {
@@ -136,8 +141,9 @@ class DshApiClient(
     suspend fun accountBalance(client: AccountUiMetadata): RpcResult<AccountWallet?> =
         call("account/getBalance", args { put("client", encodeToJsonElement(AccountUiMetadata.serializer(), client)) })
 
-    // The rest of the `account/*` Remotes (`packages/api/account-controller`). Argument names are the host
-    // method's parameter names. A signed-out harness answers null to the three reads.
+    // The rest of the `account/*` Remotes (`packages/credentials/deepseek-account`; `packages/api/account-controller`
+    // until harness 0.2.2-rc.1). Argument names are the host method's parameter names. A signed-out harness
+    // answers null to the reads.
 
     /** `account/getState`: whether a credential is stored, and the latest sign-in attempt. */
     suspend fun accountState(): RpcResult<AccountView> = callEmpty("account/getState")
@@ -145,10 +151,31 @@ class DshApiClient(
     suspend fun accountProfile(client: AccountUiMetadata): RpcResult<AccountProfileOutcome?> =
         call("account/getProfile", args { put("client", encodeToJsonElement(AccountUiMetadata.serializer(), client)) })
 
+    /**
+     * `account/getNotifications` (harness 0.2.2-rc.2 and later): the notices DeepSeek still offers this account.
+     * An older harness has no such call and answers 404, which reads as `capability-unavailable`; the caller
+     * then asks [accountBonuses].
+     */
+    suspend fun accountNotifications(client: AccountUiMetadata): RpcResult<AccountNotificationBatch?> =
+        call("account/getNotifications", args { put("client", encodeToJsonElement(AccountUiMetadata.serializer(), client)) })
+
+    /**
+     * `account/reportNotificationEvent`: tell DeepSeek what happened to one notice. [event] is `displayed`,
+     * `cta_clicked` or `dismissed`. The answer is whether the server recorded it; the server alone decides
+     * whether the notice is offered again.
+     */
+    suspend fun accountReportNotification(id: String, event: String, client: AccountUiMetadata): RpcResult<Boolean> =
+        call("account/reportNotificationEvent", args {
+            put("id", JsonPrimitive(id))
+            put("event", JsonPrimitive(event))
+            put("client", encodeToJsonElement(AccountUiMetadata.serializer(), client))
+        })
+
+    /** `account/getUnnotifiedBonuses`: harness 0.2.2-rc.1 and older; later ones answer 404 (see [accountNotifications]). */
     suspend fun accountBonuses(client: AccountUiMetadata): RpcResult<AccountBonusBatch?> =
         call("account/getUnnotifiedBonuses", args { put("client", encodeToJsonElement(AccountUiMetadata.serializer(), client)) })
 
-    /** Record one displayed bonus as seen. False when the account changed or signed out meanwhile. */
+    /** Record one displayed bonus as seen (older harnesses). False when the account changed or signed out meanwhile. */
     suspend fun accountAckBonus(accountId: String, orderId: String, client: AccountUiMetadata): RpcResult<Boolean> =
         call("account/ackBonusNotified", args {
             put("accountId", JsonPrimitive(accountId))
@@ -200,23 +227,14 @@ class DshApiClient(
         val request = ClientRequest(rpcId = newRpcId(), method = endpoint, payload = payload)
         return try {
             val response = transport.post("/api/$endpoint", encodeEnvelope(request))
-            val multipart = response.multipart?.let { RpcMultipart.decode(response.contentType.orEmpty(), it) }
-            val envelope = decodeServerResponse(multipart?.envelope?.toString() ?: response.body)
-            when (val result = envelope.result) {
-                is RpcResult.Ok -> try {
-                    RpcResult.Ok(decode(result.value, multipart?.attachments.orEmpty()))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Deliberately broad. A value of the wrong shape is not guaranteed to fail as
-                    // a SerializationException — decoding an object where a primitive is declared
-                    // can surface as an IndexOutOfBoundsException from inside the decoder — and
-                    // this method's whole contract is that a caller gets an RpcResult rather than
-                    // an exception. Letting one escape from here turns "that is not a harness"
-                    // into a crash on the connect screen.
-                    RpcResult.Err(notAHarness("response value decode failed: ${e.message}"))
-                }
-                is RpcResult.Err -> RpcResult.Err(result.error.classifyCapability())
+            // The transport hands the answer back on the caller's dispatcher, which for most of the
+            // app is the main thread. An answer that carries a file (multipart bytes, or megabytes
+            // of base64 from a 0.1.6 host) takes long enough to split and decode that doing it
+            // there freezes the screen, so those are read on a worker.
+            if (response.multipart != null || response.body.length >= LARGE_ANSWER_CHARS) {
+                withContext(Dispatchers.Default) { readAnswer(response, decode) }
+            } else {
+                readAnswer(response, decode)
             }
         } catch (e: RpcTransportException) {
             RpcResult.Err(transportError(e))
@@ -224,6 +242,31 @@ class DshApiClient(
             RpcResult.Err(notAHarness("response envelope decode failed: ${e.message}"))
         } catch (e: IllegalArgumentException) {
             RpcResult.Err(notAHarness(e.message ?: "invalid response"))
+        }
+    }
+
+    /** Turn one carrier answer into a typed result: split a multipart body, read the envelope, decode the value. */
+    private fun <T> readAnswer(
+        response: RpcHttpResponse,
+        decode: (value: JsonElement, attachments: Map<List<String>, ByteArray>) -> T,
+    ): RpcResult<T> {
+        val multipart = response.multipart?.let { RpcMultipart.decode(response.contentType.orEmpty(), it) }
+        val envelope = decodeServerResponse(multipart?.envelope?.toString() ?: response.body)
+        return when (val result = envelope.result) {
+            is RpcResult.Ok -> try {
+                RpcResult.Ok(decode(result.value, multipart?.attachments.orEmpty()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Deliberately broad. A value of the wrong shape is not guaranteed to fail as
+                // a SerializationException — decoding an object where a primitive is declared
+                // can surface as an IndexOutOfBoundsException from inside the decoder — and
+                // this method's whole contract is that a caller gets an RpcResult rather than
+                // an exception. Letting one escape from here turns "that is not a harness"
+                // into a crash on the connect screen.
+                RpcResult.Err(notAHarness("response value decode failed: ${e.message}"))
+            }
+            is RpcResult.Err -> RpcResult.Err(result.error.classifyCapability())
         }
     }
 
@@ -381,8 +424,31 @@ class DshApiClient(
     suspend fun sessionPage(request: SessionPageRequest): RpcResult<SessionPage> =
         callRequest("session/page", request)
 
-    /** `session/modelCatalog` — every currently routable model, grouped by provider. */
+    /** `models/catalog` — every currently routable model, grouped by provider (harness 0.2.3-alpha.4 and later). */
+    suspend fun modelsCatalog(): RpcResult<ModelCatalog> = callEmpty("models/catalog")
+
+    /** `session/modelCatalog` — the same catalog, where it lived through harness 0.2.2. */
     suspend fun sessionModelCatalog(): RpcResult<ModelCatalog> = callEmpty("session/modelCatalog")
+
+    /**
+     * The host's model catalog, from whichever Remote the host exports.
+     *
+     * Harness 0.2.3-alpha.4 moved the catalog off the Session controller to a Model controller:
+     * `models/catalog` answers there, and `session/modelCatalog` is gone, which on the wire is HTTP
+     * 404 because the gateway claims no route for it. Through 0.2.2 the opposite holds. The protocol
+     * carries no version, so the host's own answer decides: the new path is asked first, and the old
+     * one only when the host says the new one does not exist (`capability-unavailable`).
+     *
+     * Every other answer is returned as it came and the old path is not tried. A 401 or 403 is about
+     * the caller, a failed connection or an unreadable value is a fault, and the host's own refusal of
+     * the call is a verdict on the request. None of them means the method is absent, and asking a
+     * second path would hide what the host actually said.
+     */
+    suspend fun modelCatalog(): RpcResult<ModelCatalog> {
+        val catalog = modelsCatalog()
+        if (catalog !is RpcResult.Err || catalog.error.code != "capability-unavailable") return catalog
+        return sessionModelCatalog()
+    }
 
     /** `session/selectModel` — selects the complete model selection for this session. */
     suspend fun sessionSelectModel(request: SessionSelectModelRequest): RpcResult<SessionSelectModelValue> =
@@ -447,16 +513,25 @@ class DshApiClient(
         callRequest("subagents/prompt", request)
 
     /**
-     * `subagents/interruptByParent` — interrupts a live continuable child's current turn.
+     * `subagents/interruptByUser` — interrupts a live continuable child's current turn.
      *
-     * The parent id is the authority being claimed, not a routing hint: the host refuses the call
-     * when the address does not own the live target.
+     * Harness 0.2.2-rc.2 renamed the call and made the child the whole address. Before that it was
+     * `subagents/interruptByParent`, which also took the parent as the authority being claimed and
+     * refused the call when that address did not own the live target. Which one a harness has is
+     * told by asking: the new name is tried first, and the old one only when the harness answers
+     * that it has no such call.
      */
     suspend fun subagentInterrupt(
         childSessionId: String,
         parentSessionId: String,
-    ): RpcResult<SubagentInterruptValue> =
-        call(
+    ): RpcResult<SubagentInterruptValue> {
+        val byUser: RpcResult<SubagentInterruptValue> = call(
+            "subagents/interruptByUser",
+            // The gateway refuses any key the host method does not declare, so the child alone.
+            args { put("childSessionId", JsonPrimitive(childSessionId)) },
+        )
+        if (byUser !is RpcResult.Err || byUser.error.classifyCapability().code != "capability-unavailable") return byUser
+        return call(
             "subagents/interruptByParent",
             args {
                 put("childSessionId", JsonPrimitive(childSessionId))
@@ -465,6 +540,7 @@ class DshApiClient(
                 put("mode", JsonPrimitive("continuable"))
             },
         )
+    }
 
     // ------------------------------------------------------------------ workspaces
 

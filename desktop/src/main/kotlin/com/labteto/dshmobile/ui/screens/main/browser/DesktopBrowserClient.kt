@@ -337,12 +337,6 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
             }
             val rawContentType = resp.header("Content-Type").orEmpty()
             val mime = rawContentType.substringBefore(';').trim().lowercase()
-            val disposition = resp.header("Content-Disposition").orEmpty()
-            val contentLength = resp.body?.contentLength() ?: -1L
-            var notice: BrowserNotice? = null
-            if (disposition.contains("attachment", ignoreCase = true) || contentLength > MAX_PAGE_BYTES) {
-                notice = BrowserNotice.Download
-            }
 
             val bytes = resp.body?.byteStream()?.use { stream ->
                 val out = ByteArrayOutputStream()
@@ -352,10 +346,7 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                     val read = stream.read(buf)
                     if (read < 0) break
                     val remaining = MAX_PAGE_BYTES - total
-                    if (remaining <= 0) {
-                        notice = BrowserNotice.Download
-                        break
-                    }
+                    if (remaining <= 0) break
                     val toWrite = minOf(read, remaining)
                     out.write(buf, 0, toWrite)
                     total += toWrite
@@ -400,7 +391,7 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                     title = pageTitle,
                     content = content,
                 ),
-                notice = notice,
+                notice = null,
             )
         }
     }
