@@ -3,6 +3,34 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.26.0-Release] - 2026-12-18
+
+### Features
+
+- **desktop**: Enable GitHub release update check against downstream repo ([`b445f137`](https://github.com/zzChumo/deepseek-harness-connect/commit/b445f137ae8c7aa2030a9dc5e67c95cf2313326f))
+
+## [0.26.0-Alpha] - 2026-12-18
+
+### Features
+
+- **theme**: Add optional festive composer themes with Settings toggle ([`1ce2ee3a`](https://github.com/zzChumo/deepseek-harness-connect/commit/1ce2ee3ac01c87a17d200a64ee13aea27a857ddc))
+
+### Bug Fixes
+
+- **desktop**: Lower minimum window width on Windows to 720 ([`02d71121`](https://github.com/zzChumo/deepseek-harness-connect/commit/02d7112117e49d01936359d956da91241ffadc42))
+- **preview**: Pass resolvedPath on directory handoff and avoid double-prefixing ([`2e4408bb`](https://github.com/zzChumo/deepseek-harness-connect/commit/2e4408bbd2ab49fd847f61d001c32d0fab77b915))
+- **preview**: Resolve a relative link against the session's working directory ([`b77e50c3`](https://github.com/zzChumo/deepseek-harness-connect/commit/b77e50c39c058a6d646ffc36d22b49feeececd2b))
+- **desktop**: Enable terminal text selection with Ctrl+Shift+C/V shortcuts ([`c7e11c5a`](https://github.com/zzChumo/deepseek-harness-connect/commit/c7e11c5aeefb7f2cc6010fbb423c42a1e3f6b34a))
+
+### Testing
+
+- **preview**: Cover the working-directory retry and wire the new seam ([`79f2a157`](https://github.com/zzChumo/deepseek-harness-connect/commit/79f2a157f9407ddc62a7e63ab56a3b83a3eb4fcb))
+
+### Documentation
+
+- **changelog**: Note the working-directory fix under Unreleased ([`15a05452`](https://github.com/zzChumo/deepseek-harness-connect/commit/15a054525c1498bd732c8c21e7fd0109a5a60f3e))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`1d08025b`](https://github.com/zzChumo/deepseek-harness-connect/commit/1d08025bf366603f9abb841fca0e9735b4f01fbb))
+
 ## [0.25.3-Release] - 2026-12-13
 
 ### Documentation
