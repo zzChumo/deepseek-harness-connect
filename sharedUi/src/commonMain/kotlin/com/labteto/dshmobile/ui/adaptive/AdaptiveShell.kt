@@ -324,6 +324,7 @@ fun AdaptiveShell(
                     .width(24.dp)
                     .fillMaxHeight()
                     .testTag("list-resize-handle")
+                    .horizontalResizeCursor()
                     .semantics {
                         customActions = listOf(
                             CustomAccessibilityAction(increaseWidthDescription) {

@@ -6,6 +6,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.shared.resources.Res
 import com.labteto.dshmobile.shared.resources.ink_chat_sessions
+import com.labteto.dshmobile.ui.adaptive.platformDockedListMinimumWidth
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsType
 import org.jetbrains.compose.resources.stringResource
@@ -29,5 +30,6 @@ fun treeContentMinimumWidth(): androidx.compose.ui.unit.Dp {
     val row = 32.dp + DsSpacing.small * 2 + DsSpacing.touchTarget + 30.dp + sampleWidth
     // Keep the localized Sessions title and all three header actions readable, not only one row.
     // Filter chips may scroll, but primary controls must not collapse into ellipsis at the minimum.
-    return maxOf(header, titleHeader, row) + DsSpacing.comfortable * 2
+    val measured = maxOf(header, titleHeader, row) + DsSpacing.comfortable * 2
+    return platformDockedListMinimumWidth(measured)
 }
