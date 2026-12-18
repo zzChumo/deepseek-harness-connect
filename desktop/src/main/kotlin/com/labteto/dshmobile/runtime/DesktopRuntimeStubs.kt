@@ -86,6 +86,7 @@ object RuntimeInstaller {
 }
 
 class RuntimeUpdates @Inject constructor() {
+    fun start() = Unit
     fun onAppOpen() = Unit
     suspend fun checkNow(): RuntimeInstaller.CheckResult = RuntimeInstaller.CheckResult.UpToDate
 }

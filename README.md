@@ -19,6 +19,8 @@
 <p align="center">
     <a href="https://kotlinlang.org/" target="_blank"><img src="https://img.shields.io/badge/Kotlin-7f52ff.svg?logo=kotlin&logoColor=white&style=for-the-badge" alt="Kotlin"/></a>
   <!--<a href="https://dshm.zyphite.com"><img alt="Website" src="https://img.shields.io/badge/website-dshm.zyphite.com-4176E6?style=flat-square"></a>
+  <a href="https://discord.gg/KNQSuDfhYv"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
+  <a href="https://github.com/sponsors/sorsama"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>
   <a href="https://github.com/sorsama/deepseek-harness-mobile/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sorsama/deepseek-harness-mobile?style=flat-square"></a>
   <a href="https://github.com/sorsama/deepseek-harness-mobile/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/sorsama/deepseek-harness-mobile/ci.yml?branch=main&style=flat-square"></a>
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square">
@@ -114,6 +116,8 @@ This is an unofficial, community-built app.
 The [project site](https://dshm.zyphite.com) has a one-page overview, and the
 [wiki](https://github.com/sorsama/deepseek-harness-mobile/wiki) has the full user guide.
 
+Questions, stuck on something, or just want to chat? Join the [Discord](https://discord.gg/KNQSuDfhYv).
+
 ## Screenshots
 
 | Connect | Chat | Trajectory | Details |
@@ -123,8 +127,8 @@ The [project site](https://dshm.zyphite.com) has a one-page overview, and the
 
 | Subagents | Terminal | Sessions | Preview |
 |:--:|:--:|:--:|:--:|
-| <img src="docs/images/subagent.png" width="200" alt="A subagent's transcript with its findings and a box for a follow-up message"> | <img src="docs/images/terminal.png" width="200" alt="A terminal on the harness computer showing a passing test run"> | <img src="docs/images/sessions.png" width="200" alt="The sessions drawer grouped by project, with a drag handle on every row"> | <img src="docs/images/preview.png" width="200" alt="A README in full-screen preview, drawn like GitHub draws it, with badges, a table and a code block"> |
-| Read what a subagent did and send it a follow-up. | A real shell on the harness computer. | Group sessions by project and drag them into your own order. | A README drawn the way GitHub draws it, on its own screen. |
+| <img src="docs/images/subagent.png" width="200" alt="A subagent's transcript with its findings and a box for a follow-up message"> | <img src="docs/images/terminal.png" width="200" alt="A terminal on the harness computer showing a passing test run"> | <img src="docs/images/sessions.png" width="200" alt="The sessions drawer sorted by last update, with a card for the session that needs you, a running session and date headings"> | <img src="docs/images/preview.png" width="200" alt="A README in full-screen preview, drawn like GitHub draws it, with badges, a table and a code block"> |
+| Read what a subagent did and send it a follow-up. | A real shell on the harness computer. | See what is running and what needs you at a glance. Sort by last update, group by project or set your own order. | A README drawn the way GitHub draws it, on its own screen. |
 
 | Appearance | Color picker | Light theme | Dark theme |
 |:--:|:--:|:--:|:--:|
@@ -286,6 +290,21 @@ fails, the app says why, and the wiki's
 [troubleshooting page](https://github.com/sorsama/deepseek-harness-mobile/wiki/Troubleshooting) is
 organized by those messages.
 
+## Community and help
+
+- **Questions, help and chat:** the [Discord server](https://discord.gg/KNQSuDfhYv).
+- **Bugs and feature requests:** [GitHub Issues](https://github.com/sorsama/deepseek-harness-mobile/issues).
+- **Security problems:** report them privately through the [Security policy](https://github.com/sorsama/deepseek-harness-mobile/security/policy), not on Discord or in a public issue.
+- **Support the project:** if the app saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/sorsama).
+
+## Sponsors
+
+Thank you to everyone who sponsors the project. Your support keeps it going.
+
+<!-- sponsors:start -->
+<a href="https://github.com/OrekiDawson"><img src="https://avatars.githubusercontent.com/u/182470837?s=112&amp;u=9d3e209232cc0b80e4b4325b555dd8c8949a1b00&amp;v=4" width="56" height="56" alt="OrekiDawson" title="Oreki"></a>
+<!-- sponsors:end -->
+
 ## Security
 
 Read [docs/SECURITY.md](docs/SECURITY.md) before you connect over a network. A signed-in phone can
@@ -303,16 +322,17 @@ giving out shell access.
 
 ## Compatibility
 
-DSH Mobile is tested against **DeepSeek Harness 0.2.2-rc.1**. Older harness versions back to
+DSH Mobile is tested against **DeepSeek Harness 0.2.2-rc.5**. Older harness versions back to
 0.1.6 still work for the most part, but newer features need a newer harness. The
 [compatibility table](docs/COMPATIBILITY.md) lists which app version goes with which harness.
 
 ## Building from source
 
 ```sh
-./gradlew :app:assembleDebug      # debug APK
-./gradlew :app:assembleRelease    # release APK, signed when the keystore environment is set
-./gradlew :core:jvmTest :app:testDebugUnitTest
+./gradlew :app:assembleGithubDebug      # debug APK (what GitHub Releases ship: updater and built-in harness)
+./gradlew :app:assembleGithubRelease    # release APK, signed when the keystore environment is set
+./gradlew :app:assemblePlayDebug        # the Google Play variant: no in-app updater, no built-in harness
+./gradlew :core:jvmTest :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest
 ```
 
 To check the app against a real harness, build a harness checkout and run the conformance suite:

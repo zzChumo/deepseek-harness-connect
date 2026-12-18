@@ -28,6 +28,9 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.labteto.dshmobile.core.markdown.firstStrongIsRtl
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.runtime.remember
@@ -162,8 +165,12 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, streamingCaret: Bo
                             }
                         }
                     }
-                    if (readingObserver == null) content() else {
-                        Box(Modifier.fillMaxWidth().onGloballyPositioned { readingObserver(index, it) }) { content() }
+                    // Each block reads in its own language's direction (#163): an English paragraph in an
+                    // Arabic reply keeps its full stop on the right, and an English list keeps its bullets on
+                    // the left, as `dir="auto"` does on the web. Tables, code and rules keep the app's.
+                    val directed: @Composable () -> Unit = { ContentDirection(blockDirectionText(render), content) }
+                    if (readingObserver == null) directed() else {
+                        Box(Modifier.fillMaxWidth().onGloballyPositioned { readingObserver(index, it) }) { directed() }
                     }
                 }
                 // The design's live-write signal: a small accent block that blinks while a reply is being
@@ -205,6 +212,40 @@ fun StreamingCaret(modifier: Modifier = Modifier) {
 }
 
 
+// ---- Text direction ----------------------------------------------------------
+
+/** The text a block's direction is judged by, or null for a block that keeps the app's direction. */
+private fun blockDirectionText(render: RenderBlock): String? = when (render) {
+    // A list reads in the direction of its first item, as a `<ul dir="auto">` does.
+    is RenderBlock.ListRun -> render.items.firstOrNull()?.text
+    is RenderBlock.Of -> when (val block = render.block) {
+        is MdBlock.Heading -> block.text
+        is MdBlock.Paragraph -> block.lines.joinToString("\n")
+        is MdBlock.Blockquote -> block.lines.joinToString("\n")
+        else -> null
+    }
+}
+
+/**
+ * Lays [content] out in the direction [text] is written in, judged by its first strong letter.
+ *
+ * Text with no letter at all, or a null [text], keeps the surrounding direction. Compose alone
+ * cannot do this: a style without a text direction is drawn in the layout's direction, so in an
+ * Arabic UI every English sentence was right to left, with its full stop on the left.
+ */
+@Composable
+fun ContentDirection(text: String?, content: @Composable () -> Unit) {
+    val rtl = remember(text) { text?.let(::firstStrongIsRtl) }
+    if (rtl == null) {
+        content()
+    } else {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            content = content,
+        )
+    }
+}
+
 // ---- List grouping -----------------------------------------------------------
 
 /**
@@ -216,7 +257,30 @@ fun StreamingCaret(modifier: Modifier = Modifier) {
  */
 private sealed interface RenderBlock {
     data class Of(val block: MdBlock) : RenderBlock
-    data class ListRun(val items: List<MdBlock.ListItem>, val ordered: Boolean) : RenderBlock
+    data class ListRun(val items: List<MdBlock.ListItem>) : RenderBlock
+}
+
+/**
+ * The number each item of a list run shows, or null where it shows a bullet (or a task box).
+ *
+ * Every item keeps its own kind: a bulleted list nested under a numbered item stays bulleted, and
+ * each depth counts on its own. Going back out to a shallower depth forgets the deeper counters, so
+ * the next nested list under a later parent starts again at 1.
+ */
+internal fun listOrdinals(items: List<MdBlock.ListItem>): List<Int?> {
+    val counters = mutableMapOf<Int, Int>()
+    return items.map { item ->
+        counters.keys.removeAll { it > item.indent }
+        if (item.ordered) {
+            val n = (counters[item.indent] ?: 0) + 1
+            counters[item.indent] = n
+            n
+        } else {
+            // A bullet between numbered items at the same depth ends that numbered list.
+            counters.remove(item.indent)
+            null
+        }
+    }
 }
 
 /** Wrap runs of list items into [ListRun], leaving every other block untouched and in order. */
@@ -225,8 +289,7 @@ private fun groupListBlocks(blocks: List<MdBlock>): List<RenderBlock> {
     val run = mutableListOf<MdBlock.ListItem>()
     fun flush() {
         if (run.isEmpty()) return
-        // Orderedness comes from the first item of the run; a list cannot be half-numbered.
-        out += RenderBlock.ListRun(run.toList(), ordered = run.first().ordered)
+        out += RenderBlock.ListRun(run.toList())
         run.clear()
     }
     blocks.forEach { block ->
@@ -500,10 +563,9 @@ private fun MdListBlock(block: RenderBlock.ListRun) {
         Modifier.fillMaxWidth().padding(start = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Numbering counts only top-level ordered items; a nested item restarts nothing.
-        var ordinal = 0
-        block.items.forEach { item ->
-            if (item.indent == 0) ordinal++
+        val ordinals = listOrdinals(block.items)
+        block.items.forEachIndexed { index, item ->
+            val ordinal = ordinals[index]
             // Resolved once: `checked` is null for an ordinary item, and the marker, the tint and
             // the strikethrough all key off the same answer.
             val done = item.checked == true
@@ -524,7 +586,7 @@ private fun MdListBlock(block: RenderBlock.ListRun) {
                             modifier = Modifier.width(18.dp),
                         )
                     }
-                    block.ordered -> Text(
+                    ordinal != null -> Text(
                         "$ordinal.",
                         style = DsType.mdBody.copy(color = colors.labelSecondary),
                         textAlign = TextAlign.End,

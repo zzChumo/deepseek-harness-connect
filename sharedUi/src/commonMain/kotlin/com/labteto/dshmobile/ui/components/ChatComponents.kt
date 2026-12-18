@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -95,17 +96,19 @@ fun UserBubble(
                 .background(colors.userBubble, DsShapes.bubbleUser)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
+            // The message reads in its own language, not the app's (#163).
+            val bubbleStyle = DsType.bubbleText.copy(textDirection = TextDirection.Content)
             if (touchInput && onHold != null) {
                 Text(
                     text,
-                    style = DsType.bubbleText,
+                    style = bubbleStyle,
                     color = colors.labelPrimary,
                 )
             } else {
                 SelectionContainer {
                     Text(
                         text,
-                        style = DsType.bubbleText,
+                        style = bubbleStyle,
                         color = colors.labelPrimary,
                     )
                 }

@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://dshm.zyphite.com"><img alt="Website" src="https://img.shields.io/badge/website-dshm.zyphite.com-4176E6?style=flat-square"></a>
+  <a href="https://discord.gg/KNQSuDfhYv"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://github.com/sorsama/deepseek-harness-mobile/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sorsama/deepseek-harness-mobile?style=flat-square"></a>
   <a href="https://github.com/sorsama/deepseek-harness-mobile/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/sorsama/deepseek-harness-mobile/ci.yml?branch=main&style=flat-square"></a>
   <img alt="Android 8.0+" src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square">
@@ -33,6 +34,8 @@ DeepSeek Harness 是一个运行在你电脑上的 AI 编程代理，自带网�
 
 [项目主页](https://dshm.zyphite.com)用一页做了概览，完整的用户指南在 [wiki](https://github.com/sorsama/deepseek-harness-mobile/wiki)。
 
+有问题、遇到困难，或者只是想聊聊？欢迎加入 [Discord](https://discord.gg/KNQSuDfhYv)。
+
 ## 截图
 
 | 连接 | 对话 | 轨迹 | 详情 |
@@ -42,8 +45,8 @@ DeepSeek Harness 是一个运行在你电脑上的 AI 编程代理，自带网�
 
 | 子代理 | 终端 | 会话 | 预览 |
 |:--:|:--:|:--:|:--:|
-| <img src="docs/images/subagent.png" width="200" alt="子代理的对话记录，包含它的发现，下方是发送追问的输入框"> | <img src="docs/images/terminal.png" width="200" alt="harness 电脑上的终端，显示一次全部通过的测试运行"> | <img src="docs/images/sessions.png" width="200" alt="按项目分组的会话抽屉，每一行都有拖动手柄"> | <img src="docs/images/preview.png" width="200" alt="全屏预览中的 README，按 GitHub 的样子显示，里面有徽章、表格和代码块"> |
-| 查看子代理做了什么，并给它发一条追问。 | harness 电脑上一个真正的 shell。 | 按项目给会话分组，再拖成你想要的顺序。 | README 按 GitHub 的样子显示，独占整个屏幕。 |
+| <img src="docs/images/subagent.png" width="200" alt="子代理的对话记录，包含它的发现，下方是发送追问的输入框"> | <img src="docs/images/terminal.png" width="200" alt="harness 电脑上的终端，显示一次全部通过的测试运行"> | <img src="docs/images/sessions.png" width="200" alt="按最近更新排序的会话抽屉，有一张需要你处理的会话卡片、一个正在运行的会话和日期标题"> | <img src="docs/images/preview.png" width="200" alt="全屏预览中的 README，按 GitHub 的样子显示，里面有徽章、表格和代码块"> |
+| 查看子代理做了什么，并给它发一条追问。 | harness 电脑上一个真正的 shell。 | 一眼看清哪些在运行、哪些在等你。按最近更新排序、按项目分组，或者排成你自己的顺序。 | README 按 GitHub 的样子显示，独占整个屏幕。 |
 
 | 外观 | 颜色选择器 | 浅色主题 | 深色主题 |
 |:--:|:--:|:--:|:--:|
@@ -131,6 +134,12 @@ dsh web --host 192.168.1.20
 
 从列表里选一个会话（从屏幕左边缘向右滑），或者新建一个。连接失败时，应用会说明原因，wiki 的[疑难解答页面](https://github.com/sorsama/deepseek-harness-mobile/wiki/Troubleshooting)就是按这些提示来组织的。
 
+## 社区与帮助
+
+- **提问、求助和闲聊：**[Discord 服务器](https://discord.gg/KNQSuDfhYv)。
+- **Bug 和功能建议：**[GitHub Issues](https://github.com/sorsama/deepseek-harness-mobile/issues)。
+- **安全问题：**请通过[安全政策](https://github.com/sorsama/deepseek-harness-mobile/security/policy)私下报告，不要发在 Discord 或公开的 issue 里。
+
 ## 安全
 
 通过网络连接之前，请先阅读 [docs/SECURITY.md](docs/SECURITY.md)。已登录的手机能做代理能做的任何事，而代理会在你的电脑上执行命令。让手机登录这件事，要像交出 shell 权限一样慎重对待。
@@ -142,14 +151,15 @@ dsh web --host 192.168.1.20
 
 ## 兼容性
 
-DSH Mobile 针对 **DeepSeek Harness 0.2.2-rc.1** 测试。最早到 0.1.6 的旧版 harness 大部分功能仍然可用，但较新的功能需要较新的 harness。[兼容性表](docs/COMPATIBILITY.md)列出了每个应用版本对应的 harness 版本。
+DSH Mobile 针对 **DeepSeek Harness 0.2.2-rc.5** 测试。最早到 0.1.6 的旧版 harness 大部分功能仍然可用，但较新的功能需要较新的 harness。[兼容性表](docs/COMPATIBILITY.md)列出了每个应用版本对应的 harness 版本。
 
 ## 从源码构建
 
 ```sh
-./gradlew :app:assembleDebug      # debug APK
-./gradlew :app:assembleRelease    # release APK, signed when the keystore environment is set
-./gradlew :core:jvmTest :app:testDebugUnitTest
+./gradlew :app:assembleGithubDebug      # debug APK (what GitHub Releases ship: updater and built-in harness)
+./gradlew :app:assembleGithubRelease    # release APK, signed when the keystore environment is set
+./gradlew :app:assemblePlayDebug        # the Google Play variant: no in-app updater, no built-in harness
+./gradlew :core:jvmTest :app:testGithubDebugUnitTest :app:testPlayDebugUnitTest
 ```
 
 要用真实的 harness 检验应用，先构建一份 harness 源码，再运行一致性测试套件：

@@ -66,7 +66,14 @@ internal fun workingDirectoryFallbackPaths(
     val ignoreCase = root != null && WINDOWS_DRIVE_REGEX.containsMatchIn(root)
     if (root != null && eff.startsWith("$root/", ignoreCase = ignoreCase)) {
         val relDir = eff.substring(root.length + 1).trim('/')
-        if (relDir.isNotEmpty() && !req.startsWith("$relDir/", ignoreCase = ignoreCase)) {
+        if (relDir.isNotEmpty()) {
+            // A link that already carries the working directory is not prefixed a second time
+            // (neither as a workspace path nor as an absolute host path).
+            if (req.equals(relDir, ignoreCase = ignoreCase) ||
+                req.startsWith("$relDir/", ignoreCase = ignoreCase)
+            ) {
+                return emptyList()
+            }
             candidates.add("$relDir/$req")
         }
     }
@@ -86,17 +93,25 @@ internal class PreviewLoader(
     private val tab: PreviewTab,
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onDirectory: () -> Unit,
+    private val onDirectory: (String) -> Unit,
 ) {
+    /** The stat the read in flight is working from, once it has one. Only touched on the scope's thread. */
+    private var reading: WorkspaceFileStat? = null
+
     @Volatile
     private var resolvedPath: String = tab.path
 
-    /** Loads what is missing; with [more], the next page of a paged text file. */
+    /**
+     * Loads what is missing; with [more], the next page of a paged text file.
+     *
+     * Reloads automatically if the tab's stat was invalidated while a read was in flight.
+     */
     fun load(more: Boolean = false) {
         if (tab.busy) return
         tab.busy = true
         tab.error = null
         scope.launch {
+            var startOver = false
             try {
                 run(more)
             } catch (e: CancellationException) {
@@ -104,18 +119,29 @@ internal class PreviewLoader(
             } catch (e: Exception) {
                 tab.error = e.message ?: context.getString(R.string.panel_failed)
             } finally {
+                startOver = reading != null && tab.stat == null
+                reading = null
                 tab.busy = false
+            }
+            if (startOver) {
+                forget()
+                load()
             }
         }
     }
 
-    /** Forgets what was loaded and reads the file again; the stat change makes the body load it. */
+    /** Forgets what was loaded and reads the file again immediately. */
     fun refresh() {
-        resolvedPath = tab.path
-        tab.error = null
+        forget()
         tab.stat = null
+        load()
+    }
+
+    private fun forget() {
+        tab.error = null
         tab.text = null
         tab.bytes = null
+        resolvedPath = tab.path
     }
 
     private suspend fun statWithWorkingDirectoryFallback(api: DshApiClient): RpcResult<WorkspaceFileStat> {
@@ -150,7 +176,7 @@ internal class PreviewLoader(
         if (statResult is RpcResult.Err && statResult.error.code == "workspace-file/not-regular-file" &&
             ((statResult.error.details as? JsonObject)?.get("kind") as? JsonPrimitive)?.content == "directory"
         ) {
-            onDirectory()
+            onDirectory(resolvedPath)
             return
         }
         val stat = statResult.requireValue()
@@ -168,6 +194,7 @@ internal class PreviewLoader(
             if (tab.type?.sniffed == true) tab.type = null
         }
         tab.stat = stat
+        reading = stat
         var type = tab.type ?: detectFileType(resolvedPath)
         if (type == null) {
             val head = readHead(api)

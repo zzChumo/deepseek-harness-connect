@@ -16,9 +16,11 @@ import com.labteto.dshmobile.core.session.ChunkRows
 import com.labteto.dshmobile.core.session.ConversationSnapshot
 import com.labteto.dshmobile.core.session.EventFold
 import com.labteto.dshmobile.core.session.QueueItem
+import com.labteto.dshmobile.core.session.continuableFailureSeq
 import com.labteto.dshmobile.core.session.SessionEventEnvelope
 import com.labteto.dshmobile.core.account.withAccountCapability
 import com.labteto.dshmobile.core.wire.DshApiClient
+import com.labteto.dshmobile.core.wire.RemoteStreamException
 import com.labteto.dshmobile.core.wire.RpcResult
 import com.labteto.dshmobile.core.wire.decodeFromJsonElement
 import com.labteto.dshmobile.core.wire.dto.APPROVAL_REQUEST_EVENT
@@ -91,7 +93,9 @@ import com.labteto.dshmobile.core.wire.dto.JobFollowRequest
 import com.labteto.dshmobile.core.wire.dto.JobListRequest
 import com.labteto.dshmobile.core.wire.dto.SessionActivity
 import com.labteto.dshmobile.core.wire.dto.jobRowsOf
+import com.labteto.dshmobile.core.wire.dto.resolveSubagentReference
 import com.labteto.dshmobile.core.wire.dto.subagentEntriesFromCatalog
+import com.labteto.dshmobile.core.wire.dto.subagentEntryId
 import com.labteto.dshmobile.core.wire.dto.SubagentPromptRequest
 import com.labteto.dshmobile.core.wire.dto.TokenUsageView
 import com.labteto.dshmobile.core.wire.dto.USER_QUESTIONS_REQUEST_EVENT
@@ -1753,6 +1757,20 @@ class SessionStore(
         if (_connectionError.value != null) _connectionError.value = null
     }
 
+    /**
+     * Report a live stream that ended with a failure.
+     *
+     * A stream whose socket died (a network switch, the phone going through a tunnel) is not an
+     * error to show: the connection itself is already reconnecting, says so, and reopens the stream
+     * with a fresh snapshot on the next generation. Showing the carrier's own text ("Software caused
+     * connection abort") for that made every Wi-Fi to mobile switch look like the harness had failed.
+     * A failure the host sent on a working socket is still shown.
+     */
+    private fun reportStreamFailure(failure: Throwable) {
+        if (failure is RemoteStreamException && failure.carrier) return
+        setConnectionError(failure.message)
+    }
+
     // ------------------------------------------------------------------ open-session fold
     /**
      * Fold one freshly-streamed event into the open session.
@@ -2155,7 +2173,7 @@ class SessionStore(
                 }.onFailure { failure ->
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     log("session/follow ended for $sessionId", failure)
-                    setConnectionError(failure.message)
+                    reportStreamFailure(failure)
                 }
             }
         }
@@ -2510,6 +2528,10 @@ class SessionStore(
         if (text.isNotBlank()) parts.add(PromptContentPart.Text(text))
         images.mapTo(parts) { PromptContentPart.Image(it.mediaType, it.data, it.name) }
         fileReceipts.mapTo(parts) { PromptContentPart.File(it) }
+        // Nothing to send is not a message. From harness 0.2.2-rc.2 a prompt without content has a
+        // meaning of its own (continue the failed turn; see [continueGeneration]), so it must never
+        // leave from here by accident.
+        if (parts.isEmpty()) return PromptOutcome.Failed("nothing to send")
         return promptContent(mode, parts, targetSessionId, targetHost)
     }
 
@@ -2598,9 +2620,9 @@ class SessionStore(
                             PromptOutcome.Rejected(imageRejectionOf(reason.orEmpty()), reason)
                         }
                         else -> {
-                            // The exact parent Agent not being live is the child's state, not a
+                            // The child's tree not being live is the child's state, not a
                             // connection fault: report it in the composer instead of the banner.
-                            if (r.error.code != SUBAGENT_PARENT_UNAVAILABLE) setConnectionError(r.error.message)
+                            if (!isSubagentDeliveryRefusal(r.error.code)) setConnectionError(r.error.message)
                             PromptOutcome.Failed(r.error.message)
                         }
                     }
@@ -2629,10 +2651,47 @@ class SessionStore(
         }
     }
 
+    /**
+     * Ask the model to carry on from the turn that failed at [failureSeq] (harness 0.2.2-rc.2).
+     *
+     * The request is a queued `session/prompt` with no content; see [continuableFailureSeq], which
+     * is asked again here so a tap on a row that went stale while it was on screen sends nothing.
+     * The harness makes the same check and answers `session/agent-busy` when it is too late, which
+     * is the session having moved on, not a fault: nothing is raised for it. True when accepted.
+     */
+    suspend fun continueGeneration(failureSeq: Long): Boolean {
+        val sid = currentSessionId.value ?: return false
+        val api = apiOrNull() ?: return false
+        val current = synchronized(lock) {
+            if (currentId != sid) return@synchronized null
+            continuableFailureSeq(
+                projections = currentProjections.mapValues { it.value.value },
+                running = runningBySession[sid] == true,
+                isChild = openSubagent != null,
+                queued = currentQueue.size,
+            )
+        }
+        if (current != failureSeq) return false
+        val request = SessionPromptRequest(
+            requestId = newPromptRequestId(),
+            sessionId = sid,
+            mode = "queue",
+            content = emptyList(),
+            clientTimeZone = platform.timeZoneId,
+        )
+        return when (val r = api.sessionPrompt(request)) {
+            is RpcResult.Ok -> true
+            is RpcResult.Err -> {
+                if (r.error.code != AGENT_BUSY) setConnectionError(r.error.message)
+                false
+            }
+        }
+    }
+
     suspend fun cancelTurn() {
         val sid = currentSessionId.value ?: return
         val api = apiOrNull() ?: return
-        // Stop on a child goes through `subagents/interruptByParent`, not `session/cancel`: the
+        // Stop on a child goes through `subagents/interruptByUser`, not `session/cancel`: the
         // latter resolves the ordinary agent behind the session and is refused for subagent
         // routing's identity. A child this client cannot continue has nothing to stop.
         val subagent = synchronized(lock) { if (currentId == sid) openSubagent else sessionRows[sid]?.subagent }
@@ -2996,10 +3055,17 @@ class SessionStore(
         }
     }
 
-    suspend fun openSubagentTranscript(childSessionId: String) {
+    /**
+     * Open a child's transcript beside its parent's.
+     *
+     * [childReference] is the child's session id, or the name a `subagent` receipt gave it on a
+     * harness from 0.2.2-rc.2; see [resolveSubagentReference].
+     */
+    suspend fun openSubagentTranscript(childReference: String) {
         val sid = currentSessionId.value ?: return
         val api = apiOrNull() ?: return
-        val entry = _subagents.value.firstOrNull { subagentEntryId(it) == childSessionId }
+        val entry = resolveSubagentReference(_subagents.value, childReference)
+        val childSessionId = entry?.let(::subagentEntryId) ?: childReference
         val mode = when (entry) {
             is SubagentListEntry.ChildOneShot -> "one-shot"
             is SubagentListEntry.ChildContinuable -> "continuable"
@@ -3442,9 +3508,11 @@ class SessionStore(
 
     private suspend fun loadModels(sessionId: String) {
         val api = apiOrNull() ?: return
-        // Host-scoped now, not session-scoped: `session/modelCatalog` describes the generation's
-        // routable models, and the session's own current selection comes from its projections.
-        when (val r = api.sessionModelCatalog()) {
+        // Host-scoped now, not session-scoped: the model catalog describes the generation's routable
+        // models, and the session's own current selection comes from its projections. Which Remote
+        // serves the catalog is the host's to say (`models/catalog` from harness 0.2.3-alpha.4,
+        // `session/modelCatalog` before it), so the client resolves it rather than assuming one.
+        when (val r = api.modelCatalog()) {
             is RpcResult.Ok -> synchronized(lock) {
                 if (currentId == sessionId) _models.value = r.value
             }
@@ -3510,14 +3578,6 @@ class SessionStore(
         return entries.subList(index.coerceAtLeast(0), entries.size)
     }
 
-    private fun subagentEntryId(entry: SubagentListEntry): String? = when (entry) {
-        is SubagentListEntry.ChildExternal -> entry.id
-        is SubagentListEntry.ChildOneShot -> entry.id
-        is SubagentListEntry.ChildContinuable -> entry.id
-        is SubagentListEntry.Diagnostic -> entry.id
-        is UnknownSubagentListEntry -> null
-    }
-
     /**
      * Whether this connection's harness carries attachments on a slash command.
      *
@@ -3568,6 +3628,9 @@ class SessionStore(
          * `attachment-error` through 0.1.2). Every business code is namespaced now.
          */
         const val ATTACHMENT_INVALID = "session/attachment-invalid"
+
+        /** The session cannot take this request in its current state; not a connection fault. */
+        const val AGENT_BUSY = "session/agent-busy"
 
         /** [movesInFlight]'s key for a reorder of the workspaces themselves rather than of one's sessions. */
         private const val WORKSPACE_ORDER_KEY = "\u0000workspaces"

@@ -150,7 +150,10 @@ class EndpointCatalogueConformanceTest {
 
         // Read-only, no arguments: these prove the endpoint is composed and reachable.
         check("session/list", client.api.sessionList())
-        check("session/modelCatalog", client.api.sessionModelCatalog())
+        // The catalog's Remote is whichever the host exports: `models/catalog` from 0.2.3-alpha.4,
+        // `session/modelCatalog` before it. The client asks the first and takes the second only on
+        // a missing-method answer, so the verdict is on the call it really makes.
+        check("models/catalog or session/modelCatalog", client.api.modelCatalog())
         check("session/canOpenWorkspacePath", client.api.sessionCanOpenWorkspacePath())
         check("agentPresets/list", client.api.agentPresetList())
         check("permissionPresets/catalog", client.api.permissionCatalog())
@@ -199,6 +202,10 @@ class EndpointCatalogueConformanceTest {
         check("session/fork", client.api.sessionFork(SessionForkRequest(missing)))
         check("session/fork (atSeq)", client.api.sessionFork(SessionForkRequest(missing, atSeq = 1)))
         check("job/kill", client.api.jobKill(sessionId, "bash-999"))
+        // Stopping a child is `interruptByUser(childSessionId)` from 0.2.2-rc.2 and was
+        // `interruptByParent` before; the client asks the first and falls back to the second, so a
+        // harness with neither is what fails here.
+        check("subagents/interruptByUser", client.api.subagentInterrupt(childSessionId = missing, parentSessionId = sessionId))
         // From 0.2.2 the site takes the whole durable image reference, not just its id; a made-up
         // reference is enough here, because this test only proves the arguments the client sends
         // are the ones the host method declares.
