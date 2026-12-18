@@ -31,7 +31,11 @@ object RuntimeSystem {
     fun openBatterySettings(context: Context) = Unit
     fun openDeveloperOptions(context: Context) = Unit
     fun openStorageSettings(context: Context) = Unit
-    fun openAppUpdate(context: Context) = Unit
+    fun openAppUpdate(context: Context) {
+        com.labteto.dshmobile.ui.screens.main.browser.openExternalBrowser(
+            com.labteto.dshmobile.update.UpdateFeed.GitHub.releasesPageUrl,
+        )
+    }
 
     /** Copy the harness log to the system clipboard on desktop. */
     fun share(context: Context, text: String, title: String) {
