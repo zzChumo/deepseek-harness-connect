@@ -3,6 +3,26 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.26.1-Alpha] - 2026-12-24
+
+### Features
+
+- **ui,desktop**: Set desktop sidebar min width to 275dp and ew-resize cursor ([`b57b82dd`](https://github.com/zzChumo/deepseek-harness-connect/commit/b57b82dd27f55aa4a071b183b3428d58edcc0262))
+
+### Bug Fixes
+
+- **ui**: Vertically align inline action rows and unify compact action typography ([`ad65574d`](https://github.com/zzChumo/deepseek-harness-connect/commit/ad65574da7b0f0b49c36d6d24a0370fb5136629a))
+- **ui**: Disable transcript item fade-out and clip LazyColumn bounds ([`fe34537b`](https://github.com/zzChumo/deepseek-harness-connect/commit/fe34537b0799552d8741752d0f34934899779add))
+- **subagents**: Collapse expanded subagent card when tapped again ([`f0462f90`](https://github.com/zzChumo/deepseek-harness-connect/commit/f0462f90cc673b6e791c292ed8a933582ed743d9))
+
+### Refactoring
+
+- **desktop**: Simplify chrome, touch, focus, speech, and runtime control flow ([`c85b4944`](https://github.com/zzChumo/deepseek-harness-connect/commit/c85b49448e55d0cdccab53a5655a52d43323d51a))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`c03498d2`](https://github.com/zzChumo/deepseek-harness-connect/commit/c03498d2af8d0c6e8465b2fcdb456c2ba755bf79))
+
 ## [0.26.0-Release] - 2026-12-18
 
 ### Features
