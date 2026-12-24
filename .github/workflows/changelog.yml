@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   changelog:
@@ -31,7 +30,7 @@ jobs:
 
     steps:
       # Always work from `dev`, even when the run was triggered by a tag on `main`: the changelog is
-      # a view of the development branch, and the pull request below targets `dev` as well.
+      # a view of the development branch, and the commit below lands on `dev` as well.
       - name: Checkout full history
         uses: actions/checkout@v4
         with:
@@ -86,28 +85,28 @@ jobs:
             RELEASE_NOTES.md
           retention-days: 30
 
-      # Keep the committed changelog current without letting CI write to `dev` directly: the file is
-      # committed to one fixed branch and surfaced as a pull request for a human to merge. The branch
-      # name is stable, so a later run updates that same PR instead of piling up new ones, and a run
-      # that produces no diff leaves nothing behind.
+      # Keep the committed changelog current by committing it straight to `dev` as
+      # `github-actions[bot]`. Only `DESKTOP_CHANGELOG.md` is ever staged, and a run that produces no
+      # diff commits nothing. If `dev` moved while this job ran, the push is retried after a rebase.
       #
-      # A PR opened with `GITHUB_TOKEN` does not trigger other workflows, so `desktop-ci.yml` stays
-      # silent for it — acceptable, because the only file this branch changes is Markdown.
-      - name: Open or update the changelog pull request
-        uses: peter-evans/create-pull-request@v8
-        with:
-          base: dev
-          branch: chore/desktop-changelog
-          add-paths: DESKTOP_CHANGELOG.md
-          delete-branch: true
-          commit-message: "docs(changelog): regenerate DESKTOP_CHANGELOG.md"
-          title: "docs(changelog): regenerate DESKTOP_CHANGELOG.md"
-          body: |
-            Automated regeneration of `DESKTOP_CHANGELOG.md` from Conventional Commits.
-
-            Produced by `packaging/generate-changelog.py` in the **Generate Changelog** workflow —
-            the same command that can be run locally before cutting a release:
-
-            ```sh
-            python3 packaging/generate-changelog.py --output DESKTOP_CHANGELOG.md
-            ```
+      # A push made with `GITHUB_TOKEN` does not trigger other workflows, so `desktop-ci.yml` stays
+      # silent for it — acceptable, because the only file this commit changes is Markdown.
+      - name: Commit the changelog to dev
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add DESKTOP_CHANGELOG.md
+          if git diff --cached --quiet; then
+            echo "DESKTOP_CHANGELOG.md is already current; nothing to commit."
+            exit 0
+          fi
+          git commit -m "docs(changelog): regenerate DESKTOP_CHANGELOG.md"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:dev; then
+              exit 0
+            fi
+            echo "Push rejected (attempt ${attempt}); rebasing onto origin/dev and retrying."
+            git pull --rebase origin dev
+          done
+          echo "::error::Could not push the changelog commit to dev after 3 attempts."
+          exit 1
