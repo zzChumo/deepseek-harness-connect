@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -537,10 +536,10 @@ private fun detailTone(state: DetailState?): Tone = when (state) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LabelWithChip(content: @Composable FlowRowScope.() -> Unit) {
-    FlowRow(
+    InlineFlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalSpacing = 8.dp,
+        verticalSpacing = 4.dp,
         content = content,
     )
 }

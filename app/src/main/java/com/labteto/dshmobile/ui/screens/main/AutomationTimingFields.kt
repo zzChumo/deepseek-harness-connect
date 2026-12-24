@@ -147,7 +147,7 @@ internal fun AutomationTimingFields(draft: TimingEditorDraft, onChange: (TimingE
         } else null) {
             Text(
                 formatter.zone(current.zone),
-                Modifier.heightIn(min = DsSpacing.touchTarget),
+                Modifier.heightIn(min = DsSpacing.touchTarget).wrapContentHeight(Alignment.CenterVertically),
                 style = DsType.std14,
                 color = colors.labelPrimary,
             )
@@ -167,7 +167,7 @@ internal fun AutomationTimingFields(draft: TimingEditorDraft, onChange: (TimingE
             }) {
                 Text(
                     label,
-                    Modifier.heightIn(min = DsSpacing.touchTarget),
+                    Modifier.heightIn(min = DsSpacing.touchTarget).wrapContentHeight(Alignment.CenterVertically),
                     style = DsType.std14,
                     color = colors.labelPrimary,
                 )

@@ -90,6 +90,7 @@ object DsType {
     val small13 = text(FontWeight.Normal, 13, 20)
     val small13Strong = text(FontWeight.Medium, 13, 20)
     val xsmall12 = text(FontWeight.Normal, 12, 19)
+    val xsmall12Strong = text(FontWeight.Medium, 12, 19)
     val caption11 = text(FontWeight.Normal, 11, 17)
     val caption11Strong = text(FontWeight.Medium, 11, 17)
 

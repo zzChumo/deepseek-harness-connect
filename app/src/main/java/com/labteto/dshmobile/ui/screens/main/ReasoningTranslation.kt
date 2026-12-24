@@ -2,6 +2,7 @@ package com.labteto.dshmobile.ui.screens.main
 
 import com.labteto.dshmobile.ui.components.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
@@ -28,6 +30,7 @@ import com.labteto.dshmobile.ui.media.LocalAttachmentScope
 import com.labteto.dshmobile.ui.rememberReasoningTranslationEngine
 import com.labteto.dshmobile.ui.LocalSessionStore
 import com.labteto.dshmobile.ui.theme.DsShapes
+import com.labteto.dshmobile.ui.theme.DsSizes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -162,19 +165,10 @@ private fun ReasoningContentState(text: String, complete: Boolean, blockId: Stri
                 color = colors.labelTertiary, softWrap = true)
         }
         if (translationKey != null && api != null && owner != null && metadata != null) {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(
-                    when {
-                        busy -> stringResource(R.string.common_loading)
-                        failed && translated == null -> stringResource(R.string.common_retry)
-                        showTranslation -> stringResource(R.string.alpha2_original)
-                        else -> stringResource(R.string.alpha2_translate, translationProviderLabel(metadata.preferences.provider))
-                    },
-                    style = DsType.small13Strong,
-                    color = if (busy) colors.labelTertiary else colors.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
                     modifier = Modifier
+                        .heightIn(min = DsSizes.inlineAction)
                         .clip(DsShapes.pill)
                         .clickable(enabled = !busy, role = Role.Button) {
                             val cached = translated ?: engine.peek(translationKey)
@@ -200,9 +194,22 @@ private fun ReasoningContentState(text: String, complete: Boolean, blockId: Stri
                                 }
                             }
                         }
-                        .heightIn(min = 32.dp)
                         .padding(horizontal = DsSpacing.small),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        when {
+                            busy -> stringResource(R.string.common_loading)
+                            failed && translated == null -> stringResource(R.string.common_retry)
+                            showTranslation -> stringResource(R.string.alpha2_original)
+                            else -> stringResource(R.string.alpha2_translate, translationProviderLabel(metadata.preferences.provider))
+                        },
+                        style = DsType.xsmall12Strong,
+                        color = if (busy) colors.labelTertiary else colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (failed && translated == null) {
                 Text(stringResource(R.string.reasoning_translation_failed), color = colors.error, style = DsType.caption11)

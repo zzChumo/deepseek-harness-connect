@@ -3,7 +3,6 @@ package com.labteto.dshmobile.ui.screens.harnesssettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +70,7 @@ import com.labteto.dshmobile.ui.components.DsButton
 import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsPill
+import com.labteto.dshmobile.ui.components.InlineFlowRow
 import com.labteto.dshmobile.ui.components.ToggleRow
 import com.labteto.dshmobile.ui.components.inkFieldFrame
 import com.labteto.dshmobile.ui.screens.main.FeatureDiagnostics
@@ -139,17 +139,13 @@ internal fun SettingsFieldControl(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FieldHeader(label: String, overridden: Boolean) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-        verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny),
-    ) {
+    InlineFlowRow {
         Text(
             label,
             style = DsType.std14Strong,
             color = DsTheme.colors.labelPrimary,
-            modifier = Modifier.align(Alignment.CenterVertically),
         )
-        if (overridden) DsPill(stringResource(R.string.hs_overridden), modifier = Modifier.align(Alignment.CenterVertically))
+        if (overridden) DsPill(stringResource(R.string.hs_overridden))
     }
 }
 
@@ -312,11 +308,8 @@ private fun TextualField(
 @Composable
 internal fun OverrideLine(label: String, overridden: Boolean, writable: Boolean, busy: Boolean, onReset: () -> Unit) {
     if (!overridden) return
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-        verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny),
-    ) {
-        DsPill(stringResource(R.string.hs_overridden), modifier = Modifier.align(Alignment.CenterVertically))
+    InlineFlowRow {
+        DsPill(stringResource(R.string.hs_overridden))
         if (writable) {
             SettingsButton(
                 text = stringResource(R.string.hs_reset),

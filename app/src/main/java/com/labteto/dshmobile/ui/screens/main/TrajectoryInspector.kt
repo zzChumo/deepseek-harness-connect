@@ -3,7 +3,6 @@ package com.labteto.dshmobile.ui.screens.main
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,6 +49,7 @@ import com.labteto.dshmobile.core.session.readRecordDetail
 import com.labteto.dshmobile.ui.components.DsBottomSheet
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsTextAction
+import com.labteto.dshmobile.ui.components.InlineFlowRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.formatDurationMs
 import com.labteto.dshmobile.ui.components.formatTokens
@@ -395,18 +395,12 @@ private fun BoundedText(title: String, text: String, mono: Boolean) {
     }
     val clipped = !showAll && shown.length != text.length
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-            verticalArrangement = Arrangement.Center,
-        ) {
+        InlineFlowRow(modifier = Modifier.fillMaxWidth()) {
             Text(
                 title,
                 style = DsType.label12,
                 color = colors.labelTertiary,
-                modifier = Modifier
-                    .align(Alignment.CenterVertically)
-                    .semantics { heading() },
+                modifier = Modifier.semantics { heading() },
             )
             DsTextAction(stringResource(R.string.common_copy), onClick = { copy(text) })
             if (clipped) DsTextAction(stringResource(R.string.work_steps_show_all), onClick = { showAll = true })

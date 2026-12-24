@@ -2,6 +2,7 @@ package com.labteto.dshmobile.ui.screens.main
 
 import com.labteto.dshmobile.ui.components.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import com.labteto.dshmobile.ui.components.OutputViewerDialog
 import com.labteto.dshmobile.ui.components.rememberCopier
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.theme.DsShapes
+import com.labteto.dshmobile.ui.theme.DsSizes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -63,7 +65,10 @@ fun JsonDisclosure(title: String, value: JsonElement, depth: Int = 0) {
                     image(ref, ref.name)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (value is JsonPrimitive && value.isString && title in setOf("path", "absolutePath", "file_path", "filePath")) {
                     previewPath(value.content)?.let { path ->
                         JsonAction(stringResource(Res.string.panel_preview)) { open(path) }
@@ -86,22 +91,26 @@ fun JsonDisclosure(title: String, value: JsonElement, depth: Int = 0) {
     }
 }
 
-/** A compact text action in the Ink accent, for values inside a disclosure body. */
+/** A compact text action in the Ink accent, vertically centered inside its hit target. */
 @Composable
 internal fun JsonAction(label: String, onClick: () -> Unit) {
     val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
-    Text(
-        label,
-        style = DsType.small13Strong,
-        color = colors.accent,
-        maxLines = 1,
+    Box(
         modifier = Modifier
+            .heightIn(min = DsSizes.inlineAction)
             .clip(DsShapes.pill)
             .clickable(role = Role.Button) { haptics.tap(); onClick() }
-            .heightIn(min = 32.dp)
             .padding(horizontal = DsSpacing.small),
-    )
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = DsType.xsmall12Strong,
+            color = colors.accent,
+            maxLines = 1,
+        )
+    }
 }
 
 /**
