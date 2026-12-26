@@ -329,8 +329,13 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                         stringResource(R.string.remote_pref_compact_bar),
                         settings.remoteBarCompact,
                         stringResource(R.string.remote_pref_compact_bar_hint),
-                        enabled = settings.remoteBarInSidebar,
+                        enabled = settings.remoteBarInSidebar && !settings.remoteBarHidden,
                     ) { viewModel.set { it.copy(remoteBarCompact = !it.remoteBarCompact) } }
+                    ToggleRow(
+                        stringResource(R.string.remote_pref_hide_bar),
+                        settings.remoteBarHidden,
+                        stringResource(R.string.remote_pref_hide_bar_hint),
+                    ) { viewModel.set { it.copy(remoteBarHidden = !it.remoteBarHidden) } }
                     ToggleRow(
                         stringResource(R.string.remote_pref_confirm_disconnect),
                         settings.confirmDisconnect,

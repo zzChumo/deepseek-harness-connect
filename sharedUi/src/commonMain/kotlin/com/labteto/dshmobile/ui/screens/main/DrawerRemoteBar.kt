@@ -77,7 +77,13 @@ data class RemoteBarPrefs(
     val compact: Boolean = false,
     /** Ask before disconnecting; off enables instant one-tap disconnect. */
     val confirmDisconnect: Boolean = true,
+    /** Hide the sidebar remote bar completely regardless of pin/compact settings. */
+    val hidden: Boolean = false,
 )
+
+/** Whether the sidebar remote bar should be rendered. */
+fun isRemoteBarVisible(prefs: RemoteBarPrefs): Boolean =
+    prefs.showInSidebar && !prefs.hidden
 
 /** Coarse transport category for the connected or remembered harness. */
 enum class RemoteMode { Local, Lan, Relay }

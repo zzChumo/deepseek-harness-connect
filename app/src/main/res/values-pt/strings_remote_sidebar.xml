@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">Mantém Desconectar e Reconectar fixos no topo da barra lateral de sessões.</string>
     <string name="remote_pref_compact_bar">Barra remota compacta</string>
     <string name="remote_pref_compact_bar_hint">Usa uma barra de uma linha para deixar mais espaço para as sessões.</string>
+    <string name="remote_pref_hide_bar">Ocultar barra remota</string>
+    <string name="remote_pref_hide_bar_hint">Oculta a barra de conexão remota na barra lateral. Ainda é possível desconectar ou reconectar pela pílula de status ou pelo menu.</string>
     <string name="remote_pref_confirm_disconnect">Confirmar antes de desconectar</string>
     <string name="remote_pref_confirm_disconnect_hint">Pergunta antes de sair do harness atual. Desative para desconectar com um toque.</string>
     <string name="remote_section_connection_prefs">Conexão e segundo plano</string>

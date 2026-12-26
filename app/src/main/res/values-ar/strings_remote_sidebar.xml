@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">يبقي زري قطع الاتصال وإعادة الاتصال مثبتين أعلى شريط الجلسات.</string>
     <string name="remote_pref_compact_bar">شريط تحكم مضغوط</string>
     <string name="remote_pref_compact_bar_hint">يستخدم شريطًا بصف واحد لترك مساحة أكبر للجلسات.</string>
+    <string name="remote_pref_hide_bar">إخفاء شريط التحكم البعيد</string>
+    <string name="remote_pref_hide_bar_hint">يخفي شريط الاتصال البعيد في الشريط الجانبي. لا يزال بإمكانك قطع الاتصال أو إعادته من شارة الحالة أو القائمة.</string>
     <string name="remote_pref_confirm_disconnect">التأكيد قبل قطع الاتصال</string>
     <string name="remote_pref_confirm_disconnect_hint">السؤال قبل مغادرة harness الحالي. أوقفه لقطع الاتصال بلمسة واحدة.</string>
     <string name="remote_section_connection_prefs">الاتصال والخلفية</string>

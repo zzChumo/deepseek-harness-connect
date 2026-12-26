@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">ตรึงปุ่มตัดการเชื่อมต่อและเชื่อมต่อใหม่ไว้ด้านบนสุดของแถบเซสชัน</string>
     <string name="remote_pref_compact_bar">แถบระยะไกลแบบกะทัดรัด</string>
     <string name="remote_pref_compact_bar_hint">ใช้แถบแถวเดียวเพื่อเพิ่มพื้นที่ให้รายการเซสชัน</string>
+    <string name="remote_pref_hide_bar">ซ่อนแถบระยะไกล</string>
+    <string name="remote_pref_hide_bar_hint">ซ่อนแถบการเชื่อมต่อระยะไกลในแถบด้านข้าง ยังสามารถตัดการเชื่อมต่อหรือเชื่อมต่อใหม่ได้จากแถบสถานะหรือเมนูเพิ่มเติม</string>
     <string name="remote_pref_confirm_disconnect">ยืนยันก่อนตัดการเชื่อมต่อ</string>
     <string name="remote_pref_confirm_disconnect_hint">ถามก่อนออกจาก harness ปัจจุบัน ปิดเพื่อตัดการเชื่อมต่อในแตะเดียว</string>
     <string name="remote_section_connection_prefs">การเชื่อมต่อและเบื้องหลัง</string>

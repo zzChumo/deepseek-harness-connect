@@ -70,6 +70,7 @@ class HostsStore @Inject constructor(
         val BALANCE_CURRENCY = stringPreferencesKey("balance_currency")
         val REMOTE_BAR_IN_SIDEBAR = booleanPreferencesKey("remote_bar_in_sidebar")
         val REMOTE_BAR_COMPACT = booleanPreferencesKey("remote_bar_compact")
+        val REMOTE_BAR_HIDDEN = booleanPreferencesKey("remote_bar_hidden")
         val CONFIRM_DISCONNECT = booleanPreferencesKey("confirm_disconnect")
     }
 
@@ -127,6 +128,7 @@ class HostsStore @Inject constructor(
             balanceCurrency = BalanceCurrency.normalize(prefs[Keys.BALANCE_CURRENCY]),
             remoteBarInSidebar = prefs[Keys.REMOTE_BAR_IN_SIDEBAR] ?: true,
             remoteBarCompact = prefs[Keys.REMOTE_BAR_COMPACT] ?: false,
+            remoteBarHidden = prefs[Keys.REMOTE_BAR_HIDDEN] ?: false,
             confirmDisconnect = prefs[Keys.CONFIRM_DISCONNECT] ?: true,
         )
     }
@@ -345,6 +347,7 @@ class HostsStore @Inject constructor(
             prefs[Keys.BALANCE_CURRENCY] = BalanceCurrency.normalize(next.balanceCurrency)
             prefs[Keys.REMOTE_BAR_IN_SIDEBAR] = next.remoteBarInSidebar
             prefs[Keys.REMOTE_BAR_COMPACT] = next.remoteBarCompact
+            prefs[Keys.REMOTE_BAR_HIDDEN] = next.remoteBarHidden
             prefs[Keys.CONFIRM_DISCONNECT] = next.confirmDisconnect
             next.localeOverride?.let { prefs[Keys.LOCALE] = it } ?: prefs.remove(Keys.LOCALE)
         }

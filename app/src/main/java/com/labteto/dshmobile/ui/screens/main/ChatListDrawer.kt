@@ -104,7 +104,14 @@ private class HostsStoreDrawerPrefs(private val hosts: HostsStore) : SessionDraw
 
     override val remoteBarPrefs: Flow<RemoteBarPrefs>
         get() = hosts.settings
-            .map { RemoteBarPrefs(it.remoteBarInSidebar, it.remoteBarCompact, it.confirmDisconnect) }
+            .map {
+                RemoteBarPrefs(
+                    showInSidebar = it.remoteBarInSidebar,
+                    compact = it.remoteBarCompact,
+                    confirmDisconnect = it.confirmDisconnect,
+                    hidden = it.remoteBarHidden,
+                )
+            }
             .distinctUntilChanged()
 
     override suspend fun setRemoteBarInSidebar(enabled: Boolean) {
@@ -113,6 +120,10 @@ private class HostsStoreDrawerPrefs(private val hosts: HostsStore) : SessionDraw
 
     override suspend fun setRemoteBarCompact(compact: Boolean) {
         hosts.setSetting { it.copy(remoteBarCompact = compact) }
+    }
+
+    override suspend fun setRemoteBarHidden(hidden: Boolean) {
+        hosts.setSetting { it.copy(remoteBarHidden = hidden) }
     }
 
     override suspend fun setConfirmDisconnect(confirm: Boolean) {

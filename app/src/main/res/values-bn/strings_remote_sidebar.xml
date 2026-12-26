@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">সেশন সাইডবারের উপরে সংযোগ বিচ্ছিন্ন ও পুনরায় সংযোগ পিন করে রাখে।</string>
     <string name="remote_pref_compact_bar">কম্প্যাক্ট রিমোট বার</string>
     <string name="remote_pref_compact_bar_hint">সেশনের জন্য বেশি জায়গা রাখতে এক সারির বার ব্যবহার করে।</string>
+    <string name="remote_pref_hide_bar">রিমোট বার লুকান</string>
+    <string name="remote_pref_hide_bar_hint">সাইডবারের রিমোট সংযোগ বার লুকিয়ে রাখে। স্ট্যাটাস পিল বা ওভারফ্লো মেনু থেকে এখনো সংযোগ বিচ্ছিন্ন বা পুনরায় সংযোগ করা যাবে।</string>
     <string name="remote_pref_confirm_disconnect">সংযোগ বিচ্ছিন্ন করার আগে নিশ্চিত করুন</string>
     <string name="remote_pref_confirm_disconnect_hint">বর্তমান harness ছাড়ার আগে জিজ্ঞাসা করবে। এক ট্যাপে বিচ্ছিন্ন করতে এটি বন্ধ করুন।</string>
     <string name="remote_section_connection_prefs">সংযোগ ও ব্যাকগ্রাউন্ড</string>

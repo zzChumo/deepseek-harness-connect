@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">将断开连接和重新连接固定在会话侧边栏顶部。</string>
     <string name="remote_pref_compact_bar">紧凑远程栏</string>
     <string name="remote_pref_compact_bar_hint">使用单行远程栏，为会话列表留出更多空间。</string>
+    <string name="remote_pref_hide_bar">关闭远程栏</string>
+    <string name="remote_pref_hide_bar_hint">隐藏侧边栏中的远程连接栏；断开与重连仍可在顶部状态胶囊或更多菜单中操作。</string>
     <string name="remote_pref_confirm_disconnect">断开连接前确认</string>
     <string name="remote_pref_confirm_disconnect_hint">离开当前 harness 前询问确认；关闭后可一键直接断开。</string>
     <string name="remote_section_connection_prefs">连接与后台</string>

@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">سیشنز سائیڈ بار کے اوپر کنکشن ختم اور دوبارہ منسلک بٹن پن رکھتا ہے۔</string>
     <string name="remote_pref_compact_bar">کمپیکٹ ریموٹ بار</string>
     <string name="remote_pref_compact_bar_hint">سیشنز کے لیے زیادہ جگہ چھوڑنے کی خاطر ایک سطر کا بار استعمال کرتا ہے۔</string>
+    <string name="remote_pref_hide_bar">ریموٹ بار چھپائیں</string>
+    <string name="remote_pref_hide_bar_hint">سائیڈ بار میں ریموٹ کنکشن بار چھپاتا ہے۔ آپ اب بھی اسٹیٹس پل یا مینو سے منقطع یا دوبارہ منسلک کر سکتے ہیں۔</string>
     <string name="remote_pref_confirm_disconnect">کنکشن ختم کرنے سے پہلے تصدیق کریں</string>
     <string name="remote_pref_confirm_disconnect_hint">موجودہ harness چھوڑنے سے پہلے پوچھے گا۔ ایک ٹیپ میں منقطع کرنے کے لیے بند کریں۔</string>
     <string name="remote_section_connection_prefs">کنکشن اور پس منظر</string>

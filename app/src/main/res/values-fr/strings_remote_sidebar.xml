@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">Garde Déconnecter et Reconnecter épinglés en haut de la barre des sessions.</string>
     <string name="remote_pref_compact_bar">Barre distante compacte</string>
     <string name="remote_pref_compact_bar_hint">Utilise une barre sur une ligne pour laisser plus de place aux sessions.</string>
+    <string name="remote_pref_hide_bar">Masquer la barre distante</string>
+    <string name="remote_pref_hide_bar_hint">Masque la barre de connexion distante dans la barre latérale. Vous pouvez toujours déconnecter ou reconnecter depuis la pastille d\'état ou le menu.</string>
     <string name="remote_pref_confirm_disconnect">Confirmer avant la déconnexion</string>
     <string name="remote_pref_confirm_disconnect_hint">Demande confirmation avant de quitter le harness actuel. Désactivez pour déconnecter en un geste.</string>
     <string name="remote_section_connection_prefs">Connexion et arrière-plan</string>

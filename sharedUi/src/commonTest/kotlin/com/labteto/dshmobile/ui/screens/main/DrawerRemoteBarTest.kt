@@ -49,6 +49,14 @@ class DrawerRemoteBarTest {
     }
 
     @Test
+    fun `isRemoteBarVisible respects both showInSidebar and hidden preferences`() {
+        assertTrue(isRemoteBarVisible(RemoteBarPrefs(showInSidebar = true, hidden = false)))
+        assertFalse(isRemoteBarVisible(RemoteBarPrefs(showInSidebar = true, hidden = true)))
+        assertFalse(isRemoteBarVisible(RemoteBarPrefs(showInSidebar = false, hidden = false)))
+        assertFalse(isRemoteBarVisible(RemoteBarPrefs(showInSidebar = false, hidden = true)))
+    }
+
+    @Test
     fun `chooseRemoteActionRowLayout steps down from full to icon reconnect to stacked`() {
         assertEquals(
             RemoteActionRowLayout.Full,

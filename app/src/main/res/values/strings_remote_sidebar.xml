@@ -15,6 +15,8 @@
     <string name="remote_pref_pin_bar_hint">Keeps Disconnect and Reconnect pinned at the top of the sessions sidebar.</string>
     <string name="remote_pref_compact_bar">Compact remote bar</string>
     <string name="remote_pref_compact_bar_hint">Uses a single-row bar to leave more room for sessions.</string>
+    <string name="remote_pref_hide_bar">Hide remote bar</string>
+    <string name="remote_pref_hide_bar_hint">Hides the remote connection bar in the sidebar. You can still disconnect or reconnect from the status pill or overflow menu.</string>
     <string name="remote_pref_confirm_disconnect">Confirm before disconnecting</string>
     <string name="remote_pref_confirm_disconnect_hint">Ask before leaving the current harness. Turn off for one-tap disconnect.</string>
     <string name="remote_section_connection_prefs">Connection and background</string>
