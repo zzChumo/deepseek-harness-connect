@@ -490,15 +490,8 @@ internal fun DrawerRemoteSheet(
                         label = stringResource(R.string.remote_pref_compact_bar),
                         checked = settings.remoteBarCompact,
                         hint = stringResource(R.string.remote_pref_compact_bar_hint),
-                        enabled = settings.remoteBarInSidebar && !settings.remoteBarHidden,
+                        enabled = settings.remoteBarInSidebar,
                         onChange = { viewModel.set { it.copy(remoteBarCompact = !it.remoteBarCompact) } },
-                    )
-                    HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.remote_pref_hide_bar),
-                        checked = settings.remoteBarHidden,
-                        hint = stringResource(R.string.remote_pref_hide_bar_hint),
-                        onChange = { viewModel.set { it.copy(remoteBarHidden = !it.remoteBarHidden) } },
                     )
                     HorizontalDivider(color = colors.borderL1)
                     ToggleRow(

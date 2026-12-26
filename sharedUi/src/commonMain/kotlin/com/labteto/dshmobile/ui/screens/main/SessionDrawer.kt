@@ -129,7 +129,6 @@ interface SessionDrawerPrefs {
     val remoteBarPrefs: Flow<RemoteBarPrefs> get() = flowOf(RemoteBarPrefs())
     suspend fun setRemoteBarInSidebar(enabled: Boolean) {}
     suspend fun setRemoteBarCompact(compact: Boolean) {}
-    suspend fun setRemoteBarHidden(hidden: Boolean) {}
     suspend fun setConfirmDisconnect(confirm: Boolean) {}
 }
 
@@ -619,7 +618,7 @@ fun SessionDrawer(
                 onProjects = projects?.onOpen,
                 onAutomations = onOpenAutomations ?: {},
                 onRefresh = refresh::start,
-                onDisconnect = if (hasDisconnectAction && (!isRemoteBarVisible(remotePrefs) || connection.host == null)) requestDisconnect else null,
+                onDisconnect = if (hasDisconnectAction && (!remotePrefs.showInSidebar || connection.host == null)) requestDisconnect else null,
                 // With no room for the Sort button its three orders are in this menu instead.
                 sort = if (sortFolded) sort else null,
                 onSort = pickSort,
@@ -725,7 +724,7 @@ fun SessionDrawer(
             // Stays pinned above the scrollable session list whenever enabled so the most-needed
             // remote controls (especially Disconnect) never scroll out of reach.
             val activeHost = connection.host
-            if (isRemoteBarVisible(remotePrefs) && activeHost != null && hasDisconnectAction) {
+            if (remotePrefs.showInSidebar && activeHost != null && hasDisconnectAction) {
                 DrawerRemoteBar(
                     host = activeHost,
                     phase = connection.phase,

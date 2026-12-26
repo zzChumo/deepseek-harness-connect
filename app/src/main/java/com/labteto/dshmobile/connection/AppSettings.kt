@@ -141,8 +141,6 @@ data class AppSettings(
      * sessions. Short/landscape drawers use the compact form automatically.
      */
     val remoteBarCompact: Boolean = false,
-    /** Hide the sidebar remote connection bar completely. */
-    val remoteBarHidden: Boolean = false,
     /** Ask for confirmation before disconnecting from a harness; off enables instant one-tap disconnect. */
     val confirmDisconnect: Boolean = true,
 )
