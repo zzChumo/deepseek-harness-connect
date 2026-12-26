@@ -3,6 +3,22 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.0-Alpha] - 2026-12-26
+
+### Bug Fixes
+
+- **subagents**: Collapse expanded subagent card when tapped again ([`3b27cd49`](https://github.com/zzChumo/deepseek-harness-connect/commit/3b27cd49717f0abdceaebf6b2bcd493867496253))
+
+### CI & Packaging
+
+- Commit the regenerated changelog straight to dev instead of opening a PR ([`fe59417a`](https://github.com/zzChumo/deepseek-harness-connect/commit/fe59417a48699c00bd2afac265270f4ec2b68cbe))
+
+### Documentation
+
+- Describe the project as a desktop port and add Windows, Linux and Gradle badges ([`9ef9c5ba`](https://github.com/zzChumo/deepseek-harness-connect/commit/9ef9c5ba42081a23e7b197e6ba3ed4e60eab2a44))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`897e4c64`](https://github.com/zzChumo/deepseek-harness-connect/commit/897e4c64aebe25898690e61781d0069aa79374f4))
+- **changelog**: Note subagent collapse fix under Unreleased ([`72bd14aa`](https://github.com/zzChumo/deepseek-harness-connect/commit/72bd14aa5041a8a499eebb01995faff087bf1474))
+
 ## [0.26.1-Alpha] - 2026-12-24
 
 ### Features
