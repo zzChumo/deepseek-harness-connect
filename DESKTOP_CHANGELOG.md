@@ -3,6 +3,20 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.0-Pre_Release] - 2026-12-26
+
+### Features
+
+- **ui**: Add setting to hide sidebar remote bar ([`286aefbd`](https://github.com/zzChumo/deepseek-harness-connect/commit/286aefbd720809747a46cea05a6776f3cfde36b6))
+
+### Bug Fixes
+
+- **ui,desktop**: Clamp desktop sidebar drag to 275dp minimum without collapsing ([`0fb67c74`](https://github.com/zzChumo/deepseek-harness-connect/commit/0fb67c74d34cb373e25d0e4cdb030cc0efe48614))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`c7c64fe2`](https://github.com/zzChumo/deepseek-harness-connect/commit/c7c64fe29cb0a46c5c2b64ee2f65aad55bca8320))
+
 ## [0.27.0-Alpha] - 2026-12-26
 
 ### Bug Fixes
