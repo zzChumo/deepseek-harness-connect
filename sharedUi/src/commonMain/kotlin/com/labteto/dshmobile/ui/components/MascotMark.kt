@@ -11,11 +11,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
@@ -69,6 +67,7 @@ fun MascotMark(
     modifier: Modifier = Modifier,
     state: MascotState = MascotState.Idle,
     size: Dp = 48.dp,
+    animate: Boolean = true,
 ) {
     val colors = DsTheme.colors
     val tint = when (state) {
@@ -78,45 +77,49 @@ fun MascotMark(
         MascotState.Done -> colors.success
         MascotState.Offline -> colors.labelDimmed
     }
-    val transition = rememberInfiniteTransition(label = "mascot")
-    // 3.6s float, 1.4s breathe, 1.6s nudge — the kit's own periods.
-    val float by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Reverse),
-        label = "float",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.55f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
-        label = "breathe",
-    )
-    val sway by transition.animateFloat(
-        initialValue = -2f, targetValue = 2f,
-        animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "sway",
-    )
-    val idleAlpha = when (state) {
-        MascotState.Connecting -> breathe
-        MascotState.Working -> 1f
-        MascotState.Done -> 1f
-        MascotState.Offline -> 0.55f
-        MascotState.NeedsYou -> 1f
-        MascotState.Idle -> 1f
+    val floatState: State<Float>?
+    val breatheState: State<Float>?
+    val swayState: State<Float>?
+    val ringRotationState: State<Float>?
+    if (animate && (state == MascotState.Idle || state == MascotState.Working || state == MascotState.Connecting)) {
+        val transition = rememberInfiniteTransition(label = "mascot")
+        // 3.6s float, 1.4s breathe, 3.0s sway, 3.2s ring — instantiate only the animations
+        // used by [state] so settled/list marks do not spin unused 60fps transitions.
+        floatState = if (state == MascotState.Idle) {
+            transition.animateFloat(
+                initialValue = 0f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Reverse),
+                label = "float",
+            )
+        } else null
+        breatheState = if (state == MascotState.Connecting) {
+            transition.animateFloat(
+                initialValue = 0.55f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
+                label = "breathe",
+            )
+        } else null
+        swayState = if (state == MascotState.Working) {
+            transition.animateFloat(
+                initialValue = -2f, targetValue = 2f,
+                animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse),
+                label = "sway",
+            )
+        } else null
+        ringRotationState = if (state == MascotState.Connecting) {
+            transition.animateFloat(
+                initialValue = 0f, targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+                label = "ring",
+            )
+        } else null
+    } else {
+        floatState = null
+        breatheState = null
+        swayState = null
+        ringRotationState = null
     }
-    val rotation = when (state) {
-        MascotState.Working -> sway
-        MascotState.Connecting -> 0f
-        else -> 0f
-    }
-    val lift = when (state) {
-        MascotState.Idle -> (float - 0.5f) * 3f
-        else -> 0f
-    }
-    val ringRotation by transition.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
-        label = "ring",
-    )
+    val staticAlpha = if (state == MascotState.Offline) 0.55f else 1f
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -127,7 +130,7 @@ fun MascotMark(
                 val stroke = Stroke(width = 2.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx())))
                 drawArc(
                     color = tint.copy(alpha = 0.55f),
-                    startAngle = ringRotation,
+                    startAngle = ringRotationState?.value ?: 0f,
                     sweepAngle = 360f,
                     useCenter = false,
                     topLeft = Offset(stroke.width / 2f, stroke.width / 2f),
@@ -136,22 +139,21 @@ fun MascotMark(
                 )
             }
         }
+        // Read animated states inside graphicsLayer so frames update on the layer without
+        // recomposing MascotMark on every display tick.
         Image(
             painter = mascotPainter(),
             contentDescription = null,
             colorFilter = ColorFilter.tint(tint),
             modifier = Modifier
                 .size(size * 0.82f)
-                .alpha(idleAlpha)
-                .rotate(rotation)
-                .graphicsOffsetY(lift),
+                .graphicsLayer {
+                    alpha = breatheState?.value ?: staticAlpha
+                    rotationZ = swayState?.value ?: 0f
+                    translationY = floatState?.let { ((it.value - 0.5f) * 3f).dp.toPx() } ?: 0f
+                },
         )
     }
-}
-
-/** A translation-only offset for the mascot float, without pulling in layout. */
-private fun Modifier.graphicsOffsetY(dy: Float): Modifier = graphicsLayer {
-    translationY = dy.dp.toPx()
 }
 
 /**

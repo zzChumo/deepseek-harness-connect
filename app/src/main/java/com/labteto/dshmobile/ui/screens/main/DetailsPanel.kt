@@ -1510,9 +1510,11 @@ private fun SubagentsRow(subagents: List<SubagentListEntry>, onOpen: (String) ->
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
             ) {
+                val entryRunning = subagentRunning(entry)
                 MascotMark(
                     size = 22.dp,
-                    state = if (subagentRunning(entry)) MascotState.Working else MascotState.Idle,
+                    state = if (entryRunning) MascotState.Working else MascotState.Idle,
+                    animate = entryRunning,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(

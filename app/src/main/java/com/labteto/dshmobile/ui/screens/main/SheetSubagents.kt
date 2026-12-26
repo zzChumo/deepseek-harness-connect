@@ -263,6 +263,7 @@ private fun SubagentCard(
                         running -> MascotState.Working
                         else -> MascotState.Idle
                     },
+                    animate = running,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
