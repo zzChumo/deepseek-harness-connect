@@ -146,10 +146,9 @@ internal object WindowsNativeChrome {
     private val childHooks = ConcurrentHashMap<Long, ChildHook>()
     private val activeTouchPointers = ConcurrentHashMap.newKeySet<Int>()
     private val lastPostedHover = AtomicInteger(HTCLIENT)
-    private val hitTestPointBuf = ThreadLocal.withInitial { Memory(8) }
+    private val screenPointBuf = ThreadLocal.withInitial { Memory(8) }
     private val hitTestRectBuf = ThreadLocal.withInitial { Memory(16) }
     private val pointerTypeBuf = ThreadLocal.withInitial { Memory(4) }
-    private val touchPointBuf = ThreadLocal.withInitial { Memory(8) }
     private val monitorInfoBuf = ThreadLocal.withInitial { Memory(40) }
     private val trackMouseEventBuf = ThreadLocal.withInitial {
         Memory(if (Native.POINTER_SIZE == 8) 24L else 16L)
@@ -288,7 +287,7 @@ internal object WindowsNativeChrome {
 
             WM_NCLBUTTONDOWN -> {
                 val code = wParam.toInt()
-                if (code == HTMINBUTTON || code == HTMAXBUTTON || code == HTCLOSE) {
+                if (isCaptionButton(code)) {
                     pressedButton = code
                     return 0L
                 }
@@ -296,7 +295,7 @@ internal object WindowsNativeChrome {
 
             WM_NCLBUTTONUP -> {
                 val code = wParam.toInt()
-                if (code == HTMINBUTTON || code == HTMAXBUTTON || code == HTCLOSE) {
+                if (isCaptionButton(code)) {
                     val fire = pressedButton == code
                     pressedButton = 0
                     if (fire) perform(api, hwndArg, code)
@@ -353,57 +352,25 @@ internal object WindowsNativeChrome {
         return runCatching {
             when (msg) {
                 WM_POINTERDOWN -> {
-                    val typeBuf = pointerTypeBuf.get()
-                    typeBuf.setInt(0, 0)
-                    if (!api.GetPointerType(pointerId, typeBuf) || typeBuf.getInt(0) != PT_TOUCH) {
-                        return@runCatching false
-                    }
+                    val typeBuf = pointerTypeBuf.get().apply { setInt(0, 0) }
+                    val isTouch = api.GetPointerType(pointerId, typeBuf) && typeBuf.getInt(0) == PT_TOUCH
                     // Keep native titlebar/border touch drag and caption buttons intact.
-                    if (hitTest(api, parentHwnd, lParam) != HTCLIENT) {
-                        return@runCatching false
-                    }
-                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
-                    val handled = DesktopTouchBridge.dispatchTouch(
-                        window = frame,
-                        phase = TouchPhase.DOWN,
-                        pointerId = pointerId.toLong(),
-                        xPx = pt.first,
-                        yPx = pt.second,
-                    )
-                    if (handled) activeTouchPointers.add(pointerId)
-                    handled
+                    if (!isTouch || hitTest(api, parentHwnd, lParam) != HTCLIENT) return@runCatching false
+                    val (x, y) = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
+                    DesktopTouchBridge.dispatchTouch(frame, TouchPhase.DOWN, pointerId.toLong(), x.toFloat(), y.toFloat())
+                        .also { handled -> if (handled) activeTouchPointers.add(pointerId) }
                 }
-                WM_POINTERUPDATE -> {
-                    if (!activeTouchPointers.contains(pointerId)) return@runCatching false
-                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
-                    DesktopTouchBridge.dispatchTouch(
-                        window = frame,
-                        phase = TouchPhase.MOVE,
-                        pointerId = pointerId.toLong(),
-                        xPx = pt.first,
-                        yPx = pt.second,
-                    )
-                }
-                WM_POINTERUP -> {
-                    if (!activeTouchPointers.remove(pointerId)) return@runCatching false
-                    val pt = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
-                    DesktopTouchBridge.dispatchTouch(
-                        window = frame,
-                        phase = TouchPhase.UP,
-                        pointerId = pointerId.toLong(),
-                        xPx = pt.first,
-                        yPx = pt.second,
-                    )
+                WM_POINTERUPDATE, WM_POINTERUP -> {
+                    val isUp = msg == WM_POINTERUP
+                    val tracked = if (isUp) activeTouchPointers.remove(pointerId) else activeTouchPointers.contains(pointerId)
+                    if (!tracked) return@runCatching false
+                    val (x, y) = screenLParamToClient(api, parentHwnd, lParam) ?: return@runCatching false
+                    val phase = if (isUp) TouchPhase.UP else TouchPhase.MOVE
+                    DesktopTouchBridge.dispatchTouch(frame, phase, pointerId.toLong(), x.toFloat(), y.toFloat())
                 }
                 WM_POINTERCAPTURECHANGED -> {
                     if (activeTouchPointers.remove(pointerId)) {
-                        DesktopTouchBridge.dispatchTouch(
-                            window = frame,
-                            phase = TouchPhase.CANCEL,
-                            pointerId = pointerId.toLong(),
-                            xPx = 0f,
-                            yPx = 0f,
-                        )
+                        DesktopTouchBridge.dispatchTouch(frame, TouchPhase.CANCEL, pointerId.toLong(), 0f, 0f)
                     }
                     false
                 }
@@ -412,14 +379,25 @@ internal object WindowsNativeChrome {
         }.getOrDefault(false)
     }
 
-    private fun screenLParamToClient(api: User32Ex, parentHwnd: HWND, lParam: Long): Pair<Float, Float>? {
+    private fun isCaptionButton(code: Int): Boolean =
+        code == HTMINBUTTON || code == HTMAXBUTTON || code == HTCLOSE
+
+    private fun isPointerMessage(msg: Int): Boolean = when (msg) {
+        WM_POINTERDOWN, WM_POINTERUPDATE, WM_POINTERUP, WM_POINTERCAPTURECHANGED -> true
+        else -> false
+    }
+
+    private fun maximizeCommand(api: User32Ex, hwndArg: HWND): Long =
+        if (api.IsZoomed(hwndArg)) SC_RESTORE else SC_MAXIMIZE
+
+    private fun screenLParamToClient(api: User32Ex, parentHwnd: HWND, lParam: Long): Pair<Int, Int>? {
         val screenX = (lParam and 0xFFFFL).toShort().toInt()
         val screenY = ((lParam shr 16) and 0xFFFFL).toShort().toInt()
-        val ptBuf = touchPointBuf.get()
+        val ptBuf = screenPointBuf.get()
         ptBuf.setInt(0, screenX)
         ptBuf.setInt(4, screenY)
         if (!api.ScreenToClient(parentHwnd, ptBuf)) return null
-        return ptBuf.getInt(0).toFloat() to ptBuf.getInt(4).toFloat()
+        return ptBuf.getInt(0) to ptBuf.getInt(4)
     }
 
     private fun clampMaximizedRectToWorkArea(api: User32Ex, hwndArg: HWND, lParam: Long) {
@@ -457,30 +435,18 @@ internal object WindowsNativeChrome {
                 val origRef = java.util.concurrent.atomic.AtomicLong(origBefore)
                 val childProc = object : WndProc {
                     override fun callback(cHwnd: HWND, msg: Int, wParam: Long, lParam: Long): Long {
-                        if (msg == WM_NCHITTEST) {
-                            val parentCode = hitTest(api, parentHandle, lParam)
-                            if (parentCode != HTCLIENT) {
+                        when {
+                            msg == WM_NCHITTEST && hitTest(api, parentHandle, lParam) != HTCLIENT ->
                                 return HTTRANSPARENT.toLong()
-                            }
-                        } else if (msg == DesktopHorizontalWheel.WM_MOUSEHWHEEL) {
-                            DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
-                            return 0L
-                        } else if (
-                            msg == WM_POINTERDOWN ||
-                            msg == WM_POINTERUPDATE ||
-                            msg == WM_POINTERUP ||
-                            msg == WM_POINTERCAPTURECHANGED
-                        ) {
-                            if (handlePointerMessage(api, parentHandle, msg, wParam, lParam)) {
+                            msg == DesktopHorizontalWheel.WM_MOUSEHWHEEL -> {
+                                DesktopHorizontalWheel.dispatchWindowsHorizontalWheel(frameRef, wParam, lParam)
                                 return 0L
                             }
+                            isPointerMessage(msg) && handlePointerMessage(api, parentHandle, msg, wParam, lParam) ->
+                                return 0L
                         }
                         val targetProc = origRef.get()
-                        return if (targetProc != 0L) {
-                            api.CallWindowProcW(targetProc, cHwnd, msg, wParam, lParam)
-                        } else {
-                            0L
-                        }
+                        return if (targetProc != 0L) api.CallWindowProcW(targetProc, cHwnd, msg, wParam, lParam) else 0L
                     }
                 }
                 val ptr = Pointer.nativeValue(CallbackReference.getFunctionPointer(childProc))
@@ -526,14 +492,7 @@ internal object WindowsNativeChrome {
     private fun hitTest(api: User32Ex, parentHwnd: HWND, lParam: Long): Int {
         if (!rects.isValid()) return HTCLIENT
         runCatching {
-            val screenX = (lParam and 0xFFFFL).toShort().toInt()
-            val screenY = ((lParam shr 16) and 0xFFFFL).toShort().toInt()
-            val point = hitTestPointBuf.get()
-            point.setInt(0, screenX)
-            point.setInt(4, screenY)
-            if (!api.ScreenToClient(parentHwnd, point)) return HTCLIENT
-            val clientX = point.getInt(0)
-            val clientY = point.getInt(4)
+            val (clientX, clientY) = screenLParamToClient(api, parentHwnd, lParam) ?: return HTCLIENT
 
             val clientRect = hitTestRectBuf.get()
             if (!api.GetClientRect(parentHwnd, clientRect)) return HTCLIENT
@@ -550,13 +509,12 @@ internal object WindowsNativeChrome {
             val border = if (zoomed) 0 else (6.0 / scale).toInt().coerceIn(5, 12)
 
             // 1. Caption buttons first (so top-right Close/Max/Min are easy to hit even at y=0).
-            val close = rects.close
-            val maximize = rects.maximize
-            val minimize = rects.minimize
             if (cy in 0 until rects.captionHeight) {
-                if (close != null && close.contains(cx, cy)) return HTCLOSE
-                if (maximize != null && maximize.contains(cx, cy)) return HTMAXBUTTON
-                if (minimize != null && minimize.contains(cx, cy)) return HTMINBUTTON
+                when {
+                    rects.close?.contains(cx, cy) == true -> return HTCLOSE
+                    rects.maximize?.contains(cx, cy) == true -> return HTMAXBUTTON
+                    rects.minimize?.contains(cx, cy) == true -> return HTMINBUTTON
+                }
             }
 
             // 2. Native resize borders when not maximised.
@@ -630,8 +588,7 @@ internal object WindowsNativeChrome {
         val api = user32 ?: return false
         val handle = hwnd ?: return false
         return runCatching {
-            val cmd = if (api.IsZoomed(handle)) SC_RESTORE else SC_MAXIMIZE
-            api.PostMessageW(handle, WM_SYSCOMMAND, cmd, 0L)
+            api.PostMessageW(handle, WM_SYSCOMMAND, maximizeCommand(api, handle), 0L)
             true
         }.getOrDefault(false)
     }
@@ -645,14 +602,13 @@ internal object WindowsNativeChrome {
 
     private fun perform(api: User32Ex, hwndArg: HWND, code: Int) {
         runCatching {
-            when (code) {
-                HTMINBUTTON -> api.PostMessageW(hwndArg, WM_SYSCOMMAND, SC_MINIMIZE, 0L)
-                HTMAXBUTTON -> {
-                    val cmd = if (api.IsZoomed(hwndArg)) SC_RESTORE else SC_MAXIMIZE
-                    api.PostMessageW(hwndArg, WM_SYSCOMMAND, cmd, 0L)
-                }
-                HTCLOSE -> api.PostMessageW(hwndArg, WM_SYSCOMMAND, SC_CLOSE, 0L)
+            val cmd = when (code) {
+                HTMINBUTTON -> SC_MINIMIZE
+                HTMAXBUTTON -> maximizeCommand(api, hwndArg)
+                HTCLOSE -> SC_CLOSE
+                else -> return
             }
+            api.PostMessageW(hwndArg, WM_SYSCOMMAND, cmd, 0L)
         }.onFailure {
             DesktopRuntime.logEvent("native chrome: action failed ${it.message}")
         }

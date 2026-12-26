@@ -34,6 +34,7 @@ import com.labteto.dshmobile.ui.components.DisclosureRow
 import com.labteto.dshmobile.ui.components.DsCard
 import com.labteto.dshmobile.ui.components.DsPill
 import com.labteto.dshmobile.ui.components.DsTextAction
+import com.labteto.dshmobile.ui.components.InlineFlowRow
 import com.labteto.dshmobile.ui.components.rememberCopier
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
@@ -181,9 +182,9 @@ private fun EntryCard(index: Int, row: PresetEntry) {
     var expanded by remember(row.text) { mutableStateOf(false) }
     val title = row.id ?: row.module ?: stringResource(R.string.preset_comp_entry_unnamed, index + 1)
     DsCard(verticalArrangement = Arrangement.spacedBy(DsSpacing.xsmall)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
-            verticalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
+        InlineFlowRow(
+            horizontalSpacing = DsSpacing.xsmall,
+            verticalSpacing = DsSpacing.xsmall,
         ) {
             Text(
                 technicalDisplay(title),
@@ -235,10 +236,7 @@ private fun YamlBlock(text: String, modifier: Modifier = Modifier) {
     val shown = if (showAll) text else clipPreview(text)
     val clipped = !showAll && shown.length != text.length
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-        ) {
+        InlineFlowRow(modifier = Modifier.fillMaxWidth()) {
             DsTextAction(stringResource(R.string.common_copy), onClick = { copy(text) })
             if (clipped) {
                 DsTextAction(stringResource(R.string.work_steps_show_all), onClick = { showAll = true })

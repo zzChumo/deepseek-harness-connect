@@ -46,6 +46,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.core.session.AssistantMessageNode
@@ -428,7 +429,7 @@ fun ChatTranscript(
     }) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().clipToBounds(),
         contentPadding = PaddingValues(
             start = 16.dp + gutter,
             top = 10.dp + topInset,
@@ -482,9 +483,15 @@ fun ChatTranscript(
                 // so the list would fade it in from nothing: every finished reply flashed to a
                 // ghost of itself and back. Its text has been on screen the whole time, so assistant
                 // rows take no arrival animation at all.
+                //
+                // Fade-out is disabled as well: when a finished turn folds its tool rows into a
+                // ProcessRow or ToolGroupRow, Compose's LazyLayoutItemAnimator keeps removed item
+                // layers in `disappearingItems` and paints them behind surviving rows and outside
+                // scrollableArea()'s clip, leaving stale tool rows bleeding over the top bar and
+                // peeking through gaps between cards.
                 val arrival = when {
                     streaming || node is AssistantMessageNode -> Modifier
-                    else -> Modifier.animateItem(placementSpec = null)
+                    else -> Modifier.animateItem(placementSpec = null, fadeOutSpec = null)
                 }
                 Column(arrival) {
                     when (row) {

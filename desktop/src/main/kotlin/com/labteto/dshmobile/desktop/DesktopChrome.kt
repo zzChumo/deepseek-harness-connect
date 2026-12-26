@@ -97,34 +97,41 @@ internal fun WindowChrome(
         val isWindows = JnaPlatform.isWindows()
         val isLinux = JnaPlatform.isLinux()
         var nativeChromeInstalled by remember { mutableStateOf(false) }
-        var maximized by remember {
-            mutableStateOf(window.extendedState and Frame.MAXIMIZED_BOTH != 0)
-        }
+        var maximized by remember { mutableStateOf(window.isExtendedMaximized()) }
         var normalBounds by remember { mutableStateOf<Rectangle?>(null) }
         val nativeHoverCode = remember { mutableIntStateOf(WindowsNativeChrome.HTCLIENT) }
         val captionHeight = 42.dp
 
         fun applyLinuxUnmaximize(target: Rectangle) {
             maximized = false
-            runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+            runCatching { window.clearExtendedMaximized() }
             LinuxX11WindowMoveResize.setMaximized(window, false)
             runCatching { window.bounds = target }
             // GNOME/Mutter processes _NET_WM_STATE_REMOVE asynchronously over XWayland and can
             // ignore an XMoveResizeWindow sent in the same frame; re-apply once Mutter finishes.
-            val timer = javax.swing.Timer(90) {
+            javax.swing.Timer(90) {
                 if (!maximized) {
                     val work = WindowBounds.currentWorkArea(window)
-                    val stillFull = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
-                        (window.width >= work.width - 8 && window.height >= work.height - 8)
-                    if (stillFull) {
-                        runCatching { window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv() }
+                    if (window.isExtendedMaximized() || window.isFullWorkArea(work)) {
+                        runCatching { window.clearExtendedMaximized() }
                         LinuxX11WindowMoveResize.setMaximized(window, false)
                         runCatching { window.bounds = target }
                     }
                 }
+            }.apply {
+                isRepeats = false
+                start()
             }
-            timer.isRepeats = false
-            timer.start()
+        }
+
+        fun unmaximize(target: Rectangle) {
+            if (isLinux) {
+                applyLinuxUnmaximize(target)
+            } else {
+                window.clearExtendedMaximized()
+                window.bounds = target
+                maximized = false
+            }
         }
 
         fun toggleMaximize() {
@@ -133,8 +140,8 @@ internal fun WindowChrome(
             if (isWindows && WindowsNativeChrome.toggleMaximize()) return
             val work = WindowBounds.currentWorkArea(window)
             val currentlyMaximized = maximized ||
-                (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
-                (isLinux && window.width >= work.width - 8 && window.height >= work.height - 8)
+                window.isExtendedMaximized() ||
+                (isLinux && window.isFullWorkArea(work))
             if (!currentlyMaximized) {
                 val b = window.bounds
                 if (WindowBounds.isReasonableWindowedBounds(b, work)) {
@@ -150,14 +157,7 @@ internal fun WindowChrome(
                     window.bounds = work
                 }
             } else {
-                val target = WindowBounds.safeRestoredBounds(normalBounds, work)
-                if (isLinux) {
-                    applyLinuxUnmaximize(target)
-                } else {
-                    window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
-                    window.bounds = target
-                    maximized = false
-                }
+                unmaximize(WindowBounds.safeRestoredBounds(normalBounds, work))
             }
         }
 
@@ -165,7 +165,7 @@ internal fun WindowChrome(
         // restored window keeps the pointer over roughly the same relative spot on the caption,
         // the maximise glyph flips back to maximise, and the drag continues from there.
         fun restoreForDrag(pointerX: Int, pointerY: Int) {
-            if (!maximized && (window.extendedState and Frame.MAXIMIZED_BOTH == 0)) return
+            if (!maximized && !window.isExtendedMaximized()) return
             if (isWindows && WindowsNativeChrome.isMaximized()) {
                 WindowsNativeChrome.toggleMaximize()
             }
@@ -180,14 +180,7 @@ internal fun WindowChrome(
                 restored.width,
                 restored.height,
             )
-            val target = Rectangle(placed.x, placed.y, restored.width, restored.height)
-            if (isLinux) {
-                applyLinuxUnmaximize(target)
-            } else {
-                window.extendedState = window.extendedState and Frame.MAXIMIZED_BOTH.inv()
-                window.bounds = target
-                maximized = false
-            }
+            unmaximize(Rectangle(placed.x, placed.y, restored.width, restored.height))
         }
 
         // An undecorated window can end up without AWT keyboard focus, and a text field that has
@@ -223,8 +216,7 @@ internal fun WindowChrome(
                 private fun syncBounds() {
                     if (isWindows) WindowsNativeChrome.ensureHook(forceEnumChildren = false)
                     val work = WindowBounds.currentWorkArea(window)
-                    val extMax = (window.extendedState and Frame.MAXIMIZED_BOTH != 0) ||
-                        (isWindows && WindowsNativeChrome.isMaximized())
+                    val extMax = window.isExtendedMaximized() || (isWindows && WindowsNativeChrome.isMaximized())
                     if (extMax) {
                         maximized = true
                     } else {
@@ -269,8 +261,7 @@ internal fun WindowChrome(
             while (true) {
                 kotlinx.coroutines.delay(2_000)
                 WindowsNativeChrome.ensureHook(forceEnumChildren = false)
-                val nativeMaximized = WindowsNativeChrome.isMaximized() ||
-                    (window.extendedState and Frame.MAXIMIZED_BOTH != 0)
+                val nativeMaximized = WindowsNativeChrome.isMaximized() || window.isExtendedMaximized()
                 if (nativeMaximized != maximized) maximized = nativeMaximized
             }
         }
@@ -471,19 +462,12 @@ private fun CaptionBar(
             .pointerInput(window) {
                 detectTapGestures(onDoubleTap = { currentOnToggleMaximize() })
             }
-            .then(
-                if (nativeChrome) {
-                    // Windows: report the caption strip's pixel size for the hit-test hook.
-                    Modifier.onGloballyPositioned { coordinates ->
-                        WindowsNativeChrome.updateCaptionSize(
-                            coordinates.size.width,
-                            coordinates.size.height,
-                        )
-                    }
-                } else {
-                    Modifier
+            // Windows: report the caption strip's pixel size for the hit-test hook.
+            .thenIf(nativeChrome) {
+                onGloballyPositioned { coordinates ->
+                    WindowsNativeChrome.updateCaptionSize(coordinates.size.width, coordinates.size.height)
                 }
-            )
+            }
             // Windows 11 rounds the window itself (`DWMWCP_ROUND`, 8 effective pixels). A caption
             // button sitting flush with the right edge has its hover highlight sliced by that mask:
             // the close key's corners then read as a second, larger arc that is also cut flat,
@@ -567,24 +551,20 @@ private fun CaptionButton(
             .pointerInput(interaction) {
                 detectTapGestures(onTap = { currentOnClick() })
             }
-            .then(
-                if (nativeChrome) {
-                    Modifier.onGloballyPositioned { coordinates ->
-                        val bounds = coordinates.boundsInWindow()
-                        WindowsNativeChrome.updateButtonRect(
-                            hitCode,
-                            java.awt.Rectangle(
-                                bounds.left.toInt(),
-                                bounds.top.toInt(),
-                                bounds.width.toInt(),
-                                bounds.height.toInt(),
-                            ),
-                        )
-                    }
-                } else {
-                    Modifier
+            .thenIf(nativeChrome) {
+                onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInWindow()
+                    WindowsNativeChrome.updateButtonRect(
+                        hitCode,
+                        Rectangle(
+                            bounds.left.toInt(),
+                            bounds.top.toInt(),
+                            bounds.width.toInt(),
+                            bounds.height.toInt(),
+                        ),
+                    )
                 }
-            )
+            }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -603,7 +583,6 @@ private fun CaptionIcon(glyph: CaptionGlyph, color: Color) {
         val side = 10f * unit
         val right = left + side
         val bottom = top + side
-        val midX = left + side / 2f
         val midY = top + side / 2f
         when (glyph) {
             CaptionGlyph.Minimize -> drawLine(
@@ -641,3 +620,16 @@ private fun CaptionIcon(glyph: CaptionGlyph, color: Color) {
         }
     }
 }
+
+private fun ComposeWindow.isExtendedMaximized(): Boolean =
+    extendedState and Frame.MAXIMIZED_BOTH != 0
+
+private fun ComposeWindow.clearExtendedMaximized() {
+    extendedState = extendedState and Frame.MAXIMIZED_BOTH.inv()
+}
+
+private fun ComposeWindow.isFullWorkArea(work: Rectangle): Boolean =
+    width >= work.width - 8 && height >= work.height - 8
+
+private inline fun Modifier.thenIf(condition: Boolean, block: Modifier.() -> Modifier): Modifier =
+    if (condition) block() else this

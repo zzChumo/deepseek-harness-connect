@@ -6,18 +6,21 @@
   将你手机上的<a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>连接至桌面端（别问我为什么会把这玩意儿部署在手机上）。
 </p>
 <p align="center">
-  本项目为<a href="https://github.com/sorsama/deepseek-harness-mobile">上游项目</a>的Windows移植实现。
+  本项目为<a href="https://github.com/sorsama/deepseek-harness-mobile">上游项目</a>的桌面端移植实现。
 </p>
 
 <p align="center">
   Connect the <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> on your phone to your desktop (don't ask me why I deployed this thing on a phone).
 </p>
 <p align="center">
-  This project is a Windows port of the <a href="https://github.com/sorsama/deepseek-harness-mobile">upstream project</a>.
+  This project is a desktop port of the <a href="https://github.com/sorsama/deepseek-harness-mobile">upstream project</a>.
 </p>
 
 <p align="center">
     <a href="https://kotlinlang.org/" target="_blank"><img src="https://img.shields.io/badge/Kotlin-7f52ff.svg?logo=kotlin&logoColor=white&style=for-the-badge" alt="Kotlin"/></a>
+    <a href="https://www.microsoft.com/windows/" target="_blank"><img src="https://img.shields.io/badge/Windows-0078D4.svg?logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTAsMEgxMS4zNzdWMTEuMzcySDBaTTEyLjYyMywwSDI0VjExLjM3MkgxMi42MjNaTTAsMTIuNjIzSDExLjM3N1YyNEgwWm0xMi42MjMsMEgyNFYyNEgxMi42MjMiLz48L3N2Zz4%3D&style=for-the-badge" alt="Windows"/></a>
+    <a href="https://www.kernel.org/" target="_blank"><img src="https://img.shields.io/badge/Linux-FCC624.svg?logo=linux&logoColor=black&style=for-the-badge" alt="Linux"/></a>
+    <a href="https://gradle.org/" target="_blank"><img src="https://img.shields.io/badge/Gradle-02303A.svg?logo=gradle&logoColor=white&style=for-the-badge" alt="Gradle"/></a>
   <!--<a href="https://dshm.zyphite.com"><img alt="Website" src="https://img.shields.io/badge/website-dshm.zyphite.com-4176E6?style=flat-square"></a>
   <a href="https://discord.gg/KNQSuDfhYv"><img alt="Discord" src="https://img.shields.io/badge/Discord-join%20the%20chat-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://github.com/sponsors/sorsama"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white"></a>

@@ -3,6 +3,84 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.0-Pre_Release] - 2026-12-26
+
+### Features
+
+- **ui**: Add setting to hide sidebar remote bar ([`286aefbd`](https://github.com/zzChumo/deepseek-harness-connect/commit/286aefbd720809747a46cea05a6776f3cfde36b6))
+
+### Bug Fixes
+
+- **ui,desktop**: Clamp desktop sidebar drag to 275dp minimum without collapsing ([`0fb67c74`](https://github.com/zzChumo/deepseek-harness-connect/commit/0fb67c74d34cb373e25d0e4cdb030cc0efe48614))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`c7c64fe2`](https://github.com/zzChumo/deepseek-harness-connect/commit/c7c64fe29cb0a46c5c2b64ee2f65aad55bca8320))
+
+## [0.27.0-Alpha] - 2026-12-26
+
+### Bug Fixes
+
+- **subagents**: Collapse expanded subagent card when tapped again ([`3b27cd49`](https://github.com/zzChumo/deepseek-harness-connect/commit/3b27cd49717f0abdceaebf6b2bcd493867496253))
+
+### CI & Packaging
+
+- Commit the regenerated changelog straight to dev instead of opening a PR ([`fe59417a`](https://github.com/zzChumo/deepseek-harness-connect/commit/fe59417a48699c00bd2afac265270f4ec2b68cbe))
+
+### Documentation
+
+- Describe the project as a desktop port and add Windows, Linux and Gradle badges ([`9ef9c5ba`](https://github.com/zzChumo/deepseek-harness-connect/commit/9ef9c5ba42081a23e7b197e6ba3ed4e60eab2a44))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`897e4c64`](https://github.com/zzChumo/deepseek-harness-connect/commit/897e4c64aebe25898690e61781d0069aa79374f4))
+- **changelog**: Note subagent collapse fix under Unreleased ([`72bd14aa`](https://github.com/zzChumo/deepseek-harness-connect/commit/72bd14aa5041a8a499eebb01995faff087bf1474))
+
+## [0.26.1-Alpha] - 2026-12-24
+
+### Features
+
+- **ui,desktop**: Set desktop sidebar min width to 275dp and ew-resize cursor ([`b57b82dd`](https://github.com/zzChumo/deepseek-harness-connect/commit/b57b82dd27f55aa4a071b183b3428d58edcc0262))
+
+### Bug Fixes
+
+- **ui**: Vertically align inline action rows and unify compact action typography ([`ad65574d`](https://github.com/zzChumo/deepseek-harness-connect/commit/ad65574da7b0f0b49c36d6d24a0370fb5136629a))
+- **ui**: Disable transcript item fade-out and clip LazyColumn bounds ([`fe34537b`](https://github.com/zzChumo/deepseek-harness-connect/commit/fe34537b0799552d8741752d0f34934899779add))
+- **subagents**: Collapse expanded subagent card when tapped again ([`f0462f90`](https://github.com/zzChumo/deepseek-harness-connect/commit/f0462f90cc673b6e791c292ed8a933582ed743d9))
+
+### Refactoring
+
+- **desktop**: Simplify chrome, touch, focus, speech, and runtime control flow ([`c85b4944`](https://github.com/zzChumo/deepseek-harness-connect/commit/c85b49448e55d0cdccab53a5655a52d43323d51a))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`c03498d2`](https://github.com/zzChumo/deepseek-harness-connect/commit/c03498d2af8d0c6e8465b2fcdb456c2ba755bf79))
+
+## [0.26.0-Release] - 2026-12-18
+
+### Features
+
+- **desktop**: Enable GitHub release update check against downstream repo ([`b445f137`](https://github.com/zzChumo/deepseek-harness-connect/commit/b445f137ae8c7aa2030a9dc5e67c95cf2313326f))
+
+## [0.26.0-Alpha] - 2026-12-18
+
+### Features
+
+- **theme**: Add optional festive composer themes with Settings toggle ([`1ce2ee3a`](https://github.com/zzChumo/deepseek-harness-connect/commit/1ce2ee3ac01c87a17d200a64ee13aea27a857ddc))
+
+### Bug Fixes
+
+- **desktop**: Lower minimum window width on Windows to 720 ([`02d71121`](https://github.com/zzChumo/deepseek-harness-connect/commit/02d7112117e49d01936359d956da91241ffadc42))
+- **preview**: Pass resolvedPath on directory handoff and avoid double-prefixing ([`2e4408bb`](https://github.com/zzChumo/deepseek-harness-connect/commit/2e4408bbd2ab49fd847f61d001c32d0fab77b915))
+- **preview**: Resolve a relative link against the session's working directory ([`b77e50c3`](https://github.com/zzChumo/deepseek-harness-connect/commit/b77e50c39c058a6d646ffc36d22b49feeececd2b))
+- **desktop**: Enable terminal text selection with Ctrl+Shift+C/V shortcuts ([`c7e11c5a`](https://github.com/zzChumo/deepseek-harness-connect/commit/c7e11c5aeefb7f2cc6010fbb423c42a1e3f6b34a))
+
+### Testing
+
+- **preview**: Cover the working-directory retry and wire the new seam ([`79f2a157`](https://github.com/zzChumo/deepseek-harness-connect/commit/79f2a157f9407ddc62a7e63ab56a3b83a3eb4fcb))
+
+### Documentation
+
+- **changelog**: Note the working-directory fix under Unreleased ([`15a05452`](https://github.com/zzChumo/deepseek-harness-connect/commit/15a054525c1498bd732c8c21e7fd0109a5a60f3e))
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`1d08025b`](https://github.com/zzChumo/deepseek-harness-connect/commit/1d08025bf366603f9abb841fca0e9735b4f01fbb))
+
 ## [0.25.3-Release] - 2026-12-13
 
 ### Documentation

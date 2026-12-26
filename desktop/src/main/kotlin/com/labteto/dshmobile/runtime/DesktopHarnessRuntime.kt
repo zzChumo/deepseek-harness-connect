@@ -152,8 +152,7 @@ class DesktopHarnessRuntime(
                 startInternal(port, record)
             } catch (_: CancellationException) {
                 logBuffer.append("---- set-up cancelled")
-                val rec = installed
-                _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
+                _runtime.value = idleState()
             } finally {
                 _settingUp.value = false
             }
@@ -269,26 +268,21 @@ class DesktopHarnessRuntime(
                     installed = record,
                 )
             }
-            is HarnessProcess.Outcome.Exited -> {
-                logBuffer.append("---- exited before ready (code=${outcome.code})")
-                _runtime.value = RuntimeState.Failed(
-                    RuntimeFailure.ExitedBeforeReady(outcome.code, outcome.tail.takeLast(4000)),
-                    record,
-                )
-            }
-            is HarnessProcess.Outcome.TimedOut -> {
-                logBuffer.append("---- timed out waiting for readiness line")
-                _runtime.value = RuntimeState.Failed(
-                    RuntimeFailure.ReadyTimeout(outcome.tail.takeLast(4000)),
-                    record,
-                )
-            }
-            is HarnessProcess.Outcome.LaunchFailed -> {
-                logBuffer.append("---- launch failed: ${outcome.detail}")
-                _runtime.value = RuntimeState.Failed(
-                    RuntimeFailure.LaunchFailed(outcome.detail),
-                    record,
-                )
+            else -> {
+                val (reason, failure) = when (outcome) {
+                    is HarnessProcess.Outcome.Exited ->
+                        "exited before ready (code=${outcome.code})" to
+                            RuntimeFailure.ExitedBeforeReady(outcome.code, outcome.tail.takeLast(4000))
+                    is HarnessProcess.Outcome.TimedOut ->
+                        "timed out waiting for readiness line" to
+                            RuntimeFailure.ReadyTimeout(outcome.tail.takeLast(4000))
+                    is HarnessProcess.Outcome.LaunchFailed ->
+                        "launch failed: ${outcome.detail}" to
+                            RuntimeFailure.LaunchFailed(outcome.detail)
+                    is HarnessProcess.Outcome.Ready -> error("unreachable")
+                }
+                logBuffer.append("---- $reason")
+                _runtime.value = RuntimeState.Failed(failure, record)
             }
         }
     }
@@ -316,7 +310,7 @@ class DesktopHarnessRuntime(
         adoptedHandle = null
         instanceStore.clearAll()
         _settingUp.value = false
-        _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
+        _runtime.value = idleState(record)
     }
 
     override fun restart() {
@@ -330,16 +324,17 @@ class DesktopHarnessRuntime(
 
     fun cancelSetUp() {
         _settingUp.value = false
-        val record = installed
-        _runtime.value = if (record != null) RuntimeState.Stopped(record) else RuntimeState.NotInstalled
+        _runtime.value = idleState()
         launchExclusive {
             provisioningProcess = null
             process = null
             _settingUp.value = false
-            val rec = installed
-            _runtime.value = if (rec != null) RuntimeState.Stopped(rec) else RuntimeState.NotInstalled
+            _runtime.value = idleState()
         }
     }
+
+    private fun idleState(record: InstalledRuntime? = installed): RuntimeState =
+        record?.let(RuntimeState::Stopped) ?: RuntimeState.NotInstalled
 
     fun uninstall(keepUserData: Boolean): Boolean {
         launchExclusive {

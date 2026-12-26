@@ -70,6 +70,7 @@ import com.labteto.dshmobile.core.markdown.highlightCode
 import com.labteto.dshmobile.core.markdown.isHighlighted
 import com.labteto.dshmobile.ui.theme.DsColors
 import com.labteto.dshmobile.ui.theme.DsShapes
+import com.labteto.dshmobile.ui.theme.DsSizes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -321,14 +322,18 @@ fun SideScroll(
     ) { content() }
 }
 
-/** The "Wrap lines" switch of a block's action row: a 48dp target, and a check when it is on. */
+/** The "Wrap lines" switch of a block's action row: centered compact target, and a check when it is on. */
 @Composable
-fun WrapToggle(state: CodeWrapState, modifier: Modifier = Modifier) {
+fun WrapToggle(
+    state: CodeWrapState,
+    modifier: Modifier = Modifier,
+    minHeight: Dp = DsSizes.inlineAction,
+) {
     val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
     Row(
         modifier = modifier
-            .heightIn(min = DsSpacing.touchTarget)
+            .heightIn(min = minHeight)
             .clip(DsShapes.pill)
             .toggleable(value = state.wrapped, role = Role.Switch) {
                 haptics.tap()
@@ -340,7 +345,7 @@ fun WrapToggle(state: CodeWrapState, modifier: Modifier = Modifier) {
     ) {
         Text(
             stringResource(Res.string.code_wrap),
-            style = DsType.small13Strong,
+            style = DsType.xsmall12Strong,
             color = colors.accent,
         )
         // The state is a shape, not only a colour: the check is there or it is not.

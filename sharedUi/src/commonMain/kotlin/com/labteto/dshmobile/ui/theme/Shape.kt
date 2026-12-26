@@ -125,6 +125,9 @@ object DsSizes {
     /** Inline button inside a row or card. */
     val buttonCompact = 36.dp
 
+    /** Inline text action or toggle inside a compact header/action bar (e.g. Copy, Wrap lines). */
+    val inlineAction = 32.dp
+
     /** Filter chip and tab button: drawn at 36dp, hit area 48dp. */
     val chip = 36.dp
 

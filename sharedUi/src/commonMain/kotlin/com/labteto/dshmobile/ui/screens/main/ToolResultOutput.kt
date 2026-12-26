@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -30,6 +29,7 @@ import com.labteto.dshmobile.core.session.readToolResult
 import com.labteto.dshmobile.ui.components.CodeText
 import com.labteto.dshmobile.ui.components.DisclosureRow
 import com.labteto.dshmobile.ui.components.DsProgress
+import com.labteto.dshmobile.ui.components.InlineFlowRow
 import com.labteto.dshmobile.ui.components.OutputViewerDialog
 import com.labteto.dshmobile.ui.components.WrapToggle
 import com.labteto.dshmobile.ui.components.hasLongLine
@@ -95,18 +95,13 @@ fun ToolResultOutput(
     val wrap = rememberCodeWrap(blockId)
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny)) {
         // Wraps rather than clips, for a long label in some of the app's languages.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-        ) {
+        InlineFlowRow(modifier = Modifier.fillMaxWidth()) {
             if (label != null) {
-                // The actions' text sits at the top of their 32dp tap area; 2dp lines the caption's
-                // middle up with theirs.
                 Text(
                     label,
-                    style = DsType.caption11,
+                    style = DsType.xsmall12,
                     color = colors.labelCaption,
-                    modifier = Modifier.padding(top = 2.dp, end = DsSpacing.tiny),
+                    modifier = Modifier.padding(end = DsSpacing.tiny),
                 )
             }
             JsonAction(stringResource(Res.string.common_copy)) { copy(full) }
@@ -157,16 +152,11 @@ internal const val HUGE_RESULT_CHARS = 200_000
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClippedNote(onShowAll: () -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-        verticalArrangement = Arrangement.Center,
-    ) {
+    InlineFlowRow(modifier = Modifier.fillMaxWidth()) {
         Text(
             stringResource(Res.string.work_steps_clipped),
-            style = DsType.caption11,
+            style = DsType.xsmall12,
             color = DsTheme.colors.labelCaption,
-            modifier = Modifier.padding(top = 2.dp),
         )
         JsonAction(stringResource(Res.string.work_steps_show_all), onShowAll)
     }
@@ -189,4 +179,3 @@ fun ToolResultOutputRow(
         ToolResultOutput(content, Modifier.padding(start = DsSpacing.medium), blockId = blockId, viewerTitle = viewerTitle)
     }
 }
-

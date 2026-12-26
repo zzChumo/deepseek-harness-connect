@@ -5,7 +5,59 @@ All notable changes to DSH Mobile are documented here. Format based on
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-25
+
+### Added
+
+- **One-tap Sign in to DeepSeek for the in-app harness.** The built-in harness on this phone (and
+  loopback harnesses) now offers direct **Sign in to DeepSeek** buttons on the Connect card, setup
+  wizard completion screen, built-in harness Manage page, sidebar Remote Control sheet, Models and
+  API keys screen, and in-chat setup prompts, matching the desktop app. Signing in starts browser
+  authentication immediately, survives route transitions, and automatically selects the first
+  DeepSeek Account model via `models/initializeDefaultModel` (falling back to
+  `session/initializeDefaultModel` on Harness 0.2.x) when no API key is configured.
+- **DeepSeek Harness 0.3 provider, model, and settings parity.** Supports the full custom provider
+  lifecycle across OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, and Google Gemini
+  — including model discovery, credentials, custom model editing, capacities, modalities, reasoning
+  efforts, retry configuration, native/keyless auth handling, and new-chat defaults with stale-default
+  cleanup on deletion. Also adds separate Web search/fetch provider selection (`web/listProviders`)
+  with localized billing controls, Subagent `defaultModel` selection, default Permissions preset
+  settings, default Agent presets settings, and nested object / nullable union editing in generic
+  harness settings.
+
+### Changed
+
+- **Redesigned Models and API keys screen.** Rebuilt the provider directory, default model summary
+  card and picker, and focused provider editor with provider monogram badges, clearer readiness
+  indicators, collapsible endpoint and retry disclosures, protocol selection, and a sticky bottom
+  Save bar that stays reachable while the keyboard is open.
+- **Reorganized sidebar Remote Control bar and sheet.** Tapping the host pill opens a Remote
+  Control sheet ordered by priority: sticky **Disconnect** and **Reconnect** controls, direct
+  shortcuts to Models & API keys, DeepSeek Account, Harness settings, and App settings, quick
+  switching between remembered harnesses, Built-in / Termux harness quick controls, and live
+  sidebar and connection preferences.
+- **Distinct label for debug installs.** Debug APKs now display as **DSH Mobile Debug** so debug
+  and release builds can be told apart side by side on the same device.
+
+### Fixed
+
+- **Direct connections work again against DeepSeek Harness 0.3.** Harness 0.3 moved the desktop
+  file-opener calls from `session/canOpenWorkspacePath` and `session/openWorkspacePath` to
+  `desktopFiles/canOpen` and `desktopFiles/open`, answering HTTP 404 to the old names — which made
+  direct local and LAN probes report "Port 3080 is occupied by something else, not a harness" while
+  relay connections kept working. The app now asks `desktopFiles/canOpen` (and `desktopFiles/open`)
+  first, falling back strictly on absent-method (404) answers to the legacy `session/*` calls and
+  then `session/list` so both Harness 0.2.x and 0.3.x connect directly without masking auth or
+  non-harness errors. (#191)
+- **Tapping an expanded subagent card again now collapses it.** In the Subagents sheet, tapping the
+  currently open child reopened its transcript instead of closing it, and closing the transcript
+  left the previous conversation and mode state behind so the card stayed open. Tapping the open
+  card now closes it cleanly, cancels the child stream, and clears the stale state without letting
+  late stream updates reopen it. (#190)
+
 ## [0.26.0] - 2026-12-16
+
+![Three phones showing the optional festive message box themes: Winter frost and snow, Halloween cobweb and embers, and Lunar New Year gold foil and fretwork](docs/images/releases/0.26.0/devices/hero-festive.png)
 
 ### Added
 
@@ -16,8 +68,16 @@ All notable changes to DSH Mobile are documented here. Format based on
   **Lunar New Year** (gold-flecked corner foil, minimalist fretwork, and rising gold sparks) — plus
   a live mini composer preview. Each style adapts to both Ink (dark) and Paper (light), keeps the
   center of the message box unobstructed, and follows the system's reduced-motion setting. (#189)
+
+  <p>
+    <img src="docs/images/releases/0.26.0/festive-winter-closeup.gif" alt="Live Winter festive animation on the message box: frost creeping inward along the corners, a thin snow ridge, and sparse falling snow" width="420">
+    <img src="docs/images/releases/0.26.0/devices/festive-settings-phone.png" alt="Settings, Appearance: Festive theme switch with Winter, Halloween and Lunar New Year chips and live mini preview" width="220">
+  </p>
+
 - **Copy a session's ID from its details.** The details panel now has a **Copy session ID**
   button, so another session or agent can be pointed at the open one by id.
+
+  <img src="docs/images/releases/0.26.0/devices/details-copy-id-phone.png" alt="Session Details panel with the new Copy session ID button" width="240">
 - **Retry after a turn fails.** When a reply stops on a rate limit, a server or connection
   fault, a timeout or a cut-off answer, the failure row in the chat now has a **Retry** button.
   It asks the model to pick up from where it stopped, without sending your message a second time.
@@ -42,7 +102,11 @@ All notable changes to DSH Mobile are documented here. Format based on
   accessible resize actions, or hide it to give the chat the full window. The chosen width and pin
   state are remembered on this device, and the phone drawer keeps its existing behavior. (#135)
 
+  ![Tablet three-pane layout showing the pinned resizable session list, the single-row chat top bar, and the Details panel with Copy session ID](docs/images/releases/0.26.0/devices/tablet-pinned-sessions.png)
+
 ### Changed
+
+![Three phones showing what changed in 0.26.0: the single-row chat top bar with Winter festive composer, the quieter session list with mascot only on active or waiting rows, and the Details panel with Copy session ID](docs/images/releases/0.26.0/devices/hero-whats-changed.png)
 
 - **The chat's top bar is one row, and its view tabs step aside while you read back.** The session
   title now sits over the model name, and one tap on that pair opens the model picker (a subagent's

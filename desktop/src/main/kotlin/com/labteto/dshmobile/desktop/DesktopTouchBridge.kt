@@ -57,34 +57,23 @@ internal class TouchTracker {
             active[pointerId] = Tracked(xPx, yPx, pressure)
             TouchFrame(PointerEventType.Press, snapshot(releasedId = null))
         }
-        TouchPhase.MOVE -> {
+        TouchPhase.MOVE, TouchPhase.UP -> {
             val existing = active[pointerId] ?: return null
             existing.x = xPx
             existing.y = yPx
             existing.pressure = pressure
-            TouchFrame(PointerEventType.Move, snapshot(releasedId = null))
-        }
-        TouchPhase.UP -> {
-            val existing = active[pointerId] ?: return null
-            existing.x = xPx
-            existing.y = yPx
-            existing.pressure = pressure
-            val pointers = snapshot(releasedId = pointerId)
-            active.remove(pointerId)
-            TouchFrame(PointerEventType.Release, pointers)
+            val isUp = phase == TouchPhase.UP
+            val pointers = snapshot(releasedId = if (isUp) pointerId else null)
+            if (isUp) active.remove(pointerId)
+            TouchFrame(if (isUp) PointerEventType.Release else PointerEventType.Move, pointers)
         }
         TouchPhase.CANCEL -> {
             if (active.isEmpty()) return null
-            if (pointerId == ALL_POINTERS) {
-                active.clear()
+            if (pointerId == ALL_POINTERS) active.clear() else active.remove(pointerId) ?: return null
+            if (active.isEmpty()) {
                 TouchFrame(PointerEventType.Release, emptyList(), cancelAll = true)
             } else {
-                active.remove(pointerId) ?: return null
-                if (active.isEmpty()) {
-                    TouchFrame(PointerEventType.Release, emptyList(), cancelAll = true)
-                } else {
-                    TouchFrame(PointerEventType.Move, snapshot(releasedId = null))
-                }
+                TouchFrame(PointerEventType.Move, snapshot(releasedId = null))
             }
         }
     }
@@ -204,32 +193,20 @@ internal object DesktopTouchBridge {
         if (phase == TouchPhase.DOWN) {
             activeFingerCount.incrementAndGet()
         }
-        val deliver = Runnable {
+        runOnEdt {
             runCatching {
                 val frame = tracker.onEvent(phase, pointerId, xPx, yPx, pressure)
                 activeFingerCount.set(tracker.activeCount.toLong())
                 lastTouchActivityNanos.set(System.nanoTime())
-                if (frame != null) {
-                    if (frame.cancelAll) {
-                        scene.cancelPointerInput()
-                    } else {
-                        scene.sendPointerEvent(
-                            eventType = frame.eventType,
-                            pointers = frame.pointers,
-                            timeMillis = timeMillis,
-                        )
-                    }
+                frame?.let {
+                    if (it.cancelAll) scene.cancelPointerInput()
+                    else scene.sendPointerEvent(eventType = it.eventType, pointers = it.pointers, timeMillis = timeMillis)
                 }
             }.onFailure { err ->
                 tracker.clear()
                 activeFingerCount.set(0L)
                 DesktopRuntime.logEvent("touch: dispatch failed ${err.javaClass.simpleName}: ${err.message}")
             }
-        }
-        if (EventQueue.isDispatchThread()) {
-            deliver.run()
-        } else {
-            EventQueue.invokeLater(deliver)
         }
         return true
     }
@@ -239,12 +216,14 @@ internal object DesktopTouchBridge {
         synchronized(sceneCache) {
             sceneCache.remove(window)
         }
-        val clearTask = Runnable {
+        runOnEdt {
             tracker.clear()
             activeFingerCount.set(0L)
         }
-        if (EventQueue.isDispatchThread()) clearTask.run() else EventQueue.invokeLater(clearTask)
     }
+
+    private inline fun runOnEdt(crossinline task: () -> Unit) =
+        if (EventQueue.isDispatchThread()) task() else EventQueue.invokeLater { task() }
 
     private fun readField(target: Any, name: String): Any? {
         var cls: Class<*>? = target.javaClass

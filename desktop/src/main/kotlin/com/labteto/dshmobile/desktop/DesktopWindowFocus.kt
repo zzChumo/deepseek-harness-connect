@@ -28,13 +28,9 @@ internal object DesktopWindowFocus {
     }
 
     /** Returns the active app [Frame] to use as the owner of native modal dialogs. */
-    fun activeFrame(): Frame? {
-        val registered = primaryWindowRef.get() as? Frame
-        if (registered != null && registered.isDisplayable && registered.isVisible) {
-            return registered
-        }
-        return Frame.getFrames().firstOrNull { it.isDisplayable && it.isVisible }
-    }
+    fun activeFrame(): Frame? =
+        (primaryWindowRef.get() as? Frame)?.takeIf { it.isDisplayable && it.isVisible }
+            ?: Frame.getFrames().firstOrNull { it.isDisplayable && it.isVisible }
 
     /**
      * True when AWT will not currently deliver keyboard events to Compose's canvas inside [window]:
@@ -44,8 +40,7 @@ internal object DesktopWindowFocus {
     fun needsKeyboardFocus(window: Window): Boolean {
         if (!window.isFocused) return true
         val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return true
-        if (owner === window) return true
-        return !SwingUtilities.isDescendingFrom(owner, window)
+        return owner === window || !SwingUtilities.isDescendingFrom(owner, window)
     }
 
     /**
@@ -55,15 +50,8 @@ internal object DesktopWindowFocus {
     fun ensureKeyboardFocus(window: Window, bringToFront: Boolean = false) {
         runCatching {
             if (bringToFront) window.toFront()
-            if (!window.isFocused) {
-                window.requestFocus()
-            }
-            val canvas = findFocusableCanvas(window)
-            if (canvas != null) {
-                canvas.requestFocusInWindow()
-            } else {
-                window.requestFocusInWindow()
-            }
+            if (!window.isFocused) window.requestFocus()
+            (findFocusableCanvas(window) ?: window).requestFocusInWindow()
         }
     }
 
