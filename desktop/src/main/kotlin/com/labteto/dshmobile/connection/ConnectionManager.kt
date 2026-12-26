@@ -194,6 +194,9 @@ class ConnectionManager @Inject constructor(
         _state.value = ConnectionUiState()
     }
 
+    /** Desktop has no Android foreground keep-alive service, so toggling this preference is a no-op. */
+    fun syncBackgroundService(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = Unit
+
     override fun reconnectIfNeeded() {
         val host = activeHost ?: return
         val token = sessionToken.incrementAndGet()

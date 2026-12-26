@@ -136,8 +136,13 @@ fun HarnessSettingsScreen(onClose: () -> Unit) {
         host?.let {
             AccountController(
                 StoreAccountPort(store, it), scope,
-                // The chat usage card shows this account's balance: have it read again now rather than on its own timer.
-                onSignInChanged = { scope.launch { store.refreshQuota(recheck = true) } },
+                // The chat usage card and model picker reflect this account: refresh both right away.
+                onSignInChanged = {
+                    scope.launch {
+                        store.refreshQuota(recheck = true)
+                        store.refreshModels()
+                    }
+                },
             )
         }
     }
@@ -191,6 +196,8 @@ fun HarnessSettingsScreen(onClose: () -> Unit) {
                     val revision = (args.getOrNull(1) as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: return@collect
                     controller.onDocumentUpdated(ns, revision)
                 }
+                "web/providers-changed" -> controller.loadWebProviders()
+                "credentials/reference-updated" -> controller.refreshCredentials()
             }
         }
     }
@@ -255,6 +262,7 @@ private fun SettingsAreaBody(
             }
             val known = accountPages + pages.filter { it !is SettingsPage.Generic }
             val generic = pages.filterIsInstance<SettingsPage.Generic>()
+            com.labteto.dshmobile.ui.screens.models.ModelsSettingsRow()
             if (known.isNotEmpty()) PageList(known) { onOpen(it.key) }
             if (generic.isNotEmpty()) {
                 SectionHeader(stringResource(R.string.hs_section_more))

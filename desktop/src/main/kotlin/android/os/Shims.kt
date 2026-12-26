@@ -24,7 +24,7 @@ object SystemClock {
 
 class LocaleList(vararg locales: Locale) {
     private val items: List<Locale> = locales.toList().ifEmpty { listOf(Locale.getDefault()) }
-    val size: Int get() = items.size
+    fun size(): Int = items.size
     operator fun get(index: Int): Locale = items[index]
     fun isEmpty(): Boolean = items.isEmpty()
     fun toLanguageTags(): String = items.joinToString(",") { it.toLanguageTag() }
