@@ -29,6 +29,7 @@ import com.labteto.dshmobile.ui.adaptive.resolveListWidth
 import com.labteto.dshmobile.ui.screens.main.treeContentMinimumWidth
 import com.labteto.dshmobile.ui.theme.DshTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -107,7 +108,8 @@ class DockedSidebarResizeTest {
                 .any { it.modifier == expectedCursorModifier }
             assertTrue("Expected E_RESIZE_CURSOR hover icon on list-resize-handle", hasResizeCursor)
 
-            // Dragging the handle left from 320 to 250 (> 275 - 48 collapse threshold) snaps to 275.dp.
+            // Dragging the handle far past 275.dp (well past the mobile collapse threshold)
+            // clamps live at 275.dp and never collapses on release.
             scene.sendPointerEvent(
                 eventType = PointerEventType.Press,
                 position = Offset(320f, 350f),
@@ -118,23 +120,182 @@ class DockedSidebarResizeTest {
             scene.render(30_000_000L)
             scene.sendPointerEvent(
                 eventType = PointerEventType.Move,
-                position = Offset(250f, 350f),
+                position = Offset(120f, 350f),
                 type = PointerType.Mouse,
                 button = PointerButton.Primary,
                 timeMillis = 400L,
             )
             scene.render(400_000_000L)
+            val clampedHandle = scene.semanticsOwners
+                .asSequence()
+                .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                .firstOrNull()
+            assertNotNull(clampedHandle)
+            assertEquals(263f, clampedHandle!!.boundsInRoot.left, 0.5f)
+            assertEquals(287f, clampedHandle.boundsInRoot.right, 0.5f)
+
             scene.sendPointerEvent(
                 eventType = PointerEventType.Release,
-                position = Offset(250f, 350f),
+                position = Offset(120f, 350f),
                 type = PointerType.Mouse,
                 button = PointerButton.Primary,
                 timeMillis = 800L,
             )
             scene.render(800_000_000L)
+            scene.render(950_000_000L)
 
             assertTrue(listShown)
             assertEquals(275.dp, updatedWidth)
+            val settledHandle = scene.semanticsOwners
+                .asSequence()
+                .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                .firstOrNull()
+            assertNotNull(settledHandle)
+            assertEquals(263f, settledHandle!!.boundsInRoot.left, 0.5f)
+            assertEquals(287f, settledHandle.boundsInRoot.right, 0.5f)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun fastLeftDragAndOvershootReturnKeep275dpFloorAndButtonToggleStillCollapses() {
+        var updatedWidth: Dp? = null
+        var listShownState by mutableStateOf(true)
+
+        val scene = ImageComposeScene(width = 900, height = 700, density = Density(1f)) {
+            DshTheme {
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+                val plan = remember { planShell(900.dp, 700.dp, hinge = null, rtl = false) }
+                val minWidth = treeContentMinimumWidth()
+                var preferred by remember { mutableStateOf<Dp?>(320.dp) }
+
+                AdaptiveShell(
+                    plan = plan,
+                    drawerState = drawerState,
+                    listShown = listShownState,
+                    detailsShown = false,
+                    list = { Box(Modifier.fillMaxSize()) },
+                    details = { Box(Modifier.fillMaxSize()) },
+                    chat = { Box(Modifier.fillMaxSize()) },
+                    preferredListWidth = preferred,
+                    onListWidthChange = { w ->
+                        preferred = w
+                        updatedWidth = w
+                    },
+                    onListShownChange = { listShownState = it },
+                    minimumListContentWidth = minWidth,
+                    resizeListEnabled = true,
+                )
+            }
+        }
+
+        try {
+            scene.render(0L)
+
+            // Fast flick left past 275.dp must not collapse or overshoot narrower than 275.dp.
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Press,
+                position = Offset(320f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 10L,
+            )
+            scene.render(10_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = Offset(260f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 30L,
+            )
+            scene.render(30_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = Offset(100f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 50L,
+            )
+            scene.render(50_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Release,
+                position = Offset(100f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 60L,
+            )
+            scene.render(60_000_000L)
+            scene.render(110_000_000L)
+            scene.render(260_000_000L)
+
+            assertTrue("Fast left drag must not collapse desktop sidebar", listShownState)
+            assertEquals(275.dp, updatedWidth)
+            val afterFastFlick = scene.semanticsOwners
+                .asSequence()
+                .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                .firstOrNull()
+            assertNotNull(afterFastFlick)
+            assertEquals(263f, afterFastFlick!!.boundsInRoot.left, 0.5f)
+
+            // Drag past minimum, return right while still below 275 stays clamped, then widens once past 275.
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Press,
+                position = Offset(275f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 300L,
+            )
+            scene.render(300_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = Offset(175f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 350L,
+            )
+            scene.render(350_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = Offset(240f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 400L,
+            )
+            scene.render(400_000_000L)
+            val stillClamped = scene.semanticsOwners
+                .asSequence()
+                .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                .firstOrNull()
+            assertEquals(263f, stillClamped!!.boundsInRoot.left, 0.5f)
+
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Move,
+                position = Offset(315f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 450L,
+            )
+            scene.render(450_000_000L)
+            scene.sendPointerEvent(
+                eventType = PointerEventType.Release,
+                position = Offset(315f, 350f),
+                type = PointerType.Mouse,
+                button = PointerButton.Primary,
+                timeMillis = 500L,
+            )
+            scene.render(500_000_000L)
+            assertEquals(315f, updatedWidth!!.value, 0.5f)
+
+            // Collapsing explicitly (top bar button / shortcut) still works.
+            listShownState = false
+            scene.render(600_000_000L)
+            assertFalse(listShownState)
+            val hiddenHandle = scene.semanticsOwners
+                .asSequence()
+                .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                .firstOrNull()
+            assertNull(hiddenHandle)
         } finally {
             scene.close()
         }

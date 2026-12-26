@@ -16,4 +16,13 @@ class ListDragSettlementTest {
     @Test fun quickClosingNearMinimumCloses() = assertEquals(0f, settleListDrag(240f, -1000f, 240f, 320f, 700f))
     @Test fun quickResizeOfWidePaneDoesNotClose() = assertEquals(650f, settleListDrag(650f, -1000f, 240f, 700f, 900f))
     @Test fun limitStillReservesChat() = assertEquals(700f, settleListDrag(900f, 0f, 240f, 320f, 700f))
+
+    @Test fun nonCollapsibleDragClampsBelowCollapseThresholdToMinimum() =
+        assertEquals(275f, settleListDrag(100f, 0f, 275f, 320f, 700f, allowCollapse = false))
+    @Test fun nonCollapsibleFastLeftDragStaysAtMinimum() =
+        assertEquals(275f, settleListDrag(275f, -1500f, 275f, 320f, 700f, allowCollapse = false))
+    @Test fun nonCollapsibleFastRightDragKeepsReleasedWidth() =
+        assertEquals(360f, settleListDrag(360f, 1500f, 275f, 500f, 700f, allowCollapse = false))
+    @Test fun nonCollapsibleDragStillReservesChat() =
+        assertEquals(700f, settleListDrag(900f, 0f, 275f, 320f, 700f, allowCollapse = false))
 }

@@ -14,3 +14,5 @@ internal actual fun Modifier.horizontalResizeCursor(): Modifier =
 
 internal actual fun platformDockedListMinimumWidth(measuredMinimum: Dp): Dp =
     DesktopDockedListMinWidth
+
+internal actual val platformDockedListDragCanCollapse: Boolean = false

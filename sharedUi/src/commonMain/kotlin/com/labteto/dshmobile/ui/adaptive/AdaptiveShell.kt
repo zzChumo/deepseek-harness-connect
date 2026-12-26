@@ -184,6 +184,7 @@ fun AdaptiveShell(
         val scope = rememberCoroutineScope()
         val animated = remember { Animatable(if (showList) listWidth.value else 0f) }
         var dragged by remember { mutableStateOf<Float?>(null) }
+        var rawDragged by remember { mutableStateOf<Float?>(null) }
         var cancelledWidth by remember { mutableStateOf<Float?>(null) }
         var openingDrag by remember { mutableStateOf(false) }
         var shownIntent by remember { mutableStateOf(showList) }
@@ -207,8 +208,12 @@ fun AdaptiveShell(
         fun startDrag() {
             settling?.cancel()
             openingDrag = !shownIntent
+            val minimum = if (openingDrag || platformDockedListDragCanCollapse) 0f
+                else resolveListWidth(plan, maxWidth, 0.dp, detailsShown, minimumListContentWidth).value
             // Regrab the rendered boundary, even while a close is still settling.
-            dragged = (dragged ?: cancelledWidth ?: animated.value).coerceIn(0f, maximumWidth)
+            val startWidth = (dragged ?: cancelledWidth ?: animated.value).coerceIn(minimum, maximumWidth)
+            dragged = startWidth
+            rawDragged = startWidth
             cancelledWidth = null
         }
         fun cancelDrag() {
@@ -218,6 +223,7 @@ fun AdaptiveShell(
             // Invalidate the gesture immediately, but keep its rendered width until the animation owns it.
             cancelledWidth = width
             dragged = null
+            rawDragged = null
             settling = scope.launch {
                 animated.snapTo(width)
                 cancelledWidth = null
@@ -237,26 +243,43 @@ fun AdaptiveShell(
             // Ignore late pointer events from a gesture cancelled by lifecycle or focus loss.
             val width = dragged ?: return
             val maximum = resolveListWidth(plan, maxWidth, maxWidth, detailsShown, minimumListContentWidth).value
-            dragged = (width + pixels / density.density).coerceIn(0f, maximum)
+            if (!openingDrag && !platformDockedListDragCanCollapse) {
+                val minimum = resolveListWidth(plan, maxWidth, 0.dp, detailsShown, minimumListContentWidth).value
+                val nextRaw = (rawDragged ?: width) + pixels / density.density
+                rawDragged = nextRaw
+                dragged = nextRaw.coerceIn(minimum, maximum)
+            } else {
+                dragged = (width + pixels / density.density).coerceIn(0f, maximum)
+            }
         }
         fun finishDrag(velocity: Float) {
             val width = dragged ?: return
+            rawDragged = null
             val minimum = resolveListWidth(plan, maxWidth, 0.dp, detailsShown, minimumListContentWidth).value
+            val maximum = resolveListWidth(plan, maxWidth, maxWidth, detailsShown, minimumListContentWidth).value
+            val velocityDp = velocity / density.density
             val target = if (openingDrag) {
                 when {
-                    velocity / density.density >= 800f -> listWidth.value
-                    width >= minimum -> width.coerceAtMost(maximumWidth)
+                    velocityDp >= 800f -> listWidth.value
+                    width >= minimum -> width.coerceAtMost(maximum)
                     else -> 0f
                 }
-            } else settleListDrag(width, velocity / density.density, minimum, listWidth.value,
-                resolveListWidth(plan, maxWidth, maxWidth, detailsShown, minimumListContentWidth).value)
+            } else settleListDrag(
+                width = width,
+                velocity = velocityDp,
+                minimum = minimum,
+                previous = listWidth.value,
+                maximum = maximum,
+                allowCollapse = platformDockedListDragCanCollapse,
+            )
+            val initialVelocity = if (!openingDrag && !platformDockedListDragCanCollapse && target == width) 0f else velocityDp
             settling = scope.launch {
                 animated.snapTo(width)
                 dragged = null
-                if (target > 0f && (!openingDrag || velocity / density.density < 800f)) changeWidth(target.dp)
+                if (target > 0f && (!openingDrag || velocityDp < 800f)) changeWidth(target.dp)
                 shownIntent = target > 0f
                 changeShown(target > 0f)
-                animated.animateTo(target, spring(), initialVelocity = velocity / density.density)
+                animated.animateTo(target, spring(), initialVelocity = initialVelocity)
             }
         }
         Row(Modifier.fillMaxSize()) {
