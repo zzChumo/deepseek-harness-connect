@@ -95,6 +95,40 @@ class SessionHistoryTest {
     }
 
     @Test
+    fun `a prompt that carried only files is listed with its filenames`() {
+        val nodes: List<ChatNode> = listOf(
+            UserMessageNode(
+                1,
+                "u1",
+                listOf(ChatBlock("file", text = "report.pdf"), ChatBlock("file", text = "notes.txt")),
+                "user",
+            ),
+            UserMessageNode(
+                2,
+                "u2",
+                listOf(ChatBlock("text", "summarize"), ChatBlock("file", text = "slides.pdf")),
+                "user",
+            ),
+        )
+
+        val entries = historyEntries(nodes, running = false)
+
+        assertEquals(listOf(2L, 1L), entries.map { it.seq })
+        val fileOnly = entries.first { it.seq == 1L }
+        assertTrue(fileOnly.hasFile)
+        assertFalse(fileOnly.hasImage)
+        assertTrue(fileOnly.text.isEmpty())
+        assertEquals(listOf("report.pdf", "notes.txt"), fileOnly.fileNames)
+        assertTrue(historyMatches("report.pdf", fileOnly.searchableText()))
+
+        val withText = entries.first { it.seq == 2L }
+        assertTrue(withText.hasFile)
+        assertEquals("summarize", withText.text)
+        assertEquals(listOf("slides.pdf"), withText.fileNames)
+        assertTrue(historyMatches("summarize slides", withText.searchableText()))
+    }
+
+    @Test
     fun `a prompt with neither text nor image is skipped`() {
         val nodes: List<ChatNode> = listOf(
             UserMessageNode(1, "u1", emptyList(), "user"),

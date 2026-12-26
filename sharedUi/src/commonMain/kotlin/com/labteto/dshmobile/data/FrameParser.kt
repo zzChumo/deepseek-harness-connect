@@ -75,10 +75,22 @@ fun parseSessionEventEnvelope(eventJson: JsonElement): SessionEventEnvelope? =
 
 /** Convert one authoritative queue snapshot item into the renderer-facing [QueueItem]. */
 fun queuedInboxItemToQueueItem(item: QueuedInboxItem): QueueItem {
-    val preview = item.message.content
-        .filterIsInstance<ContentBlock.Text>()
-        .firstOrNull()
-        ?.text
+    val preview = (
+        item.message.content
+            .filterIsInstance<ContentBlock.Text>()
+            .firstOrNull { it.text.isNotBlank() }
+            ?.text
+            ?: item.message.content
+                .filterIsInstance<ContentBlock.File>()
+                .mapNotNull { it.attachment.name.trim().takeIf { name -> name.isNotEmpty() } }
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
+            ?: item.message.content
+                .filterIsInstance<ContentBlock.Image>()
+                .mapNotNull { it.attachment.name?.trim()?.takeIf { name -> name.isNotEmpty() } }
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString(", ")
+        )
         ?.take(120)
         .orEmpty()
     val content = encodeToJsonElement(MessageData.serializer(), item.message)

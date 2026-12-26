@@ -184,6 +184,36 @@ class ChatNodeVisibilityTest {
         assertTrue(node.copy(blocks = listOf(ChatBlock("text", "hello"))).rendersContent())
     }
 
+    @Test
+    fun `a file-only user message renders in the transcript`() {
+        val fileEvent = SessionEventEnvelope(
+            type = "user/message",
+            seq = 12,
+            time = 1,
+            data = Json.parseToJsonElement(
+                """{"id":"u-file","role":"user","source":{"kind":"user"},"content":[{"type":"file","attachment":{"attachmentId":"sha256-abc","name":"spec.pdf","bytes":2048}}]}""",
+            ),
+        )
+        val snapshot = EventFold("s-file").fold(listOf(fileEvent))
+        val userNode = snapshot.nodes.single() as UserMessageNode
+
+        assertTrue(userNode.rendersContent())
+        assertEquals(listOf(userNode), renderableChatNodes(snapshot.nodes, running = false))
+        assertEquals("spec.pdf", parseFileRef(userNode.blocks.single())?.name)
+    }
+
+    @Test
+    fun `a file-only assistant message renders in the transcript`() {
+        val node = AssistantMessageNode(
+            seq = 13,
+            messageId = "a-file",
+            turn = 1,
+            step = 1,
+            blocks = listOf(ChatBlock(kind = "file")),
+        )
+        assertTrue(node.rendersContent())
+    }
+
     /**
      * A harness that labels a block something this client has not seen should still put the user's
      * words on screen. The predicate and the renderer share [displayText] so they cannot disagree
