@@ -120,8 +120,6 @@ fun ChatScreen(
     val commands by store.commands.collectAsStateWithLifecycle()
     val commandsAvailable by store.commandsAvailable.collectAsStateWithLifecycle()
     val subagents by store.subagents.collectAsStateWithLifecycle()
-    val subagentConversation by store.subagentConversation.collectAsStateWithLifecycle()
-    val subagentMode by store.subagentMode.collectAsStateWithLifecycle()
     // A background command's card shows its job's state and opens it in the Jobs sheet.
     val jobs by store.jobs.collectAsStateWithLifecycle()
     val jobControls by store.jobControls.collectAsStateWithLifecycle()
@@ -856,8 +854,6 @@ fun ChatScreen(
         ChatSheet.Subagents -> SubagentsSheet(
             store = store,
             entries = subagents,
-            conversation = subagentConversation,
-            mode = subagentMode,
             workStepDisplay = workStepDisplay,
             onDismiss = { sheet = null },
         )

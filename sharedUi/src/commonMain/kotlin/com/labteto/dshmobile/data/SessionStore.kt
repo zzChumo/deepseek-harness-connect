@@ -133,6 +133,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1784,19 +1785,34 @@ class SessionStore(
      * The rebuild is requested rather than performed — see [observeRebuildTicks].
      */
     private fun appendCurrentEventLocked(envelope: SessionEventEnvelope) {
-        val lastSeq = currentEvents.lastOrNull()?.seq
-        if (lastSeq == null || envelope.seq > lastSeq) {
-            currentEvents.add(envelope)
-        } else {
-            val idx = currentEvents.indexOfFirst { it.seq == envelope.seq }
-            if (idx >= 0) {
-                currentEvents[idx] = envelope
-            } else {
-                currentEvents.add(envelope)
-                currentEvents.sortBy { it.seq }
-            }
-        }
+        insertEventOrdered(currentEvents, envelope, replaceExisting = true)
         rebuildTicks.trySend(Unit)
+    }
+
+    /**
+     * Insert [envelope] into [events] keeping ascending `seq` order. Strictly-increasing appends
+     * take the O(1) fast path; out-of-order arrivals sort only when needed. Returns whether
+     * [events] changed.
+     */
+    private fun insertEventOrdered(
+        events: MutableList<SessionEventEnvelope>,
+        envelope: SessionEventEnvelope,
+        replaceExisting: Boolean,
+    ): Boolean {
+        val lastSeq = events.lastOrNull()?.seq
+        if (lastSeq == null || envelope.seq > lastSeq) {
+            events.add(envelope)
+            return true
+        }
+        val idx = events.indexOfFirst { it.seq == envelope.seq }
+        if (idx >= 0) {
+            if (!replaceExisting) return false
+            events[idx] = envelope
+            return true
+        }
+        events.add(envelope)
+        events.sortBy { it.seq }
+        return true
     }
 
     private fun mergeProjectionLocked(key: String, seq: Int, value: JsonElement) {
@@ -3094,9 +3110,29 @@ class SessionStore(
             maxMessages = HISTORY_PAGE_SIZE, assistantStream = true,
         )
         val launched = scope.launch {
+            val childLock = SynchronizedObject()
             val events = mutableListOf<SessionEventEnvelope>()
             val live = AssistantLiveState()
             var hasMore = false
+            val childRebuildTicks = Channel<Unit>(Channel.CONFLATED)
+            val rebuildJob = launch {
+                for (tick in childRebuildTicks) {
+                    val (orderedEvents, transients, more) = synchronized(childLock) {
+                        Triple(events.toList(), live.transientEnvelopes(), hasMore)
+                    }
+                    val stillCurrent = synchronized(lock) {
+                        childFollowToken == token && activeHostKey == host && currentId == sid
+                    }
+                    if (!stillCurrent) return@launch
+                    val snapshot = EventFold(childSessionId).fold(orderedEvents, transients).copy(hasMore = more)
+                    synchronized(lock) {
+                        if (childFollowToken == token && activeHostKey == host && currentId == sid) {
+                            _subagentConversation.value = snapshot
+                        }
+                    }
+                    delay(REBUILD_INTERVAL_MS)
+                }
+            }
             try {
                 mux.openStream("session/follow", buildJsonObject {
                     put("request", encodeToJsonElement(SessionFollowRequest.serializer(), request))
@@ -3107,29 +3143,55 @@ class SessionStore(
                     if (!stillCurrent) return@collect
                     when (val frame = decodeOrNull(SessionFollowFrameSerializer, item)) {
                         is SessionFollowFrame.Snapshot -> {
-                            events.clear()
-                            events.addAll(expandRecords(frame.records))
-                            live.seed(frame.assistantStream)
-                            hasMore = frame.hasMore
+                            val expanded = expandRecords(frame.records)
+                            val bounded = historyTail(expanded).sortedBy { it.seq }
+                            val overDelivered = expanded.size > bounded.size
+                            synchronized(childLock) {
+                                events.clear()
+                                events.addAll(bounded)
+                                live.seed(frame.assistantStream)
+                                hasMore = frame.hasMore || overDelivered
+                            }
+                            childRebuildTicks.trySend(Unit)
                         }
-                        is SessionFollowFrame.Entry -> expandRecords(listOf(frame.record)).forEach { event ->
-                            if (events.none { it.seq == event.seq }) events.add(event)
-                            val data = event.data as? JsonObject
-                            live.acceptDurable(event.type, data?.get("turn")?.jsonPrimitive?.intOrNull,
-                                data?.get("step")?.jsonPrimitive?.intOrNull, event.seq, event.surfaceOp)
+                        is SessionFollowFrame.Entry -> {
+                            val expanded = expandRecords(listOf(frame.record))
+                            var changed = false
+                            synchronized(childLock) {
+                                expanded.forEach { event ->
+                                    if (insertEventOrdered(events, event, replaceExisting = false)) {
+                                        changed = true
+                                    }
+                                    val data = event.data as? JsonObject
+                                    if (live.acceptDurable(
+                                            event.type,
+                                            data?.get("turn")?.jsonPrimitive?.intOrNull,
+                                            data?.get("step")?.jsonPrimitive?.intOrNull,
+                                            event.seq,
+                                            event.surfaceOp,
+                                        )
+                                    ) {
+                                        changed = true
+                                    }
+                                }
+                            }
+                            if (changed) childRebuildTicks.trySend(Unit)
                         }
-                        is SessionFollowFrame.AssistantStream -> live.accept(frame.frame)
+                        is SessionFollowFrame.AssistantStream -> {
+                            val changed = synchronized(childLock) {
+                                live.accept(frame.frame) != AssistantLiveState.Change.NONE
+                            }
+                            if (changed) childRebuildTicks.trySend(Unit)
+                        }
                         null -> Unit
-                    }
-                    val snapshot = EventFold(childSessionId).fold(events.sortedBy { it.seq }, live.transientEnvelopes()).copy(hasMore = hasMore)
-                    synchronized(lock) {
-                        if (childFollowToken == token && activeHostKey == host && currentId == sid) {
-                            _subagentConversation.value = snapshot
-                        }
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (failure: Exception) { setConnectionError(failure.message) }
+            finally {
+                childRebuildTicks.close()
+                if (isActive) rebuildJob.join()
+            }
         }
         synchronized(lock) {
             if (childFollowToken == token) childFollowJob = launched else launched.cancel()
