@@ -32,6 +32,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.swing.SwingUtilities
 
 @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
 class TerminalSelectionAndKeyTest {
@@ -136,95 +137,110 @@ class TerminalSelectionAndKeyTest {
         val clipboard = FakeClipboard()
         val sent = mutableListOf<String>()
         var pasteCount = 0
+        var copiesAfterSelection = 0
+        var sentAfterCopy = emptyList<String>()
+        var copiesBeforeCtrlC = 0
+        var sentAfterCtrlC = emptyList<String>()
+        var copiesAfterCtrlC = 0
+        var pasteCountAfterCtrlShiftV = 0
+        var sentAfterCtrlShiftV = emptyList<String>()
 
-        val scene = ImageComposeScene(width = 480, height = 200, density = Density(1f)) {
-            DshTheme {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    val focusRequester = remember { FocusRequester() }
-                    val listState = rememberLazyListState()
-                    var focused by remember { mutableStateOf(false) }
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(width = 480, height = 200, density = Density(1f)) {
+                DshTheme {
+                    CompositionLocalProvider(LocalClipboard provides clipboard) {
+                        val focusRequester = remember { FocusRequester() }
+                        val listState = rememberLazyListState()
+                        var focused by remember { mutableStateOf(false) }
 
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .terminalKeyboardAndFocus(
-                                focusRequester = focusRequester,
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .terminalKeyboardAndFocus(
+                                    focusRequester = focusRequester,
+                                    writable = true,
+                                    isFocused = { focused },
+                                    onFocusChanged = { focused = it },
+                                    onPaste = { pasteCount++ },
+                                    onSend = { sent.add(it) },
+                                ),
+                        ) {
+                            TerminalViewport(
+                                emulator = emulator,
+                                listState = listState,
+                                textStyle = DsType.mono13,
                                 writable = true,
-                                isFocused = { focused },
-                                onFocusChanged = { focused = it },
-                                onPaste = { pasteCount++ },
-                                onSend = { sent.add(it) },
-                            ),
-                    ) {
-                        TerminalViewport(
-                            emulator = emulator,
-                            listState = listState,
-                            textStyle = DsType.mono13,
-                            writable = true,
-                        )
+                            )
+                        }
                     }
                 }
             }
+
+            try {
+                scene.render(0L)
+
+                // Drag across the beginning of the first line ("alpha").
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Press,
+                    position = Offset(2f, 8f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 10L,
+                )
+                scene.render(10_000_000L)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Move,
+                    position = Offset(44f, 8f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 30L,
+                )
+                scene.render(30_000_000L)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Release,
+                    position = Offset(44f, 8f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 50L,
+                )
+                scene.render(50_000_000L)
+
+                // Ctrl+Shift+C must copy only the selected text (not the whole buffer, not send SIGINT).
+                scene.sendKeyEvent(keyDown(Key.C, ctrl = true, shift = true))
+                scene.render(70_000_000L)
+                copiesAfterSelection = clipboard.copiedTexts.size
+                sentAfterCopy = sent.toList()
+
+                // Plain Ctrl+C must still forward SIGINT (\u0003) and not overwrite the clipboard.
+                copiesBeforeCtrlC = clipboard.copiedTexts.size
+                scene.sendKeyEvent(keyDown(Key.C, ctrl = true))
+                scene.render(90_000_000L)
+                sentAfterCtrlC = sent.toList()
+                copiesAfterCtrlC = clipboard.copiedTexts.size
+
+                // Ctrl+Shift+V must trigger paste.
+                scene.sendKeyEvent(keyDown(Key.V, ctrl = true, shift = true))
+                scene.render(110_000_000L)
+                pasteCountAfterCtrlShiftV = pasteCount
+                sentAfterCtrlShiftV = sent.toList()
+
+                // Plain Ctrl+V must forward 0x16 without pasting.
+                scene.sendKeyEvent(keyDown(Key.V, ctrl = true))
+                scene.render(130_000_000L)
+            } finally {
+                scene.close()
+            }
         }
 
-        try {
-            scene.render(0L)
-
-            // Drag across the beginning of the first line ("alpha").
-            scene.sendPointerEvent(
-                eventType = PointerEventType.Press,
-                position = Offset(2f, 8f),
-                type = PointerType.Mouse,
-                button = PointerButton.Primary,
-                timeMillis = 10L,
-            )
-            scene.render(10_000_000L)
-            scene.sendPointerEvent(
-                eventType = PointerEventType.Move,
-                position = Offset(44f, 8f),
-                type = PointerType.Mouse,
-                button = PointerButton.Primary,
-                timeMillis = 30L,
-            )
-            scene.render(30_000_000L)
-            scene.sendPointerEvent(
-                eventType = PointerEventType.Release,
-                position = Offset(44f, 8f),
-                type = PointerType.Mouse,
-                button = PointerButton.Primary,
-                timeMillis = 50L,
-            )
-            scene.render(50_000_000L)
-
-            // Ctrl+Shift+C must copy only the selected text (not the whole buffer, not send SIGINT).
-            scene.sendKeyEvent(keyDown(Key.C, ctrl = true, shift = true))
-            scene.render(70_000_000L)
-
-            assertTrue("Expected Ctrl+Shift+C to copy selected text, got: ${clipboard.copiedTexts}", clipboard.copiedTexts.isNotEmpty())
-            val copied = clipboard.copiedTexts.last()
-            assertTrue("Expected partial selection from first line, got: '$copied'", copied.contains("alph") && !copied.contains("second"))
-            assertTrue("Ctrl+Shift+C must not send SIGINT, sent=$sent", sent.isEmpty())
-
-            // Plain Ctrl+C must still forward SIGINT (\u0003) and not overwrite the clipboard.
-            val copiesBeforeCtrlC = clipboard.copiedTexts.size
-            scene.sendKeyEvent(keyDown(Key.C, ctrl = true))
-            scene.render(90_000_000L)
-            assertEquals(listOf("\u0003"), sent)
-            assertEquals(copiesBeforeCtrlC, clipboard.copiedTexts.size)
-
-            // Ctrl+Shift+V must trigger paste.
-            scene.sendKeyEvent(keyDown(Key.V, ctrl = true, shift = true))
-            scene.render(110_000_000L)
-            assertEquals(1, pasteCount)
-            assertEquals(listOf("\u0003"), sent)
-
-            // Plain Ctrl+V must forward 0x16 without pasting.
-            scene.sendKeyEvent(keyDown(Key.V, ctrl = true))
-            scene.render(130_000_000L)
-            assertEquals(1, pasteCount)
-            assertEquals(listOf("\u0003", "\u0016"), sent)
-        } finally {
-            scene.close()
-        }
+        assertTrue("Expected Ctrl+Shift+C to copy selected text, got: ${clipboard.copiedTexts}", copiesAfterSelection > 0)
+        val copied = clipboard.copiedTexts.last()
+        assertTrue("Expected partial selection from first line, got: '$copied'", copied.contains("alph") && !copied.contains("second"))
+        assertTrue("Ctrl+Shift+C must not send SIGINT, sent=$sentAfterCopy", sentAfterCopy.isEmpty())
+        assertEquals(listOf("\u0003"), sentAfterCtrlC)
+        assertEquals(copiesBeforeCtrlC, copiesAfterCtrlC)
+        assertEquals(1, pasteCountAfterCtrlShiftV)
+        assertEquals(listOf("\u0003"), sentAfterCtrlShiftV)
+        assertEquals(1, pasteCount)
+        assertEquals(listOf("\u0003", "\u0016"), sent)
     }
 }
