@@ -108,7 +108,7 @@ internal fun ChatNode.rendersContent(
     is OtherNode -> drawsInTranscript()
 
     // Content that can still fold to nothing.
-    is UserMessageNode -> blocks.any { it.kind == "image" } || displayText().isNotBlank()
+    is UserMessageNode -> blocks.any { it.kind == "image" || it.kind == "file" } || displayText().isNotBlank()
     is AssistantMessageNode -> showsStoppedPill(stoppedTurns) || blocks.any { block ->
         when (block.kind) {
             // Before the durable call arrives, the provisional block is the argument preview.
@@ -117,7 +117,7 @@ internal fun ChatNode.rendersContent(
             "text" -> !block.text.isNullOrBlank()
             // A settled empty block is nothing; a live one is the Thinking row before its first token.
             "reasoning" -> !block.text.isNullOrBlank() || (streaming && running && !interrupted)
-            "image" -> true
+            "image", "file" -> true
             else -> block.text != null
         }
     }

@@ -15,6 +15,8 @@ data class HistoryEntry(
     val text: String,
     val hasImage: Boolean,
     val timeMs: Long?,
+    val hasFile: Boolean = false,
+    val fileNames: List<String> = emptyList(),
 )
 
 /**
@@ -34,8 +36,8 @@ data class HistoryEntry(
  * turn's bookkeeping rather than anything anyone said. Injected context in particular is not the
  * reader's own words — a skill body, a system note — and it would be a lie about who wrote it.
  *
- * A prompt with no text still belongs here when it carried an image: a screenshot pasted with a
- * one-line request is something the reader sent, and dropping it would leave a gap in the list at
+ * A prompt with no text still belongs here when it carried an image or a file: a screenshot or a
+ * file sent on its own is still something the reader sent, and dropping it would leave a gap at
  * the exact place they remember sending something.
  *
  * Only what is loaded. A session opens on its last sixty messages, and in a tool-heavy session
@@ -51,10 +53,15 @@ fun historyEntries(
         if (node !is UserMessageNode || node.isInjectedContext) return@mapNotNull null
         val text = node.displayText().trim()
         val hasImage = node.blocks.any { it.kind == IMAGE_BLOCK_KIND }
-        if (text.isEmpty() && !hasImage) {
+        val fileBlocks = node.blocks.filter { it.kind == FILE_BLOCK_KIND }
+        val hasFile = fileBlocks.isNotEmpty()
+        val fileNames = fileBlocks.mapNotNull { block ->
+            (parseFileRef(block)?.name ?: block.text)?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        if (text.isEmpty() && !hasImage && !hasFile) {
             null
         } else {
-            HistoryEntry(node.seq, text, hasImage, eventTimes[node.seq])
+            HistoryEntry(node.seq, text, hasImage, eventTimes[node.seq], hasFile, fileNames)
         }
     }
     .asReversed()
@@ -88,4 +95,12 @@ fun historyMatches(query: String, text: String): Boolean {
     return query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.all { it in haystack }
 }
 
+/** The prompt text plus any attached file names, so history search can find file-only turns too. */
+fun HistoryEntry.searchableText(): String = when {
+    fileNames.isEmpty() -> text
+    text.isEmpty() -> fileNames.joinToString(" ")
+    else -> "$text ${fileNames.joinToString(" ")}"
+}
+
 private const val IMAGE_BLOCK_KIND = "image"
+private const val FILE_BLOCK_KIND = "file"

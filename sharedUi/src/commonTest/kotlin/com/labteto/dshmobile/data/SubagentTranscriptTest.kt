@@ -16,14 +16,17 @@ import com.labteto.dshmobile.core.wire.dto.HostDescription
 import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
 import com.labteto.dshmobile.core.wire.dto.SessionListValue
 import com.labteto.dshmobile.core.wire.dto.SessionSummary
+import com.labteto.dshmobile.core.session.AssistantMessageNode
 import com.labteto.dshmobile.testing.assertEquals
 import com.labteto.dshmobile.testing.assertNotNull
 import com.labteto.dshmobile.testing.assertNull
+import com.labteto.dshmobile.testing.assertTrue
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +82,55 @@ class SubagentTranscriptTest {
             val reopened = withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
             assertNotNull(reopened)
             assertEquals(CHILD_ID, reopened?.sessionId)
+        }
+    }
+
+    @Test
+    fun `burst assistant stream deltas are coalesced without dropping final text`() = runTest {
+        val rig = Rig()
+        withContext(Dispatchers.Default) {
+            rig.link.up()
+            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == PARENT_ID } }
+            withTimeout(WAIT_MS) { rig.store.subagents.first { it.isNotEmpty() } }
+
+            rig.store.openSubagentTranscript(CHILD_ID)
+            withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
+
+            var emissions = 0
+            val collector = launch {
+                rig.store.subagentConversation.collect { snap ->
+                    if (snap != null) emissions++
+                }
+            }
+            try {
+                rig.mux.emitToChild(
+                    CHILD_ID,
+                    """{"type":"assistant-stream","frame":{"type":"start","revision":1,"attemptId":"att-1","startedAfterSeq":1,"turn":1,"step":1}}""",
+                )
+                val burstCount = 40
+                repeat(burstCount) { i ->
+                    rig.mux.emitToChild(
+                        CHILD_ID,
+                        """{"type":"assistant-stream","frame":{"type":"chunk","revision":${i + 2},"attemptId":"att-1","index":$i,"time":${100 + i},"chunk":{"type":"text-delta","text":"x"}}}""",
+                    )
+                }
+                val expected = "x".repeat(burstCount)
+                val settled = withTimeout(WAIT_MS) {
+                    rig.store.subagentConversation.first { snap ->
+                        snap?.nodes?.filterIsInstance<AssistantMessageNode>()
+                            ?.any { it.plainText == expected } == true
+                    }
+                }
+                assertNotNull(settled)
+                assertTrue(
+                    "expected burst deltas to coalesce rather than fold once per token (emissions=$emissions)",
+                    emissions < burstCount,
+                )
+            } finally {
+                collector.cancel()
+                rig.store.closeSubagentTranscript()
+            }
+            assertNull(rig.store.subagentConversation.value)
         }
     }
 
@@ -145,8 +197,10 @@ class SubagentTranscriptTest {
     private class SubagentMux {
         private val lock = SynchronizedObject()
         private val activeChildStreams = LinkedHashMap<String, String>()
+        private var activeSink: WsChannelSink? = null
 
         val mux = RemoteStreamMux { sink ->
+            synchronized(lock) { activeSink = sink }
             Socket(sink)
         }.also { it.start() }
 
@@ -188,6 +242,15 @@ class SubagentTranscriptTest {
                 while (now() != expected) delay(POLL_MS)
             }
             return now()
+        }
+
+        fun emitToChild(childId: String, valueJson: String) {
+            val (sink, streamId) = synchronized(lock) {
+                activeSink to activeChildStreams.entries.firstOrNull { it.value == childId }?.key
+            }
+            if (sink != null && streamId != null) {
+                sink.onMessage("""{"type":"item","streamId":"$streamId","value":$valueJson}""")
+            }
         }
     }
 

@@ -19,10 +19,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -56,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.labteto.dshmobile.R
+import com.labteto.dshmobile.core.session.AssistantMessageNode
+import com.labteto.dshmobile.core.session.ChatNode
 import com.labteto.dshmobile.core.session.ConversationSnapshot
 import com.labteto.dshmobile.core.wire.dto.SubagentListEntry
 import com.labteto.dshmobile.data.SessionStore
@@ -78,6 +81,8 @@ import com.labteto.dshmobile.ui.theme.DsShapes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -96,47 +101,35 @@ import kotlinx.coroutines.launch
 internal fun SubagentsSheet(
     store: SessionStore,
     entries: List<SubagentListEntry>,
-    conversation: ConversationSnapshot?,
-    mode: String?,
     workStepDisplay: com.labteto.dshmobile.connection.WorkStepDisplay,
     onDismiss: () -> Unit,
 ) {
     DisposableEffect(store) { onDispose { store.closeSubagentTranscript() } }
-    val childId = conversation?.sessionId
+    // Observe only the opened child's id at sheet level so streaming deltas do not recompose the
+    // card catalog or sibling MascotMarks; the expanded leaf collects the full snapshot itself.
+    val childId by remember(store) {
+        store.subagentConversation.map { it?.sessionId }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = store.subagentConversation.value?.sessionId)
     var childPanel by remember(childId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
     val connection by store.connectionState.collectAsStateWithLifecycle()
     LaunchedEffect(connection.phase) {
-        if (connection.phase == com.labteto.dshmobile.connection.ConnectionPhase.CONNECTED && childId != null) {
-            store.openSubagentTranscript(childId)
+        val openId = childId
+        if (connection.phase == com.labteto.dshmobile.connection.ConnectionPhase.CONNECTED && openId != null) {
+            store.openSubagentTranscript(openId)
         }
     }
-    var draft by remember(childId) { mutableStateOf("") }
-    var sending by remember(childId) { mutableStateOf(false) }
-    var delivery by remember(childId) { mutableStateOf("queue") }
-    val queueOperation = remember(childId) { androidx.compose.runtime.mutableStateOf(false) }
-    val childRunning = entries
-        .firstOrNull { subagentId(it) == childId }
-        ?.let { subagentRunning(it) } == true
-    fun sendChild() {
-        val text = draft
-        val id = childId
-        if (text.isBlank() || id == null || sending || queueOperation.value) return
-        sending = true
-        scope.launch {
-            try {
-                // The same rule as the main composer: a Steer chosen while the child is idle is
-                // sent as a queued follow-up, because the host refuses to steer an idle child.
-                if (store.promptSubagent(id, text, promptDelivery(delivery, childRunning)) && draft == text) draft = ""
-            } finally {
-                sending = false
-            }
+    val openWorkspace = remember { { childPanel = true } }
+    val keyedEntries = remember(entries) {
+        val seen = HashSet<String>(entries.size)
+        entries.mapIndexed { index, entry ->
+            val base = subagentId(entry)?.let { "${entry::class.simpleName}:$it" } ?: "entry:$index"
+            val unique = if (seen.add(base)) base else "$base#$index"
+            unique to entry
         }
     }
-    val queues by store.sessionQueues.collectAsStateWithLifecycle()
-    val selectedInList = entries.any { subagentId(it) == childId }
+    val selectedInList = childId != null && entries.any { subagentId(it) == childId }
 
     DsBottomSheet(
         title = stringResource(R.string.subagents_title),
@@ -146,19 +139,19 @@ internal fun SubagentsSheet(
             onDismiss()
         },
     ) {
-        Column(
-            modifier = Modifier
-                .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState()),
+        LazyColumn(
+            modifier = Modifier.heightIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(DsSpacing.small),
         ) {
             if (entries.isEmpty()) {
-                EmptyHero(
-                    headline = stringResource(R.string.subagents_empty),
-                    subtitle = null,
-                )
+                item(key = "empty") {
+                    EmptyHero(
+                        headline = stringResource(R.string.subagents_empty),
+                        subtitle = null,
+                    )
+                }
             }
-            entries.forEach { entry ->
+            items(keyedEntries, key = { it.first }) { (_, entry) ->
                 val id = subagentId(entry)
                 val selected = id != null && id == childId
                 SubagentCard(
@@ -179,72 +172,40 @@ internal fun SubagentsSheet(
                         )
                     },
                 ) {
-                    if (selected && conversation != null) {
-                        ChildBody(
-                            child = conversation,
+                    if (selected) {
+                        SelectedChildBody(
+                            childId = id,
                             store = store,
-                            mode = mode,
                             workStepDisplay = workStepDisplay,
-                            running = childRunning,
-                            draft = draft,
-                            onDraftChange = { draft = it },
-                            sending = sending,
-                            delivery = delivery,
-                            onDeliveryChange = {
-                                haptics.selection()
-                                delivery = it
-                            },
-                            queueOperation = queueOperation,
-                            queues = queues[conversation.sessionId].orEmpty(),
-                            sendChild = {
-                                haptics.confirm()
-                                sendChild()
-                            },
-                            onOpenWorkspace = { childPanel = true },
-                            onInterrupt = {
-                                childId?.let { cid -> scope.launch { store.interruptSubagent(cid) } }
-                            },
+                            running = subagentRunning(entry),
+                            onOpenWorkspace = openWorkspace,
                         )
                     }
                 }
             }
             // A child opened from somewhere other than this catalog still needs its transcript;
             // without a card to put it in, it gets the same body as a block of its own.
-            if (conversation != null && !selectedInList) {
-                Column(Modifier.padding(top = DsSpacing.small)) {
-                    ChildBody(
-                        child = conversation,
-                        store = store,
-                        mode = mode,
-                        workStepDisplay = workStepDisplay,
-                        running = childRunning,
-                        draft = draft,
-                        onDraftChange = { draft = it },
-                        sending = sending,
-                        delivery = delivery,
-                        onDeliveryChange = {
-                            haptics.selection()
-                            delivery = it
-                        },
-                        queueOperation = queueOperation,
-                        queues = queues[conversation.sessionId].orEmpty(),
-                        sendChild = {
-                            haptics.confirm()
-                            sendChild()
-                        },
-                        onOpenWorkspace = { childPanel = true },
-                        onInterrupt = {
-                            childId?.let { cid -> scope.launch { store.interruptSubagent(cid) } }
-                        },
-                    )
+            val orphanId = childId?.takeIf { !selectedInList }
+            if (orphanId != null) {
+                item(key = "orphan-$orphanId") {
+                    Column(Modifier.padding(top = DsSpacing.small)) {
+                        SelectedChildBody(
+                            childId = orphanId,
+                            store = store,
+                            workStepDisplay = workStepDisplay,
+                            running = false,
+                            onOpenWorkspace = openWorkspace,
+                        )
+                    }
                 }
             }
         }
     }
-    if (childPanel && childId != null) {
+    val panelChildId = childId
+    if (childPanel && panelChildId != null) {
         WorkspacePanels(
             store,
-            store.panels.get(ComposerKey(store.activeHostKey.orEmpty(), childId)),
+            store.panels.get(ComposerKey(store.activeHostKey.orEmpty(), panelChildId)),
             onDismiss = { childPanel = false },
         )
     }
@@ -302,6 +263,7 @@ private fun SubagentCard(
                         running -> MascotState.Working
                         else -> MascotState.Idle
                     },
+                    animate = running,
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -341,77 +303,154 @@ private fun SubagentCard(
 
 /** The opened child: transcript, delivery choice, follow-up composer and its queue. */
 @Composable
-private fun ChildBody(
-    child: ConversationSnapshot,
+private fun SelectedChildBody(
+    childId: String,
     store: SessionStore,
-    mode: String?,
     workStepDisplay: com.labteto.dshmobile.connection.WorkStepDisplay,
     running: Boolean,
-    draft: String,
-    onDraftChange: (String) -> Unit,
-    sending: Boolean,
-    delivery: String,
-    onDeliveryChange: (String) -> Unit,
-    queueOperation: androidx.compose.runtime.MutableState<Boolean>,
-    queues: List<com.labteto.dshmobile.core.session.QueueItem>,
-    sendChild: () -> Unit,
     onOpenWorkspace: () -> Unit,
-    onInterrupt: () -> Unit,
 ) {
-    val colors = DsTheme.colors
-    val childId = child.sessionId
+    val conversation by store.subagentConversation.collectAsStateWithLifecycle()
+    val mode by store.subagentMode.collectAsStateWithLifecycle()
+    val child = conversation?.takeIf { it.sessionId == childId } ?: return
+    val hostKey = store.activeHostKey.orEmpty()
+    // LocalFileOpener is a staticCompositionLocalOf: passing a fresh lambda would invalidate the
+    // whole transcript subtree on every recomposition.
+    val onOpenFile = remember(store, hostKey, childId, onOpenWorkspace) {
+        { path: String ->
+            store.panels.get(ComposerKey(hostKey, childId)).open(path)
+            onOpenWorkspace()
+        }
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = DsSpacing.medium),
         verticalArrangement = Arrangement.spacedBy(DsSpacing.small),
     ) {
-        if (child.nodes.isEmpty()) {
-            Text(
-                stringResource(R.string.common_loading),
-                style = DsType.caption11,
-                color = colors.labelTertiary,
-            )
-        } else {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(DsShapes.code)
-                    .background(colors.bgLayer1)
-                    .border(1.dp, colors.borderL1, DsShapes.code)
-                    .padding(DsSpacing.small),
+        ChildTranscriptBox(
+            child = child,
+            hostKey = hostKey,
+            workStepDisplay = workStepDisplay,
+            onOpenFile = onOpenFile,
+        )
+        ChildControlsSection(
+            childId = childId,
+            store = store,
+            mode = mode,
+            running = running,
+            onOpenWorkspace = onOpenWorkspace,
+        )
+    }
+}
+
+@Composable
+internal fun ChildTranscriptBox(
+    child: ConversationSnapshot,
+    hostKey: String,
+    workStepDisplay: com.labteto.dshmobile.connection.WorkStepDisplay,
+    onOpenFile: (String) -> Unit,
+    listState: LazyListState = remember(child.sessionId) { LazyListState() },
+) {
+    val colors = DsTheme.colors
+    val childId = child.sessionId
+    if (child.nodes.isEmpty()) {
+        Text(
+            stringResource(R.string.common_loading),
+            style = DsType.caption11,
+            color = colors.labelTertiary,
+        )
+        return
+    }
+    val attachmentScope = remember(hostKey, childId) { hostKey to childId }
+    val policy = remember(workStepDisplay) { workStepPolicyFor(workStepDisplay) }
+    val taps = remember(childId, workStepDisplay) { RowDisclosureMemory() }
+    val openFrom = remember(child.nodes, policy) {
+        if (policy.rowsStartOpen) {
+            child.nodes.filterIsInstance<com.labteto.dshmobile.core.session.ToolCallNode>()
+                .takeLast(CHILD_OPEN_ROWS).firstOrNull()?.seq ?: Long.MAX_VALUE
+        } else Long.MIN_VALUE
+    }
+    val presentation = remember(policy, taps, openFrom) {
+        WorkStepPresentation(policy, taps, openFrom)
+    }
+    // Keep the unfiltered nodes in context so tool cards and assistant messages can still resolve
+    // results/calls, while the lazy list only composes visible, renderable rows.
+    val childContext = remember(child.nodes, child.running, presentation) {
+        ChatNodeContext(
+            child.nodes,
+            child.running,
+            null,
+            onOpenSubagent = {},
+            onBranchFrom = {},
+            onFeedback = { _, _ -> },
+            presentation = presentation,
+        )
+    }
+    val visibleRows = remember(child.nodes, child.running) {
+        renderableChatNodes(child.nodes, child.running).asReversed()
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(DsShapes.code)
+            .background(colors.bgLayer1)
+            .border(1.dp, colors.borderL1, DsShapes.code)
+            .padding(DsSpacing.small),
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalAttachmentScope provides attachmentScope,
+            LocalFileOpener provides onOpenFile,
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().heightIn(max = CHILD_TRANSCRIPT_MAX_HEIGHT),
+                reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(DsSpacing.tiny),
             ) {
-                androidx.compose.runtime.CompositionLocalProvider(
-                    LocalAttachmentScope provides (store.activeHostKey.orEmpty() to child.sessionId),
-                    LocalFileOpener provides { path ->
-                        store.panels.get(ComposerKey(store.activeHostKey.orEmpty(), child.sessionId)).open(path)
-                        onOpenWorkspace()
-                    },
-                ) {
-                    // The same level as the main transcript. This column is not lazy, so a level
-                    // that opens rows opens only the newest few: everything is composed at once.
-                    val policy = workStepPolicyFor(workStepDisplay)
-                    val taps = remember(childId, workStepDisplay) { RowDisclosureMemory() }
-                    val openFrom = remember(child.nodes, policy) {
-                        if (policy.rowsStartOpen) {
-                            child.nodes.filterIsInstance<com.labteto.dshmobile.core.session.ToolCallNode>()
-                                .takeLast(CHILD_OPEN_ROWS).firstOrNull()?.seq ?: Long.MAX_VALUE
-                        } else Long.MIN_VALUE
-                    }
-                    val childContext = ChatNodeContext(
-                        child.nodes,
-                        child.running,
-                        null,
-                        onOpenSubagent = {},
-                        onBranchFrom = {},
-                        onFeedback = { _, _ -> },
-                        presentation = WorkStepPresentation(policy, taps, openFrom),
-                    )
-                    child.nodes.forEach { node -> ChatNodeItem(node, childContext) }
+                items(visibleRows, key = ::childTranscriptRowKey) { node ->
+                    ChatNodeItem(node, childContext)
                 }
             }
         }
+    }
+}
 
-        // Delivery and the child's workspace, side by side: both are properties of talking to it.
+@Composable
+private fun ChildControlsSection(
+    childId: String,
+    store: SessionStore,
+    mode: String?,
+    running: Boolean,
+    onOpenWorkspace: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    val scope = rememberCoroutineScope()
+    val haptics = rememberDsHaptics()
+    var draft by remember(childId) { mutableStateOf("") }
+    var sending by remember(childId) { mutableStateOf(false) }
+    var delivery by remember(childId) { mutableStateOf("queue") }
+    val queueOperation = remember(childId) { androidx.compose.runtime.mutableStateOf(false) }
+    val queues by remember(store, childId) {
+        store.sessionQueues.map { it[childId].orEmpty() }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = store.sessionQueues.value[childId].orEmpty())
+    fun sendChild() {
+        val text = draft
+        if (text.isBlank() || sending || queueOperation.value) return
+        sending = true
+        scope.launch {
+            try {
+                // The same rule as the main composer: a Steer chosen while the child is idle is
+                // sent as a queued follow-up, because the host refuses to steer an idle child.
+                if (store.promptSubagent(childId, text, promptDelivery(delivery, running)) && draft == text) {
+                    draft = ""
+                }
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    // Delivery and the child's workspace, side by side: both are properties of talking to it.
+    Column(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
@@ -423,7 +462,10 @@ private fun ChildBody(
                         DsSegment("steer", stringResource(R.string.chat_queue_placement_steering)),
                     ),
                     selectedKey = delivery,
-                    onSelect = onDeliveryChange,
+                    onSelect = {
+                        haptics.selection()
+                        delivery = it
+                    },
                     enabled = !sending && !queueOperation.value,
                 )
             }
@@ -456,12 +498,15 @@ private fun ChildBody(
             )
             FollowUpComposer(
                 draft = draft,
-                onDraftChange = onDraftChange,
+                onDraftChange = { draft = it },
                 placeholder = stringResource(R.string.ink_panel_subagent_followup),
                 enabled = !sending && !queueOperation.value,
                 running = running,
-                onSend = sendChild,
-                onInterrupt = onInterrupt,
+                onSend = {
+                    haptics.confirm()
+                    sendChild()
+                },
+                onInterrupt = { scope.launch { store.interruptSubagent(childId) } },
             )
         } else {
             Text(
@@ -579,3 +624,11 @@ internal inline fun toggleSubagentSelection(
     if (id == openChildId) onClose() else onOpen(id)
 }
 
+private val CHILD_TRANSCRIPT_MAX_HEIGHT = 340.dp
+
+internal fun childTranscriptRowKey(node: ChatNode): Any =
+    if (node is AssistantMessageNode && node.streaming) {
+        "streaming:${node.turn}:${node.step}"
+    } else {
+        node.seq
+    }

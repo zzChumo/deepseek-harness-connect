@@ -3,6 +3,16 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.0-Release] - 2026-12-26
+
+### Features
+
+- **ui**: Add hide remote bar toggle to remote control sheet ([`b60b74b9`](https://github.com/zzChumo/deepseek-harness-connect/commit/b60b74b910e556875bd0e2c3b1a74fe6ea9e508e))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5a5e3305`](https://github.com/zzChumo/deepseek-harness-connect/commit/5a5e3305ca2eb2125d753128b74775a15d344c8e))
+
 ## [0.27.0-Pre_Release] - 2026-12-26
 
 ### Features

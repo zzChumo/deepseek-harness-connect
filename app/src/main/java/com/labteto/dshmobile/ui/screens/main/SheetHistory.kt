@@ -69,7 +69,7 @@ internal fun HistorySheet(
     var query by remember { mutableStateOf("") }
     var held by remember { mutableStateOf<HistoryEntry?>(null) }
     val shown = remember(entries, query) {
-        if (query.isBlank()) entries else entries.filter { historyMatches(query, it.text) }
+        if (query.isBlank()) entries else entries.filter { historyMatches(query, it.searchableText()) }
     }
     DsBottomSheet(
         title = stringResource(R.string.chat_history_title),
@@ -166,7 +166,13 @@ private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit, onHold: (() -> 
                 )
                 Spacer(Modifier.height(2.dp))
             }
-            val text = entry.text.ifEmpty { stringResource(R.string.chat_history_image) }
+            val fileLabel = entry.fileNames.joinToString(", ")
+            val text = when {
+                entry.text.isNotEmpty() -> entry.text
+                fileLabel.isNotEmpty() -> fileLabel
+                entry.hasImage -> stringResource(R.string.chat_history_image)
+                else -> stringResource(R.string.ux_b_file)
+            }
             Text(
                 text,
                 style = DsType.std14,
@@ -174,9 +180,14 @@ private fun HistoryRow(entry: HistoryEntry, onClick: () -> Unit, onHold: (() -> 
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (entry.hasImage && entry.text.isNotEmpty()) {
+            val showImagePill = entry.hasImage && (entry.text.isNotEmpty() || fileLabel.isNotEmpty())
+            val showFilePill = entry.hasFile && (entry.text.isNotEmpty() || fileLabel.isNotEmpty() || entry.hasImage)
+            if (showImagePill || showFilePill) {
                 Spacer(Modifier.height(DsSpacing.tiny))
-                DsPill(text = stringResource(R.string.chat_history_image))
+                Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.tiny)) {
+                    if (showImagePill) DsPill(text = stringResource(R.string.chat_history_image))
+                    if (showFilePill) DsPill(text = stringResource(R.string.ux_b_file))
+                }
             }
         }
     }

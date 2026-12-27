@@ -189,7 +189,8 @@ class ComposerHistoryTest {
     @Test fun aPromptWithNoTextIsNotAHistoryEntry() {
         val nodes: List<ChatNode> = listOf(
             UserMessageNode(1, "u1", listOf(ChatBlock("image")), "user"),
-            UserMessageNode(2, "u2", listOf(ChatBlock("text", "typed")), "user"),
+            UserMessageNode(2, "u2", listOf(ChatBlock("file", text = "spec.pdf")), "user"),
+            UserMessageNode(3, "u3", listOf(ChatBlock("text", "typed")), "user"),
         )
         assertEquals(listOf("typed"), composerHistoryTexts(nodes, running = false))
     }
