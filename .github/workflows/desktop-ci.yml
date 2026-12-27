@@ -42,16 +42,16 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.13'
 
@@ -64,7 +64,7 @@ jobs:
 
       - name: Check packaging shell and changelog scripts
         run: |
-          bash -n packaging/linux/build-deb.sh packaging/linux/build-appimage.sh packaging/build-installer.sh
+          bash -n packaging/version.sh packaging/linux/build-deb.sh packaging/linux/build-appimage.sh packaging/build-installer.sh
           python3 -m py_compile packaging/generate-changelog.py
           sed \
             -e 's|__DIR_SETUP__|DIR=/opt/dsh-connect|' \
@@ -77,7 +77,7 @@ jobs:
 
       - name: Compile, test, and run headless smoke render
         run: |
-          gradle :desktop:compileKotlin :desktop:test :desktop:renderSmoke \
+          gradle :sharedUi:desktopTest :desktop:compileKotlin :desktop:test :desktop:renderSmoke \
             --console=plain \
             --no-daemon \
             --configure-on-demand \
@@ -88,11 +88,12 @@ jobs:
 
       - name: Upload smoke screenshot and test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-ci-outputs
           path: |
             /tmp/dsh-desktop-smoke.png
+            sharedUi/build/reports/tests/desktopTest
             desktop/build/reports/tests/test
           retention-days: 7
           if-no-files-found: ignore

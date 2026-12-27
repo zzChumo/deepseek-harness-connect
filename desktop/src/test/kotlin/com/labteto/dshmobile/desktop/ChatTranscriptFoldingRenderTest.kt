@@ -42,6 +42,7 @@ import org.jetbrains.skia.ImageInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.swing.SwingUtilities
 
 /**
  * Regression test for disappearing ToolCallRow ghost layers when a finished turn folds into a
@@ -133,36 +134,40 @@ class ChatTranscriptFoldingRenderTest {
         settled: ConversationSnapshot,
     ): Image {
         val presentation = WorkStepPresentation(workStepPolicyFor(WorkStepDisplay.Detailed))
-        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
-            DshTheme(ThemePreference.DARK) {
-                val bg = DsTheme.colors.bgBase
-                val listState = rememberLazyListState()
-                Column(Modifier.fillMaxSize().background(bg)) {
-                    Box(Modifier.fillMaxWidth().height(80.dp).background(bg))
-                    ChatTranscript(
-                        conversation = settled,
-                        loading = false,
-                        loadingOlder = false,
-                        loadOlderFailed = false,
-                        context = ChatNodeContext(
-                            nodes = settled.nodes,
-                            running = false,
-                            cwd = "/repo",
-                            presentation = presentation,
-                        ),
-                        listState = listState,
-                        onLoadOlder = {},
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+        lateinit var rendered: Image
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
+                DshTheme(ThemePreference.DARK) {
+                    val bg = DsTheme.colors.bgBase
+                    val listState = rememberLazyListState()
+                    Column(Modifier.fillMaxSize().background(bg)) {
+                        Box(Modifier.fillMaxWidth().height(80.dp).background(bg))
+                        ChatTranscript(
+                            conversation = settled,
+                            loading = false,
+                            loadingOlder = false,
+                            loadOlderFailed = false,
+                            context = ChatNodeContext(
+                                nodes = settled.nodes,
+                                running = false,
+                                cwd = "/repo",
+                                presentation = presentation,
+                            ),
+                            listState = listState,
+                            onLoadOlder = {},
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
                 }
             }
+            try {
+                scene.render(0L)
+                rendered = scene.render(16_000_000L)
+            } finally {
+                scene.close()
+            }
         }
-        try {
-            scene.render(0L)
-            return scene.render(16_000_000L)
-        } finally {
-            scene.close()
-        }
+        return rendered
     }
 
     @Test
@@ -185,53 +190,55 @@ class ChatTranscriptFoldingRenderTest {
             blank = false,
         )
 
-        var snapshot by mutableStateOf(runningSnapshot)
         var topBarBgArgb = 0
         val presentation = WorkStepPresentation(workStepPolicyFor(WorkStepDisplay.Detailed))
-        val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
-            DshTheme(ThemePreference.DARK) {
-                val bg = DsTheme.colors.bgBase
-                topBarBgArgb = bg.toArgb()
-                val listState = rememberLazyListState()
-                Column(Modifier.fillMaxSize().background(bg)) {
-                    Box(Modifier.fillMaxWidth().height(topBarHeight.dp).background(bg))
-                    ChatTranscript(
-                        conversation = snapshot,
-                        loading = false,
-                        loadingOlder = false,
-                        loadOlderFailed = false,
-                        context = ChatNodeContext(
-                            nodes = snapshot.nodes,
-                            running = snapshot.running,
-                            cwd = "/repo",
-                            presentation = presentation,
-                        ),
-                        listState = listState,
-                        onLoadOlder = {},
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
+        lateinit var runningImage: Image
+        lateinit var afterFoldImage: Image
+        SwingUtilities.invokeAndWait {
+            var snapshot by mutableStateOf(runningSnapshot)
+            val scene = ImageComposeScene(width = width, height = height, density = Density(1f)) {
+                DshTheme(ThemePreference.DARK) {
+                    val bg = DsTheme.colors.bgBase
+                    topBarBgArgb = bg.toArgb()
+                    val listState = rememberLazyListState()
+                    Column(Modifier.fillMaxSize().background(bg)) {
+                        Box(Modifier.fillMaxWidth().height(topBarHeight.dp).background(bg))
+                        ChatTranscript(
+                            conversation = snapshot,
+                            loading = false,
+                            loadingOlder = false,
+                            loadOlderFailed = false,
+                            context = ChatNodeContext(
+                                nodes = snapshot.nodes,
+                                running = snapshot.running,
+                                cwd = "/repo",
+                                presentation = presentation,
+                            ),
+                            listState = listState,
+                            onLoadOlder = {},
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
                 }
             }
-        }
 
-        val runningImage: Image
-        val afterFoldImage: Image
-        try {
-            // Render the active turn across frames so fade-in settles and ToolCallRows hold layers
-            // tracked by LazyLayoutItemAnimator.
-            scene.render(0L)
-            scene.render(16_000_000L)
-            scene.render(200_000_000L)
-            scene.render(500_000_000L)
-            runningImage = scene.render(600_000_000L)
+            try {
+                // Render the active turn across frames so fade-in settles and ToolCallRows hold layers
+                // tracked by LazyLayoutItemAnimator.
+                scene.render(0L)
+                scene.render(16_000_000L)
+                scene.render(200_000_000L)
+                scene.render(500_000_000L)
+                runningImage = scene.render(600_000_000L)
 
-            // Finish the turn so foldProcessRows collapses tool rows into ProcessRow while keeping Context.
-            snapshot = settledSnapshot
-            Snapshot.sendApplyNotifications()
-            scene.render(616_000_000L)
-            afterFoldImage = scene.render(632_000_000L)
-        } finally {
-            scene.close()
+                // Finish the turn so foldProcessRows collapses tool rows into ProcessRow while keeping Context.
+                snapshot = settledSnapshot
+                Snapshot.sendApplyNotifications()
+                scene.render(616_000_000L)
+                afterFoldImage = scene.render(632_000_000L)
+            } finally {
+                scene.close()
+            }
         }
 
         val runningPixels = runningImage.readPixelsArgb()
