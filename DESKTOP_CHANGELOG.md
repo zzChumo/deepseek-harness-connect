@@ -3,6 +3,21 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.1-Release] - 2026-12-27
+
+### Bug Fixes
+
+- **ui**: Show file-only messages in transcript, history, and queue ([`bdc27e2a`](https://github.com/zzChumo/deepseek-harness-connect/commit/bdc27e2a80fa356de388b8332b654f4a1d7eedd9))
+
+### Performance
+
+- **ui**: Avoid idle infinite animations in MascotMark ([`ee2724f7`](https://github.com/zzChumo/deepseek-harness-connect/commit/ee2724f7d48e0a3b752142e1edf3e44a931ed559))
+- **ui**: Throttle subagent transcript updates and virtualize subagent sheet ([`b33dd368`](https://github.com/zzChumo/deepseek-harness-connect/commit/b33dd368ece64d0481716646217aa36bf250d791))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`4e67bd46`](https://github.com/zzChumo/deepseek-harness-connect/commit/4e67bd46621dd3c65c06ce964c900d7dd5202955))
+
 ## [0.27.0-Release] - 2026-12-26
 
 ### Features
