@@ -3,6 +3,20 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.2-Pre_Release] - 2026-12-27
+
+### Testing
+
+- **desktop**: Run ImageComposeScene tests on Swing EDT ([`fd5401fa`](https://github.com/zzChumo/deepseek-harness-connect/commit/fd5401fa83808a29b4bd58d13196d3ec10936cbf))
+
+### CI & Packaging
+
+- **desktop**: Upgrade workflow actions and include sharedUi desktop tests ([`76740855`](https://github.com/zzChumo/deepseek-harness-connect/commit/7674085520a82e153dbbfa8f8568308fb0ee400f))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`9de63fd3`](https://github.com/zzChumo/deepseek-harness-connect/commit/9de63fd3854a2a7df37d16a53552eb03d9f0654e))
+
 ## [0.27.1-Release] - 2026-12-27
 
 ### Bug Fixes
