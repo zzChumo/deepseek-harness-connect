@@ -2,13 +2,11 @@ package com.labteto.dshmobile.desktop
 
 import com.sun.jna.Library
 import com.sun.jna.Native
-import com.sun.jna.Platform
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.EventQueue
-import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.Toolkit
 import java.awt.Window
@@ -18,7 +16,6 @@ import java.awt.event.InputMethodEvent
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.lang.reflect.Field
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import kotlin.math.roundToInt
@@ -56,19 +53,10 @@ internal object LinuxXimSpotBridge {
         val x11: X11Ime,
     )
 
-    private val initialized = AtomicBoolean(false)
-    @Volatile
-    private var bridge: ReflectionBridge? = null
-
-    private fun ensureBridge(): ReflectionBridge? {
-        if (initialized.compareAndSet(false, true)) {
-            bridge = createBridge()
-        }
-        return bridge
-    }
+    private val bridge: ReflectionBridge? by lazy(::createBridge)
 
     private fun createBridge(): ReflectionBridge? {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
+        if (!LinuxX11Support.isHeadfulLinux) return null
         val vendor = System.getProperty("java.vendor", "")
         if (vendor.contains("JetBrains", ignoreCase = true)) {
             DesktopRuntime.logEvent("xim spot bridge: skipped on JetBrains Runtime ($vendor)")
@@ -97,12 +85,21 @@ internal object LinuxXimSpotBridge {
         }.getOrNull()
     }
 
+    private fun Component.belongsTo(window: Window): Boolean =
+        this === window || SwingUtilities.getWindowAncestor(this) === window
+
+    private fun activeImeFocusOwner(window: Window): Component? {
+        if (!window.isShowing) return null
+        val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return null
+        return owner.takeIf { it.belongsTo(window) && it.inputMethodRequests != null }
+    }
+
     /**
      * Installs an AWT event listener that keeps XIM's `XNSpotLocation` synced with the active
      * Compose text field caret for [window]. Returns a disposer to uninstall the listener.
      */
     fun install(window: Window): () -> Unit {
-        val activeBridge = ensureBridge() ?: return {}
+        val activeBridge = bridge ?: return {}
         var lastIcAddr = 0L
         var lastX = Int.MIN_VALUE
         var lastY = Int.MIN_VALUE
@@ -110,9 +107,7 @@ internal object LinuxXimSpotBridge {
         val spot = XPoint()
 
         fun syncNow() {
-            if (!window.isShowing) return
-            val focusOwner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return
-            if (focusOwner !== window && SwingUtilities.getWindowAncestor(focusOwner) !== window) return
+            val focusOwner = activeImeFocusOwner(window) ?: return
             val req = focusOwner.inputMethodRequests ?: return
             val screenRect = runCatching { req.getTextLocation(null) }.getOrNull() ?: return
             if (screenRect.x == 0 && screenRect.y == 0 && screenRect.width == 0 && screenRect.height == 0) return
@@ -175,15 +170,8 @@ internal object LinuxXimSpotBridge {
         // without triggering 3 redundant X11/AWT-lock round trips per keystroke.
         val deferredTimer = Timer(20) { syncNow() }.apply { isRepeats = false }
 
-        fun hasActiveImeFocus(): Boolean {
-            if (!window.isShowing) return false
-            val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return false
-            if (owner !== window && SwingUtilities.getWindowAncestor(owner) !== window) return false
-            return owner.inputMethodRequests != null
-        }
-
         fun scheduleSync(immediate: Boolean) {
-            if (!hasActiveImeFocus()) return
+            if (activeImeFocusOwner(window) == null) return
             if (immediate) {
                 EventQueue.invokeLater { syncNow() }
             }
@@ -192,7 +180,7 @@ internal object LinuxXimSpotBridge {
 
         val listener = AWTEventListener { event ->
             val src = event.source as? Component ?: return@AWTEventListener
-            if (src !== window && SwingUtilities.getWindowAncestor(src) !== window) return@AWTEventListener
+            if (!src.belongsTo(window)) return@AWTEventListener
             when (event.id) {
                 InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
                 InputMethodEvent.CARET_POSITION_CHANGED -> scheduleSync(immediate = true)

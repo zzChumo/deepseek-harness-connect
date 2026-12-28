@@ -9,7 +9,6 @@ import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.Window
 import java.lang.reflect.Method
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Shared Linux X11 / XWayland reflection and JNA loader helpers for OpenJDK's `XToolkit`.
@@ -31,30 +30,14 @@ internal object LinuxX11Support {
         val getPeer: Method,
     )
 
-    private val initialized = AtomicBoolean(false)
-    @Volatile
-    private var bridge: ToolkitBridge? = null
+    val isHeadfulLinux: Boolean
+        get() = Platform.isLinux() && !GraphicsEnvironment.isHeadless()
 
-    private val peerInitialized = AtomicBoolean(false)
-    @Volatile
-    private var peerBridge: PeerBridge? = null
-
-    private fun ensureBridge(): ToolkitBridge? {
-        if (initialized.compareAndSet(false, true)) {
-            bridge = createBridge()
-        }
-        return bridge
-    }
-
-    private fun ensurePeerBridge(): PeerBridge? {
-        if (peerInitialized.compareAndSet(false, true)) {
-            peerBridge = createPeerBridge()
-        }
-        return peerBridge
-    }
+    private val bridge: ToolkitBridge? by lazy(::createBridge)
+    private val peerBridge: PeerBridge? by lazy(::createPeerBridge)
 
     private fun createBridge(): ToolkitBridge? {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
+        if (!isHeadfulLinux) return null
         return runCatching {
             val xToolkitClass = Class.forName("sun.awt.X11.XToolkit")
             val awtLock = xToolkitClass.getMethod("awtLock").apply { isAccessible = true }
@@ -67,7 +50,7 @@ internal object LinuxX11Support {
     }
 
     private fun createPeerBridge(): PeerBridge? {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
+        if (!isHeadfulLinux) return null
         return runCatching {
             val awtAccessorClass = Class.forName("sun.awt.AWTAccessor")
             val getComponentAccessor = awtAccessorClass.getMethod("getComponentAccessor").apply { isAccessible = true }
@@ -85,11 +68,11 @@ internal object LinuxX11Support {
     }
 
     /** True when running headful on Linux and the OpenJDK XToolkit reflection bridge is usable. */
-    val isAvailable: Boolean get() = ensureBridge() != null
+    val isAvailable: Boolean get() = bridge != null
 
     /** Loads a JNA binding for `libX11`, trying both the generic name and SONAME `libX11.so.6`. */
     fun <T : Library> loadX11Library(type: Class<T>): T? {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return null
+        if (!isHeadfulLinux) return null
         return runCatching { Native.load("X11", type) }.getOrNull()
             ?: runCatching { Native.load("libX11.so.6", type) }.getOrNull()
     }
@@ -98,7 +81,7 @@ internal object LinuxX11Support {
     fun resolveWindowXid(window: Window): Long? {
         val jnaXid = runCatching { Native.getWindowID(window) }.getOrDefault(0L)
         if (jnaXid != 0L) return jnaXid
-        val b = ensurePeerBridge() ?: return null
+        val b = peerBridge ?: return null
         return runCatching {
             val accessor = b.getComponentAccessor.invoke(null) ?: return@runCatching null
             val peer = b.getPeer.invoke(accessor, window) ?: return@runCatching null
@@ -114,26 +97,15 @@ internal object LinuxX11Support {
      * Runs [block] while holding AWT's X11 lock, passing the active X11 `Display*` pointer (or
      * returning null if no X11 display is initialized).
      */
-    fun <T> withAwtDisplayLock(block: (display: Pointer) -> T): T? {
-        val b = ensureBridge() ?: return null
-        return runCatching {
-            b.awtLock.invoke(null)
-            try {
-                val displayAddr = (b.getDisplay.invoke(null) as? Long) ?: return@runCatching null
-                if (displayAddr == 0L) return@runCatching null
-                block(Pointer(displayAddr))
-            } finally {
-                b.awtUnlock.invoke(null)
-            }
-        }.getOrNull()
-    }
+    fun <T> withAwtDisplayLock(block: (display: Pointer) -> T): T? =
+        withAwtLock { getDisplay -> getDisplay()?.let(block) }
 
     /**
      * Runs [block] while holding AWT's X11 lock, supplying a lazy `Display*` accessor for callers
      * that only need the display pointer after validating native state.
      */
     fun <T> withAwtLock(block: (display: () -> Pointer?) -> T): T? {
-        val b = ensureBridge() ?: return null
+        val b = bridge ?: return null
         return runCatching {
             b.awtLock.invoke(null)
             try {

@@ -19,6 +19,7 @@ import com.labteto.dshmobile.core.browser.parseBrowserAddress
 import com.labteto.dshmobile.desktop.DesktopRuntime
 import java.awt.Desktop
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.IDN
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -212,17 +213,14 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
         state.progress = 0
     }
 
-    fun goBack(): Boolean {
-        if (historyIndex <= 0) return false
-        historyIndex--
-        updateHistoryFlags()
-        navigateTo(history[historyIndex], recordHistory = false)
-        return true
-    }
+    fun goBack(): Boolean = stepHistory(-1)
 
-    fun goForward(): Boolean {
-        if (historyIndex < 0 || historyIndex >= history.lastIndex) return false
-        historyIndex++
+    fun goForward(): Boolean = stepHistory(+1)
+
+    private fun stepHistory(delta: Int): Boolean {
+        val targetIndex = historyIndex + delta
+        if (historyIndex < 0 || targetIndex !in history.indices) return false
+        historyIndex = targetIndex
         updateHistoryFlags()
         navigateTo(history[historyIndex], recordHistory = false)
         return true
@@ -274,15 +272,16 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
         }
 
         activeJob = scope.launch {
+            fun fail(problem: BrowserProblem) {
+                state.loading = false
+                state.progress = 0
+                state.problem = problem
+            }
             try {
                 val result = withContext(Dispatchers.IO) { fetchPage(url) }
                 if (requestSerial.get() != serial) return@launch
                 when (result) {
-                    is FetchResult.Gated -> {
-                        state.loading = false
-                        state.progress = 0
-                        state.problem = result.problem
-                    }
+                    is FetchResult.Gated -> fail(result.problem)
                     is FetchResult.Loaded -> {
                         val page = result.page
                         loadedPage = page
@@ -303,14 +302,10 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                 throw e
             } catch (e: SSLException) {
                 if (requestSerial.get() != serial) return@launch
-                state.loading = false
-                state.progress = 0
-                state.problem = BrowserProblem.Tls(url)
+                fail(BrowserProblem.Tls(url))
             } catch (e: Exception) {
                 if (requestSerial.get() != serial) return@launch
-                state.loading = false
-                state.progress = 0
-                state.problem = BrowserProblem.LoadFailed(url, e.message ?: e.javaClass.simpleName)
+                fail(BrowserProblem.LoadFailed(url, e.message ?: e.javaClass.simpleName))
             } finally {
                 if (requestSerial.get() == serial) {
                     activeCall = null
@@ -337,51 +332,8 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
             }
             val rawContentType = resp.header("Content-Type").orEmpty()
             val mime = rawContentType.substringBefore(';').trim().lowercase()
-
-            val bytes = resp.body?.byteStream()?.use { stream ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(16 * 1024)
-                var total = 0
-                while (true) {
-                    val read = stream.read(buf)
-                    if (read < 0) break
-                    val remaining = MAX_PAGE_BYTES - total
-                    if (remaining <= 0) break
-                    val toWrite = minOf(read, remaining)
-                    out.write(buf, 0, toWrite)
-                    total += toWrite
-                }
-                out.toByteArray()
-            } ?: ByteArray(0)
-
-            val charset = HtmlReaderParser.parseCharset(rawContentType)
-            val content: LoadedContent
-            var pageTitle: String? = null
-            when {
-                mime.startsWith("image/") -> {
-                    val bitmap = runCatching {
-                        SkiaImage.makeFromEncoded(bytes).use { img -> img.toComposeImageBitmap() }
-                    }.getOrNull()
-                    content = if (bitmap != null) {
-                        LoadedContent.Picture(bitmap, bitmap.width, bitmap.height)
-                    } else {
-                        LoadedContent.Binary(mime.ifEmpty { "application/octet-stream" }, bytes.size.toLong())
-                    }
-                }
-                mime.contains("html") || mime.contains("xhtml") || (mime.isEmpty() && HtmlReaderParser.looksLikeHtml(bytes)) -> {
-                    val html = String(bytes, charset)
-                    val parsed = HtmlReaderParser.parseHtmlForReader(html, finalUrl)
-                    pageTitle = parsed.title
-                    content = LoadedContent.Html(parsed.blocks, parsed.links, html)
-                }
-                mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") ||
-                    mime.contains("javascript") || mime.contains("ecmascript") -> {
-                    content = LoadedContent.PlainText(String(bytes, charset))
-                }
-                else -> {
-                    content = LoadedContent.Binary(mime.ifEmpty { "application/octet-stream" }, bytes.size.toLong())
-                }
-            }
+            val bytes = resp.body?.byteStream()?.use(::readBoundedBytes) ?: ByteArray(0)
+            val (content, pageTitle) = decodeContent(bytes, rawContentType, mime, finalUrl)
             return FetchResult.Loaded(
                 page = LoadedPage(
                     url = finalUrl,
@@ -393,6 +345,52 @@ internal class BrowserViewHolder(private val state: BrowserTabState) {
                 ),
                 notice = null,
             )
+        }
+    }
+
+    private fun readBoundedBytes(stream: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (total < MAX_PAGE_BYTES) {
+            val read = stream.read(buf)
+            if (read < 0) break
+            val toWrite = minOf(read, MAX_PAGE_BYTES - total)
+            out.write(buf, 0, toWrite)
+            total += toWrite
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeContent(
+        bytes: ByteArray,
+        rawContentType: String,
+        mime: String,
+        finalUrl: String,
+    ): Pair<LoadedContent, String?> {
+        val charset = HtmlReaderParser.parseCharset(rawContentType)
+        return when {
+            mime.startsWith("image/") -> {
+                val bitmap = runCatching {
+                    SkiaImage.makeFromEncoded(bytes).use { img -> img.toComposeImageBitmap() }
+                }.getOrNull()
+                val content = if (bitmap != null) {
+                    LoadedContent.Picture(bitmap, bitmap.width, bitmap.height)
+                } else {
+                    LoadedContent.Binary(mime.ifEmpty { "application/octet-stream" }, bytes.size.toLong())
+                }
+                content to null
+            }
+            mime.contains("html") || mime.contains("xhtml") || (mime.isEmpty() && HtmlReaderParser.looksLikeHtml(bytes)) -> {
+                val html = String(bytes, charset)
+                val parsed = HtmlReaderParser.parseHtmlForReader(html, finalUrl)
+                LoadedContent.Html(parsed.blocks, parsed.links, html) to parsed.title
+            }
+            mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") ||
+                mime.contains("javascript") || mime.contains("ecmascript") -> {
+                LoadedContent.PlainText(String(bytes, charset)) to null
+            }
+            else -> LoadedContent.Binary(mime.ifEmpty { "application/octet-stream" }, bytes.size.toLong()) to null
         }
     }
 

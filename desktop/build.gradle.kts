@@ -25,6 +25,10 @@ kotlin {
     }
 }
 
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(17)
+}
+
 /**
  * The release version, read from `DSH_VERSION_NAME` — the same variable `:app` and the packaging
  * scripts use. `BuildConfig` used to be a hand-written constant, so a package built after a version
@@ -304,9 +308,14 @@ val stageWindowsApp = tasks.register<Sync>("stageWindowsApp") {
     }
     doLast {
         // Generate app.jar with Class-Path pointing to all jars in lib/
+        // Keep desktop.jar first so runtime overrides (e.g. CharHelpers_jvmKt) precede Compose JARs.
         val appDir = destinationDir
         val libDir = File(appDir, "lib")
-        val jars = libDir.listFiles { _, name -> name.endsWith(".jar") }?.map { "lib/${it.name}" }?.sorted() ?: emptyList()
+        val jars = libDir.listFiles { _, name -> name.endsWith(".jar") }
+            ?.map { it.name }
+            ?.sortedWith(compareBy<String> { it != "desktop.jar" }.thenBy { it })
+            ?.map { "lib/$it" }
+            ?: emptyList()
         val manifest = Manifest()
         val attrs = manifest.mainAttributes
         attrs[Attributes.Name.MANIFEST_VERSION] = "1.0"

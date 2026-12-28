@@ -338,7 +338,10 @@ if [[ -n $APP_SRC ]]; then
 import os, sys, zipfile
 app_stage = sys.argv[1]
 lib_dir = os.path.join(app_stage, 'lib')
-jars = sorted([f for f in os.listdir(lib_dir) if f.endswith('.jar')])
+jars = sorted(
+    [f for f in os.listdir(lib_dir) if f.endswith('.jar')],
+    key=lambda name: (name != 'desktop.jar', name),
+)
 cp_entries = ['lib/' + j for j in jars]
 manifest_lines = ['Manifest-Version: 1.0', 'Main-Class: com.labteto.dshmobile.desktop.MainKt']
 cp_line = 'Class-Path: ' + ' '.join(cp_entries)

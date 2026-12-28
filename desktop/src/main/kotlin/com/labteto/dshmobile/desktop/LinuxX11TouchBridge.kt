@@ -10,7 +10,6 @@ import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.NativeLongByReference
 import com.sun.jna.ptr.PointerByReference
-import java.awt.GraphicsEnvironment
 import java.awt.Window
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -151,20 +150,12 @@ internal object LinuxX11TouchBridge {
 
     private val sessions = ConcurrentHashMap<Window, Session>()
 
-    private val x11: X11TouchLib? by lazy {
-        if (!Platform.isLinux()) null
-        else runCatching { Native.load("X11", X11TouchLib::class.java) }.getOrNull()
-    }
+    private fun <T : Library> loadLinuxLib(name: String, type: Class<T>): T? =
+        if (Platform.isLinux()) runCatching { Native.load(name, type) }.getOrNull() else null
 
-    private val xi: XiLib? by lazy {
-        if (!Platform.isLinux()) null
-        else runCatching { Native.load("Xi", XiLib::class.java) }.getOrNull()
-    }
-
-    private val libc: CLib? by lazy {
-        if (!Platform.isLinux()) null
-        else runCatching { Native.load("c", CLib::class.java) }.getOrNull()
-    }
+    private val x11: X11TouchLib? by lazy { LinuxX11Support.loadX11Library(X11TouchLib::class.java) }
+    private val xi: XiLib? by lazy { loadLinuxLib("Xi", XiLib::class.java) }
+    private val libc: CLib? by lazy { loadLinuxLib("c", CLib::class.java) }
 
     internal fun setXiMaskBit(mask: ByteArray, event: Int) {
         val byteIndex = event ushr 3
@@ -209,14 +200,14 @@ internal object LinuxX11TouchBridge {
 
     /** Starts an XInput2 touch reader for [window] on Linux (no-op elsewhere or when disabled). */
     fun attach(window: Window) {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless() || !DesktopTouchBridge.enabled) return
+        if (!LinuxX11Support.isHeadfulLinux || !DesktopTouchBridge.enabled) return
         if (sessions.containsKey(window)) return
         val x11Lib = x11 ?: return
         val xiLib = xi ?: return
         val cLib = libc ?: return
 
-        val xid = runCatching { Native.getWindowID(window) }.getOrDefault(0L)
-        if (xid == 0L) {
+        val xid = LinuxX11Support.resolveWindowXid(window)
+        if (xid == null) {
             DesktopRuntime.logEvent("touch(linux): window has no XID yet, skipping XInput2 attach")
             return
         }
@@ -255,47 +246,18 @@ internal object LinuxX11TouchBridge {
             return
         }
         try {
-            val xiOpcode = IntByReference()
-            val firstEvent = IntByReference()
-            val firstError = IntByReference()
-            if (x11Lib.XQueryExtension(display, "XInputExtension", xiOpcode, firstEvent, firstError) == 0) {
-                DesktopRuntime.logEvent("touch(linux): XInputExtension unavailable")
-                return
-            }
-            val major = IntByReference(2)
-            val minor = IntByReference(2)
-            if (xiLib.XIQueryVersion(display, major, minor) != 0 ||
-                major.value < 2 || (major.value == 2 && minor.value < 2)
-            ) {
-                DesktopRuntime.logEvent("touch(linux): XInput2 >= 2.2 unavailable (got ${major.value}.${minor.value})")
-                return
-            }
+            val (opcode, versionLabel) = queryXInput22(x11Lib, xiLib, display) ?: return
 
             val targetXid = resolveCanvasXid(window, xid, x11Lib, display, running)
             val winId = NativeLong(targetXid)
+            val xidTag = "canvas xid=0x${java.lang.Long.toHexString(targetXid)} (frame=0x${java.lang.Long.toHexString(xid)})"
             if (isTouchAlreadySelected(x11Lib, xiLib, display, winId)) {
-                DesktopRuntime.logEvent(
-                    "touch(linux): XI_Touch already selected on canvas xid=0x${java.lang.Long.toHexString(targetXid)} (frame=0x${java.lang.Long.toHexString(xid)}), skipping",
-                )
+                DesktopRuntime.logEvent("touch(linux): XI_Touch already selected on $xidTag, skipping")
                 return
             }
 
-            val maskBytes = ByteArray(XI_MASK_LEN)
-            setXiMaskBit(maskBytes, XI_TOUCH_BEGIN)
-            setXiMaskBit(maskBytes, XI_TOUCH_UPDATE)
-            setXiMaskBit(maskBytes, XI_TOUCH_END)
-            val maskMem = Memory(XI_MASK_LEN.toLong()).apply { write(0, maskBytes, 0, XI_MASK_LEN) }
-            val evMask = XIEventMask().apply {
-                deviceid = XI_ALL_MASTER_DEVICES
-                mask_len = XI_MASK_LEN
-                mask = maskMem
-                write()
-            }
-            xiLib.XISelectEvents(display, winId, evMask, 1)
-            x11Lib.XFlush(display)
-            DesktopRuntime.logEvent(
-                "touch(linux): attached XInput ${major.value}.${minor.value} on canvas xid=0x${java.lang.Long.toHexString(targetXid)} (frame=0x${java.lang.Long.toHexString(xid)})",
-            )
+            selectTouchEvents(x11Lib, xiLib, display, winId)
+            DesktopRuntime.logEvent("touch(linux): attached XInput $versionLabel on $xidTag")
 
             val fd = x11Lib.XConnectionNumber(display)
             val pollFd = PollFd().apply {
@@ -304,7 +266,6 @@ internal object LinuxX11TouchBridge {
                 write()
             }
             val eventBuf = Memory(192)
-            val opcode = xiOpcode.value
             val loggedFirstTouch = AtomicBoolean(false)
 
             while (running.get() && window.isDisplayable) {
@@ -314,30 +275,7 @@ internal object LinuxX11TouchBridge {
                 }
                 while (running.get() && x11Lib.XPending(display) > 0) {
                     x11Lib.XNextEvent(display, eventBuf)
-                    if (eventBuf.getInt(0) != GENERIC_EVENT) continue
-                    if (x11Lib.XGetEventData(display, eventBuf) == 0) continue
-                    try {
-                        val cookie = XGenericEventCookie(eventBuf)
-                        val data = cookie.data
-                        if (cookie.extension == opcode && data != null) {
-                            val phase = xiEvTypeToPhase(cookie.evtype) ?: continue
-                            val dev = XIDeviceEvent(data)
-                            if (phase == TouchPhase.DOWN && loggedFirstTouch.compareAndSet(false, true)) {
-                                DesktopRuntime.logEvent(
-                                    "touch(linux): first XI_TouchBegin id=${dev.detail} pos=${dev.event_x.toInt()},${dev.event_y.toInt()}",
-                                )
-                            }
-                            DesktopTouchBridge.dispatchTouch(
-                                window = window,
-                                phase = phase,
-                                pointerId = dev.detail.toLong(),
-                                xPx = dev.event_x.toFloat(),
-                                yPx = dev.event_y.toFloat(),
-                            )
-                        }
-                    } finally {
-                        x11Lib.XFreeEventData(display, eventBuf)
-                    }
+                    handleGenericEvent(window, x11Lib, display, eventBuf, opcode, loggedFirstTouch)
                 }
             }
         } catch (t: Throwable) {
@@ -345,6 +283,71 @@ internal object LinuxX11TouchBridge {
         } finally {
             runCatching { x11Lib.XCloseDisplay(display) }
             sessions.remove(window)
+        }
+    }
+
+    private fun queryXInput22(x11Lib: X11TouchLib, xiLib: XiLib, display: Pointer): Pair<Int, String>? {
+        val xiOpcode = IntByReference()
+        if (x11Lib.XQueryExtension(display, "XInputExtension", xiOpcode, IntByReference(), IntByReference()) == 0) {
+            DesktopRuntime.logEvent("touch(linux): XInputExtension unavailable")
+            return null
+        }
+        val major = IntByReference(2)
+        val minor = IntByReference(2)
+        if (xiLib.XIQueryVersion(display, major, minor) != 0 ||
+            major.value < 2 || (major.value == 2 && minor.value < 2)
+        ) {
+            DesktopRuntime.logEvent("touch(linux): XInput2 >= 2.2 unavailable (got ${major.value}.${minor.value})")
+            return null
+        }
+        return xiOpcode.value to "${major.value}.${minor.value}"
+    }
+
+    private fun selectTouchEvents(x11Lib: X11TouchLib, xiLib: XiLib, display: Pointer, winId: NativeLong) {
+        val maskBytes = ByteArray(XI_MASK_LEN)
+        setXiMaskBit(maskBytes, XI_TOUCH_BEGIN)
+        setXiMaskBit(maskBytes, XI_TOUCH_UPDATE)
+        setXiMaskBit(maskBytes, XI_TOUCH_END)
+        val maskMem = Memory(XI_MASK_LEN.toLong()).apply { write(0, maskBytes, 0, XI_MASK_LEN) }
+        val evMask = XIEventMask().apply {
+            deviceid = XI_ALL_MASTER_DEVICES
+            mask_len = XI_MASK_LEN
+            mask = maskMem
+            write()
+        }
+        xiLib.XISelectEvents(display, winId, evMask, 1)
+        x11Lib.XFlush(display)
+    }
+
+    private fun handleGenericEvent(
+        window: Window,
+        x11Lib: X11TouchLib,
+        display: Pointer,
+        eventBuf: Memory,
+        opcode: Int,
+        loggedFirstTouch: AtomicBoolean,
+    ) {
+        if (eventBuf.getInt(0) != GENERIC_EVENT || x11Lib.XGetEventData(display, eventBuf) == 0) return
+        try {
+            val cookie = XGenericEventCookie(eventBuf)
+            val data = cookie.data
+            if (cookie.extension != opcode || data == null) return
+            val phase = xiEvTypeToPhase(cookie.evtype) ?: return
+            val dev = XIDeviceEvent(data)
+            if (phase == TouchPhase.DOWN && loggedFirstTouch.compareAndSet(false, true)) {
+                DesktopRuntime.logEvent(
+                    "touch(linux): first XI_TouchBegin id=${dev.detail} pos=${dev.event_x.toInt()},${dev.event_y.toInt()}",
+                )
+            }
+            DesktopTouchBridge.dispatchTouch(
+                window = window,
+                phase = phase,
+                pointerId = dev.detail.toLong(),
+                xPx = dev.event_x.toFloat(),
+                yPx = dev.event_y.toFloat(),
+            )
+        } finally {
+            x11Lib.XFreeEventData(display, eventBuf)
         }
     }
 

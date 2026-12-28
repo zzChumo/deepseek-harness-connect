@@ -1,11 +1,9 @@
 package com.labteto.dshmobile.desktop
 
-import com.sun.jna.Platform
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.EventQueue
 import java.awt.Frame
-import java.awt.GraphicsEnvironment
 import java.awt.MouseInfo
 import java.awt.Point
 import java.awt.Toolkit
@@ -46,7 +44,7 @@ internal object DesktopHorizontalWheel {
 
     /** Installs the AWT `EventQueue` translator on Linux desktop (no-op elsewhere or headless). */
     fun installLinuxFilterIfNeeded() {
-        if (!Platform.isLinux() || GraphicsEnvironment.isHeadless()) return
+        if (!LinuxX11Support.isHeadfulLinux) return
         if (!linuxInstalled.compareAndSet(false, true)) return
         runCatching {
             Toolkit.getDefaultToolkit().systemEventQueue.push(
@@ -111,21 +109,16 @@ internal object DesktopHorizontalWheel {
         val direction = linuxHorizontalDirection(event.button)
         if (direction == 0) return event
         return when (event.id) {
-            MouseEvent.MOUSE_PRESSED -> MouseWheelEvent(
-                event.component,
-                MouseEvent.MOUSE_WHEEL,
-                event.getWhen(),
-                event.modifiersEx or InputEvent.SHIFT_DOWN_MASK,
-                event.x,
-                event.y,
-                event.xOnScreen,
-                event.yOnScreen,
-                0,
-                false,
-                MouseWheelEvent.WHEEL_UNIT_SCROLL,
-                1,
-                direction,
-                direction.toDouble(),
+            MouseEvent.MOUSE_PRESSED -> horizontalWheelEvent(
+                source = event.component,
+                whenMs = event.getWhen(),
+                modifiersEx = event.modifiersEx or InputEvent.SHIFT_DOWN_MASK,
+                localX = event.x,
+                localY = event.y,
+                screenX = event.xOnScreen,
+                screenY = event.yOnScreen,
+                wheelRotation = direction,
+                preciseWheelRotation = direction.toDouble(),
             )
             MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED -> null
             else -> event
@@ -154,29 +147,49 @@ internal object DesktopHorizontalWheel {
             val target: Component = DesktopWindowFocus.findFocusableCanvas(frame) ?: frame
             if (!target.isShowing) return@invokeLater
             val (localX, localY, screenX, screenY) = resolveLogicalCoordinates(target, physScreenX, physScreenY)
-            val intRotation = when {
-                rotation > 0.0 -> maxOf(1, rotation.roundToInt())
-                else -> minOf(-1, rotation.roundToInt())
-            }
-            val wheelEvent = MouseWheelEvent(
-                target,
-                MouseEvent.MOUSE_WHEEL,
-                timestamp,
-                InputEvent.SHIFT_DOWN_MASK,
-                localX,
-                localY,
-                screenX,
-                screenY,
-                0,
-                false,
-                MouseWheelEvent.WHEEL_UNIT_SCROLL,
-                1,
-                intRotation,
-                rotation,
+            val intRotation = if (rotation > 0.0) maxOf(1, rotation.roundToInt()) else minOf(-1, rotation.roundToInt())
+            target.dispatchEvent(
+                horizontalWheelEvent(
+                    source = target,
+                    whenMs = timestamp,
+                    modifiersEx = InputEvent.SHIFT_DOWN_MASK,
+                    localX = localX,
+                    localY = localY,
+                    screenX = screenX,
+                    screenY = screenY,
+                    wheelRotation = intRotation,
+                    preciseWheelRotation = rotation,
+                ),
             )
-            target.dispatchEvent(wheelEvent)
         }
     }
+
+    private fun horizontalWheelEvent(
+        source: Component,
+        whenMs: Long,
+        modifiersEx: Int,
+        localX: Int,
+        localY: Int,
+        screenX: Int,
+        screenY: Int,
+        wheelRotation: Int,
+        preciseWheelRotation: Double,
+    ): MouseWheelEvent = MouseWheelEvent(
+        source,
+        MouseEvent.MOUSE_WHEEL,
+        whenMs,
+        modifiersEx,
+        localX,
+        localY,
+        screenX,
+        screenY,
+        0,
+        false,
+        MouseWheelEvent.WHEEL_UNIT_SCROLL,
+        1,
+        wheelRotation,
+        preciseWheelRotation,
+    )
 
     private data class Coords(val localX: Int, val localY: Int, val screenX: Int, val screenY: Int)
 

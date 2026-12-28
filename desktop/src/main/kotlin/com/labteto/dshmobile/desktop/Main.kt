@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -20,7 +21,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.Lifecycle
@@ -77,6 +81,7 @@ private fun initialWindowSize(): DpSize {
     return DpSize(width.dp, height.dp)
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     // HiDPI: `sun.java2d.uiScale` has to exist before AWT's graphics environment initialises, so
     // the scale is computed here rather than inside the composition (no launcher arguments needed).
@@ -112,47 +117,62 @@ fun main() {
             }
         }
         val shortcutRouter = remember { ShortcutRouter() }
-        Window(
-            onCloseRequest = shutdownAndExit,
-            title = "DSH Connect",
-            state = windowState,
-            icon = painterResource("dsh-res/icon.png"),
-            // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
-            // slightly larger window buttons; an OS-drawn caption cannot do either.
-            undecorated = true,
-            resizable = true,
-            onPreviewKeyEvent = { event ->
-                if (com.labteto.dshmobile.ui.screens.main.DesktopTerminalFocus.active) {
-                    false
-                } else {
-                    val shortcut = matchAppShortcut(
-                        key = event.key,
-                        ctrl = event.isCtrlPressed,
-                        shift = event.isShiftPressed,
-                        alt = event.isAltPressed,
-                        meta = event.isMetaPressed,
+        val windowExceptionHandlerFactory = remember {
+            WindowExceptionHandlerFactory {
+                WindowExceptionHandler { error ->
+                    DesktopRuntime.reportCrash(
+                        threadName = "Compose-Window",
+                        error = error,
+                        onDialogClosed = shutdownAndExit,
                     )
-                    if (shortcut != null) {
-                        if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
-                        true
-                    } else {
-                        false
-                    }
                 }
-            },
+            }
+        }
+        CompositionLocalProvider(
+            LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory,
         ) {
-            windowRef.set(window)
-            DesktopProviders(
-                widthDp = windowState.size.width.value.toInt(),
-                heightDp = windowState.size.height.value.toInt(),
-                shortcutRouter = shortcutRouter,
+            Window(
+                onCloseRequest = shutdownAndExit,
+                title = "DSH Connect",
+                state = windowState,
+                icon = painterResource("dsh-res/icon.png"),
+                // The caption bar is drawn by WindowChrome so it can follow the app palette and carry
+                // slightly larger window buttons; an OS-drawn caption cannot do either.
+                undecorated = true,
+                resizable = true,
+                onPreviewKeyEvent = { event ->
+                    if (com.labteto.dshmobile.ui.screens.main.DesktopTerminalFocus.active) {
+                        false
+                    } else {
+                        val shortcut = matchAppShortcut(
+                            key = event.key,
+                            ctrl = event.isCtrlPressed,
+                            shift = event.isShiftPressed,
+                            alt = event.isAltPressed,
+                            meta = event.isMetaPressed,
+                        )
+                        if (shortcut != null) {
+                            if (event.type == KeyEventType.KeyDown) shortcutRouter.post(shortcut)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                },
             ) {
-                WindowChrome(
-                    window = window,
-                    title = "DSH Connect",
-                    onClose = shutdownAndExit,
+                windowRef.set(window)
+                DesktopProviders(
+                    widthDp = windowState.size.width.value.toInt(),
+                    heightDp = windowState.size.height.value.toInt(),
+                    shortcutRouter = shortcutRouter,
                 ) {
-                    DesktopRoot(windowState.size)
+                    WindowChrome(
+                        window = window,
+                        title = "DSH Connect",
+                        onClose = shutdownAndExit,
+                    ) {
+                        DesktopRoot(windowState.size)
+                    }
                 }
             }
         }

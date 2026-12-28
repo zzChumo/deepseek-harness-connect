@@ -27,6 +27,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -212,6 +213,10 @@ class SessionRunningStateTest {
             rig.link.up(generationId = 1)
             withTimeout(WAIT_MS) {
                 rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                // Wait for generation 1's baseline() auxiliary RPCs to finish releasing baselineMutex
+                // before reconnecting, otherwise generation 2's triggerBaseline() tryLock() is skipped.
+                rig.lastSessions.rememberedCount.first { it >= 1 }
+                rig.transport.awaitIdle()
             }
 
             // Disconnect; session completes while disconnected; reconnect on generation 2.
@@ -243,7 +248,8 @@ class SessionRunningStateTest {
         val mux = SessionMux()
         val transport = MutableListTransport()
         val link = Link(DshApiClient(transport), mux.mux)
-        val store = SessionStore(Platform(), link, FixedLastSessions(WORK_ID))
+        val lastSessions = FixedLastSessions(WORK_ID)
+        val store = SessionStore(Platform(), link, lastSessions)
     }
 
     private class MemoryStore : KeyValueStore {
@@ -270,14 +276,19 @@ class SessionRunningStateTest {
     }
 
     private class FixedLastSessions(private val remembered: String?) : LastSessionStore {
+        val rememberedCount = MutableStateFlow(0)
         override suspend fun lastSessionId(host: HostConfig): String? = remembered
-        override suspend fun setLastSessionId(hostKey: String, sessionId: String) = Unit
+        override suspend fun setLastSessionId(hostKey: String, sessionId: String) {
+            rememberedCount.value += 1
+        }
     }
 
     private class MutableListTransport : RpcTransport {
         private val lock = SynchronizedObject()
         private var items: List<SessionSummary> = emptyList()
         private var gate: Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>>? = null
+        private var inFlight: Int = 0
+        private var completedCalls: Int = 0
 
         fun setItems(vararg rows: SessionSummary) = synchronized(lock) {
             items = rows.toList()
@@ -287,20 +298,49 @@ class SessionRunningStateTest {
             gate = entered to release
         }
 
-        override suspend fun post(path: String, body: String): RpcHttpResponse {
-            val rpcId = WireJson.parseToJsonElement(body).jsonObject["rpcId"]
-            val result = if (path.endsWith("/session/list")) {
-                val pendingGate = synchronized(lock) { gate.also { gate = null } }
-                val snapshot = synchronized(lock) { SessionListValue(items = items) }
-                if (pendingGate != null) {
-                    pendingGate.first.complete(Unit)
-                    pendingGate.second.await()
+        suspend fun awaitIdle(quietMs: Long = 50L) {
+            var quietElapsed = -1L
+            var lastCompleted = -1
+            while (true) {
+                val (active, done) = synchronized(lock) { inFlight to completedCalls }
+                if (active == 0) {
+                    if (done == lastCompleted) {
+                        if (quietElapsed >= quietMs) return
+                        quietElapsed += 10L
+                    } else {
+                        lastCompleted = done
+                        quietElapsed = 0L
+                    }
+                } else {
+                    lastCompleted = done
+                    quietElapsed = -1L
                 }
-                """{"ok":true,"value":${WireJson.encodeToString(SessionListValue.serializer(), snapshot)}}"""
-            } else {
-                """{"ok":false,"error":{"code":"gateway/internal","message":"unregistered ${path.removePrefix("/api/")}","details":{}}}"""
+                delay(10L)
             }
-            return RpcHttpResponse(200, """{"type":"server-response","rpcId":$rpcId,"result":$result}""")
+        }
+
+        override suspend fun post(path: String, body: String): RpcHttpResponse {
+            synchronized(lock) { inFlight++ }
+            try {
+                val rpcId = WireJson.parseToJsonElement(body).jsonObject["rpcId"]
+                val result = if (path.endsWith("/session/list")) {
+                    val pendingGate = synchronized(lock) { gate.also { gate = null } }
+                    val snapshot = synchronized(lock) { SessionListValue(items = items) }
+                    if (pendingGate != null) {
+                        pendingGate.first.complete(Unit)
+                        pendingGate.second.await()
+                    }
+                    """{"ok":true,"value":${WireJson.encodeToString(SessionListValue.serializer(), snapshot)}}"""
+                } else {
+                    """{"ok":false,"error":{"code":"gateway/internal","message":"unregistered ${path.removePrefix("/api/")}","details":{}}}"""
+                }
+                return RpcHttpResponse(200, """{"type":"server-response","rpcId":$rpcId,"result":$result}""")
+            } finally {
+                synchronized(lock) {
+                    inFlight--
+                    completedCalls++
+                }
+            }
         }
 
         override suspend fun <T> download(path: String, consume: (String?, String?, Source) -> T): T = error("unused")
@@ -357,6 +397,7 @@ class SessionRunningStateTest {
 
         suspend fun up(generationId: Int = 1) {
             withTimeout(WAIT_MS) { mutable.subscriptionCount.first { it >= STORE_COLLECTORS } }
+            withTimeout(WAIT_MS) { eventFrames.subscriptionCount.first { it >= 1 } }
             val description = HostDescription("/home/demo")
             generation = HostGeneration(description, "client-$generationId", mux)
             connectedApi = api

@@ -3,6 +3,8 @@ package com.labteto.dshmobile.desktop
 import com.labteto.dshmobile.runtime.ProcessUtils
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.round
 
 /**
  * Linux/Wayland HiDPI scaling via official desktop/compositor parameters before AWT initializes.
@@ -39,15 +41,31 @@ internal object LinuxHiDpiScale {
     private val KDE_SCALE_REGEX = Regex(""""scale"\s*:\s*(\d+(?:\.\d+)?)""")
     private val XRDB_DPI_REGEX = Regex("""(?m)^\s*Xft\.dpi\s*:\s*(\d+(?:\.\d+)?)""")
 
+    private fun parsePositiveScale(raw: String?): Double? =
+        raw?.trim()?.removeSuffix("x")?.toDoubleOrNull()?.takeIf { it > 0.0 }
+
+    private fun roundLinuxScale(value: Double): Int = round(value).toInt().coerceAtLeast(1)
+
+    private fun selectMonitorScale(entries: Sequence<Pair<Double, Boolean>>): Double? {
+        var primaryScale: Double? = null
+        var maxScale: Double? = null
+        for ((scale, isPrimary) in entries) {
+            if (scale <= 0.0 || scale > 8.0) continue
+            if (isPrimary) primaryScale = scale
+            if (maxScale == null || scale > maxScale) maxScale = scale
+        }
+        return primaryScale ?: maxScale
+    }
+
     fun applyComputedUiScale() {
         val isLinux = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("linux")
 
         val existingProp = System.getProperty("sun.java2d.uiScale")?.trim()
         if (!existingProp.isNullOrEmpty()) {
-            val parsed = existingProp.removeSuffix("x").toDoubleOrNull()
+            val parsed = parsePositiveScale(existingProp)
             if (isLinux && parsed != null && parsed >= 1.0) {
-                val rounded = kotlin.math.round(parsed).toInt().coerceAtLeast(1)
-                if (kotlin.math.abs(parsed - rounded) > 0.01) {
+                val rounded = roundLinuxScale(parsed)
+                if (abs(parsed - rounded) > 0.01) {
                     DesktopRuntime.logEvent("uiScale: prop=$existingProp rounded=$rounded (OpenJDK Linux X11 integer uiScale)")
                     System.setProperty("sun.java2d.uiScale", rounded.toString())
                 }
@@ -55,10 +73,9 @@ internal object LinuxHiDpiScale {
             return
         }
 
-        val forced = (System.getenv("DSH_UI_SCALE") ?: System.getProperty("dsh.uiScale"))
-            ?.trim()?.removeSuffix("x")?.toDoubleOrNull()
-        if (forced != null && forced > 0.0) {
-            val applied = if (isLinux) kotlin.math.round(forced).toInt().coerceAtLeast(1).toString() else forced.toString()
+        val forced = parsePositiveScale(System.getenv("DSH_UI_SCALE") ?: System.getProperty("dsh.uiScale"))
+        if (forced != null) {
+            val applied = if (isLinux) roundLinuxScale(forced).toString() else forced.toString()
             DesktopRuntime.logEvent("uiScale: source=forced raw=$forced applied=$applied")
             System.setProperty("sun.java2d.uiScale", applied)
             return
@@ -67,7 +84,7 @@ internal object LinuxHiDpiScale {
         if (!isLinux) return
 
         val (source, rawScale) = detectLinuxDesktopScale()
-        val rounded = if (rawScale != null && rawScale > 0.0) kotlin.math.round(rawScale).toInt().coerceAtLeast(1) else 0
+        val rounded = if (rawScale != null && rawScale > 0.0) roundLinuxScale(rawScale) else 0
         DesktopRuntime.logEvent("uiScale: source=$source raw=$rawScale applied=${if (rounded >= 2) rounded else "native"}")
         if (rounded >= 2) {
             System.setProperty("sun.java2d.uiScale", rounded.toString())
@@ -76,24 +93,16 @@ internal object LinuxHiDpiScale {
 
     private fun detectLinuxDesktopScale(): Pair<String, Double?> {
         for (envName in listOf("GDK_SCALE", "QT_SCALE_FACTOR", "J2D_UISCALE")) {
-            val v = System.getenv(envName)?.trim()?.removeSuffix("x")?.toDoubleOrNull()
-            if (v != null && v > 0.0) return "env:$envName" to v
+            parsePositiveScale(System.getenv(envName))?.let { return "env:$envName" to it }
         }
 
-        readMutterDisplayConfigScale()?.let { scale ->
-            val textMul = readGnomeTextScalingFactor()
-            return "gnome-mutter-dbus" to (scale * textMul)
-        }
-
-        readGnomeMonitorsXmlScale()?.let { scale ->
-            val textMul = readGnomeTextScalingFactor()
-            return "gnome-monitors-xml" to (scale * textMul)
-        }
-
-        readGnomeScalingFactor()?.let { scale ->
-            val textMul = readGnomeTextScalingFactor()
-            return "gnome-gsettings" to (scale * textMul)
-        }
+        listOf(
+            "gnome-mutter-dbus" to ::readMutterDisplayConfigScale,
+            "gnome-monitors-xml" to ::readGnomeMonitorsXmlScale,
+            "gnome-gsettings" to ::readGnomeScalingFactor,
+        ).firstNotNullOfOrNull { (source, reader) ->
+            reader()?.let { scale -> source to (scale * readGnomeTextScalingFactor()) }
+        }?.let { return it }
 
         readKdeScale()?.let { return "kde-kscreen" to it }
 
@@ -109,18 +118,12 @@ internal object LinuxHiDpiScale {
     private fun runQuickCommand(vararg cmd: String, timeoutMs: Long = 800L): String? =
         ProcessUtils.runSilently(cmd = cmd.toList(), timeoutMs = timeoutMs, mergeStderr = false)
 
-    fun parseMutterDisplayConfigScale(output: String): Double? {
-        var primaryScale: Double? = null
-        var maxScale: Double? = null
-        for (m in MUTTER_MONITOR_REGEX.findAll(output)) {
-            val scale = m.groupValues[1].toDoubleOrNull() ?: continue
-            if (scale <= 0.0 || scale > 8.0) continue
-            val isPrimary = m.groupValues[2] == "true"
-            if (isPrimary) primaryScale = scale
-            if (maxScale == null || scale > maxScale) maxScale = scale
-        }
-        return primaryScale ?: maxScale
-    }
+    fun parseMutterDisplayConfigScale(output: String): Double? = selectMonitorScale(
+        MUTTER_MONITOR_REGEX.findAll(output).mapNotNull { m ->
+            val scale = m.groupValues[1].toDoubleOrNull() ?: return@mapNotNull null
+            scale to (m.groupValues[2] == "true")
+        },
+    )
 
     private fun readMutterDisplayConfigScale(): Double? {
         val out = runQuickCommand(
@@ -132,18 +135,14 @@ internal object LinuxHiDpiScale {
         return parseMutterDisplayConfigScale(out)
     }
 
-    fun parseGnomeMonitorsXmlScale(xml: String): Double? {
-        var primaryScale: Double? = null
-        var maxScale: Double? = null
-        for (block in MONITORS_XML_BLOCK_REGEX.findAll(xml)) {
+    fun parseGnomeMonitorsXmlScale(xml: String): Double? = selectMonitorScale(
+        MONITORS_XML_BLOCK_REGEX.findAll(xml).mapNotNull { block ->
             val body = block.groupValues[1]
-            val scale = MONITORS_XML_SCALE_REGEX.find(body)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
-            if (scale <= 0.0 || scale > 8.0) continue
-            if (MONITORS_XML_PRIMARY_REGEX.containsMatchIn(body)) primaryScale = scale
-            if (maxScale == null || scale > maxScale) maxScale = scale
-        }
-        return primaryScale ?: maxScale
-    }
+            val scale = MONITORS_XML_SCALE_REGEX.find(body)?.groupValues?.get(1)?.toDoubleOrNull()
+                ?: return@mapNotNull null
+            scale to MONITORS_XML_PRIMARY_REGEX.containsMatchIn(body)
+        },
+    )
 
     private fun readGnomeMonitorsXmlScale(): Double? {
         val configHome = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }

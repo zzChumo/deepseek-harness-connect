@@ -20,11 +20,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -67,7 +69,7 @@ class ConnectionManager @Inject constructor(
      * Nothing here is replayed after a reconnect. State that must survive one has to come from
      * a query or a stream baseline instead — an `emit` that arrives while disconnected is gone.
      */
-    override val eventFrames = kotlinx.coroutines.flow.MutableSharedFlow<RemoteEventFrame>(extraBufferCapacity = 256)
+    override val eventFrames = MutableSharedFlow<RemoteEventFrame>(extraBufferCapacity = 256)
 
     private fun sinksFor(token: Long): LoopSinks = object : LoopSinks {
         private fun isCurrent(): Boolean = sessionToken.get() == token
@@ -79,7 +81,7 @@ class ConnectionManager @Inject constructor(
 
         override fun onConnected(generation: HostGeneration) {
             if (!isCurrent()) return
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("onConnected version=${generation.description}")
+            DesktopRuntime.logEvent("onConnected version=${generation.description}")
             this@ConnectionManager.generation = generation
             val host = activeHost
             if (host != null) scope.launch { hostsStore.touchHost(host.id) }
@@ -98,7 +100,7 @@ class ConnectionManager @Inject constructor(
 
         override fun onStateChange(state: ConnectionState) {
             if (!isCurrent()) return
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("loop state=$state")
+            DesktopRuntime.logEvent("loop state=$state")
             _state.update { current ->
                 val phase = when {
                     state == ConnectionState.CONNECTED -> ConnectionPhase.CONNECTED
@@ -116,7 +118,7 @@ class ConnectionManager @Inject constructor(
 
         override fun onHandshakeStep(step: HandshakeStep) {
             if (!isCurrent()) return
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("handshake step=$step")
+            DesktopRuntime.logEvent("handshake step=$step")
             val stage = when (step) {
                 HandshakeStep.OPENING_MUX -> ConnectStage.OpeningStreams
                 HandshakeStep.AWAITING_READY -> ConnectStage.Verifying
@@ -126,7 +128,7 @@ class ConnectionManager @Inject constructor(
 
         override fun onGenerationFailed(attempt: Int, failure: GenerationFailure) {
             if (!isCurrent()) return
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("generation failed attempt=$attempt failure=${failure}")
+            DesktopRuntime.logEvent("generation failed attempt=$attempt failure=$failure")
             val host = activeHost
             _state.update {
                 it.copy(
@@ -150,7 +152,7 @@ class ConnectionManager @Inject constructor(
      * is both sooner and specific.
      */
     override suspend fun connect(config: HostConfig) {
-        com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("connect() host=${config.authority} relay=${config.isRelay}")
+        DesktopRuntime.logEvent("connect() host=${config.authority} relay=${config.isRelay}")
         disconnect()
         val token = sessionToken.incrementAndGet()
         activeHost = config
@@ -169,15 +171,12 @@ class ConnectionManager @Inject constructor(
                 phase = ConnectionPhase.DISCONNECTED,
                 host = config,
                 stage = ConnectStage.Idle,
-                failure = ConnectFailure.Other(error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName),
+                failure = ConnectFailure.Other(error.displayMessage()),
             )
             return
         }
-        api = builtApi
         DesktopRuntime.logEvent("api client ready")
-        val newLoop = ConnectionLoop(muxFactory(config), sinksFor(token), LoopConfig())
-        this.loop = newLoop
-        newLoop.start()
+        startLoop(config, builtApi, token)
         DesktopRuntime.logEvent("loop started")
         hostsStore.upsertHost(config)
     }
@@ -219,19 +218,24 @@ class ConnectionManager @Inject constructor(
                     it.copy(
                         phase = ConnectionPhase.DISCONNECTED,
                         stage = ConnectStage.Idle,
-                        failure = ConnectFailure.Other(
-                            error.message?.takeIf { msg -> msg.isNotBlank() } ?: error.javaClass.simpleName,
-                        ),
+                        failure = ConnectFailure.Other(error.displayMessage()),
                     )
                 }
                 return@launch
             }
-            api = rebuiltApi
-            val newLoop = ConnectionLoop(muxFactory(host), sinksFor(token), LoopConfig())
-            loop = newLoop
-            newLoop.start()
+            startLoop(host, rebuiltApi, token)
         }
     }
+
+    private fun startLoop(host: HostConfig, builtApi: DshApiClient, token: Long) {
+        api = builtApi
+        val newLoop = ConnectionLoop(muxFactory(host), sinksFor(token), LoopConfig())
+        loop = newLoop
+        newLoop.start()
+    }
+
+    private fun Throwable.displayMessage(): String =
+        message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
     /**
      * A per-generation mux builder for [host].
@@ -242,13 +246,13 @@ class ConnectionManager @Inject constructor(
      * backgrounded, and a socket built with the old one is refused at the upgrade.
      */
     private fun muxFactory(host: HostConfig): () -> RemoteStreamMux = {
-        com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("muxFactory: building mux")
+        DesktopRuntime.logEvent("muxFactory: building mux")
         try {
-            val mux = kotlinx.coroutines.runBlocking { clientFactory.muxFor(host) }
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("muxFactory: mux built")
+            val mux = runBlocking { clientFactory.muxFor(host) }
+            DesktopRuntime.logEvent("muxFactory: mux built")
             mux
         } catch (error: Throwable) {
-            com.labteto.dshmobile.desktop.DesktopRuntime.logEvent("muxFactory failed: ${error.javaClass.simpleName}: ${error.message}")
+            DesktopRuntime.logEvent("muxFactory failed: ${error.javaClass.simpleName}: ${error.message}")
             throw error
         }
     }

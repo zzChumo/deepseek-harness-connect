@@ -101,5 +101,5 @@ exec "$JAVA_BIN" \
   --add-opens java.desktop/sun.awt=ALL-UNNAMED \
   --add-opens java.desktop/sun.awt.im=ALL-UNNAMED \
   -Djava.awt.headless=false \
-  -cp "__LIB_DIR__/*" \
+  -cp "__LIB_DIR__/desktop.jar:__LIB_DIR__/*" \
   com.labteto.dshmobile.desktop.MainKt "$@"
