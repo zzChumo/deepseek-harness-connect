@@ -3,6 +3,12 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.2-Release-Fix] - 2026-12-28
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`1e4b86cb`](https://github.com/zzChumo/deepseek-harness-connect/commit/1e4b86cb5a0dbca5699fd0eed39f925d26d5f121))
+
 ## [0.27.2-Fix-Alpha] - 2026-12-28
 
 ### Bug Fixes
