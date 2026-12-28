@@ -143,9 +143,12 @@ class SessionRunningStateTest {
                 rig.store.currentConversation.first { it?.sessionId == WORK_ID }
             }
             assertFalse("conversation.running must be false so the red stop button disappears", reopened!!.running)
+            val workRow = withTimeout(WAIT_MS) {
+                rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+            }
             assertFalse(
                 "sidebar session row must no longer show streaming",
-                rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
+                workRow.first { it.sessionId == WORK_ID }.running,
             )
         }
     }

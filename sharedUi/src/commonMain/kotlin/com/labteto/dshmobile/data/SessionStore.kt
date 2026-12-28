@@ -2349,8 +2349,8 @@ class SessionStore(
             // Reconcile cached running state with the snapshot so a missed `api-session/status`
             // while away cannot leave the sidebar row or stop button stuck on "Streaming".
             val runningChanged = snapshotRunning != null && applyRunningLocked(sessionId, snapshotRunning)
-            rebuildCurrentLocked()
             if (runningChanged) emitSessionsLocked()
+            rebuildCurrentLocked()
         }
     }
 
