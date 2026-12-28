@@ -2,6 +2,15 @@ package com.labteto.dshmobile.desktop
 
 import android.content.Intent
 import android.content.SharedPreferences
+import java.awt.BorderLayout
+import java.awt.Dialog
+import java.awt.EventQueue
+import java.awt.FlowLayout
+import java.awt.Font
+import java.awt.Frame
+import java.awt.GraphicsEnvironment
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.net.URI
 import java.nio.ByteBuffer
@@ -11,6 +20,14 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.swing.BorderFactory
+import javax.swing.JButton
+import javax.swing.JDialog
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JScrollPane
+import javax.swing.JTextArea
+import javax.swing.WindowConstants
 
 /**
  * The process-wide desktop environment: where the app keeps its data, and the handful of Android
@@ -46,6 +63,7 @@ object DesktopRuntime {
 
     private val logStore = DesktopLogStore { File(appDataDir, "logs") }
     private val shutdownHookRegistered = AtomicBoolean(false)
+    private val crashDialogOpen = AtomicBoolean(false)
 
     /**
      * Surfacing crashes matters more on Windows than on a phone: the launcher is `javaw`, which has
@@ -108,20 +126,73 @@ object DesktopRuntime {
         }
     }
 
-    fun reportCrash(threadName: String, error: Throwable) {
+    fun reportCrash(
+        threadName: String,
+        error: Throwable,
+        onDialogClosed: (() -> Unit)? = null,
+    ) {
         val trace = error.stackTraceToString()
         logStore.append("crash.log", "\n==== ${java.time.Instant.now()} thread=$threadName ====\n$trace\n", sync = true)
         logStore.append("app.log", "${java.time.Instant.now()} crash in thread $threadName: ${error.message}\n$trace\n", sync = true)
-        if (!java.awt.GraphicsEnvironment.isHeadless()) {
-            runCatching {
-                javax.swing.JOptionPane.showMessageDialog(
-                    null,
-                    trace.take(2400),
-                    "DSH Connect crashed",
-                    javax.swing.JOptionPane.ERROR_MESSAGE,
-                )
+        if (GraphicsEnvironment.isHeadless()) {
+            onDialogClosed?.invoke()
+            return
+        }
+        // Keep logging cascading exceptions, but never stack a second modal crash dialog on top.
+        if (!crashDialogOpen.compareAndSet(false, true)) return
+
+        val crashLogPath = File(appDataDir, "logs/crash.log").absolutePath
+        val showDialog: () -> Unit = {
+            try {
+                runCatching { showCrashDialog(trace, crashLogPath) }
+            } finally {
+                crashDialogOpen.set(false)
+                onDialogClosed?.invoke()
             }
         }
+        if (EventQueue.isDispatchThread()) {
+            showDialog()
+        } else {
+            EventQueue.invokeLater(showDialog)
+        }
+    }
+
+    private fun showCrashDialog(trace: String, crashLogPath: String) {
+        val dialog = JDialog(null as Frame?, "DSH Connect crashed", Dialog.ModalityType.APPLICATION_MODAL)
+        dialog.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+
+        val textArea = JTextArea(trace, 20, 76).apply {
+            isEditable = false
+            lineWrap = false
+            font = Font(Font.MONOSPACED, Font.PLAIN, 12)
+            caretPosition = 0
+        }
+        val copyButton = JButton("Copy").apply {
+            addActionListener {
+                runCatching {
+                    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(trace), null)
+                    text = "Copied"
+                }
+            }
+        }
+        val closeButton = JButton("Close").apply {
+            addActionListener { dialog.dispose() }
+        }
+        val buttons = JPanel(FlowLayout(FlowLayout.RIGHT, 8, 0)).apply {
+            add(copyButton)
+            add(closeButton)
+        }
+        val root = JPanel(BorderLayout(0, 8)).apply {
+            border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
+            add(JLabel("Crash log saved to: $crashLogPath"), BorderLayout.NORTH)
+            add(JScrollPane(textArea), BorderLayout.CENTER)
+            add(buttons, BorderLayout.SOUTH)
+        }
+        dialog.contentPane = root
+        dialog.rootPane.defaultButton = closeButton
+        dialog.pack()
+        dialog.setLocationRelativeTo(null)
+        dialog.isVisible = true
     }
 
     private fun resolveDataDir(): File {
