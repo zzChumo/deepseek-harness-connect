@@ -4,8 +4,12 @@ import com.labteto.dshmobile.desktop.DesktopRuntime
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
 import java.util.zip.ZipFile
 
 /**
@@ -24,13 +28,15 @@ object NodeDownloader {
     private val isWindows: Boolean
         get() = System.getProperty("os.name", "").lowercase().contains("win")
 
+    private fun File.isExecutableNode(): Boolean = isFile && (isWindows || canExecute())
+
     private fun nodeArch(): String {
         val arch = System.getProperty("os.arch", "").lowercase()
         return if (arch.contains("aarch64") || arch.contains("arm64")) "arm64" else "x64"
     }
 
     private fun hasXz(): Boolean =
-        !isWindows && runSilently(listOf("sh", "-c", "command -v xz"))?.isNotBlank() == true
+        !isWindows && ProcessUtils.runSilently(listOf("sh", "-c", "command -v xz"))?.isNotBlank() == true
 
     fun nodeArchiveUrls(version: String = NODE_VERSION, extOverride: String? = null): List<String> {
         val os = if (isWindows) "win" else "linux"
@@ -96,7 +102,7 @@ object NodeDownloader {
      */
     fun nodeExecPath(node: String): String {
         if (node != "node" && node != "node.exe") return node
-        val reported = runSilently(listOf(node, "-e", "process.stdout.write(process.execPath)"))
+        val reported = ProcessUtils.runSilently(listOf(node, "-e", "process.stdout.write(process.execPath)"))
             ?.trim()
             ?.takeIf { it.isNotEmpty() && File(it).isFile }
         return reported ?: node
@@ -148,11 +154,13 @@ object NodeDownloader {
         var sawUnsupported = false
         for (cmd in candidates) {
             if (!isWindows && cmd.startsWith("/") && !File(cmd).canExecute()) continue
-            val ver = runSilently(listOf(cmd, "--version")) ?: continue
+            val ver = ProcessUtils.runSilently(listOf(cmd, "--version")) ?: continue
             if (isNodeVersionSupported(ver)) {
                 val execPath = nodeExecPath(cmd)
                 val hasNpm = npmCliJs(execPath) != null ||
-                    runSilently(if (isWindows) listOf("cmd", "/c", "npm.cmd", "--version") else listOf("npm", "--version")) != null
+                    ProcessUtils.runSilently(
+                        if (isWindows) listOf("cmd", "/c", "npm.cmd", "--version") else listOf("npm", "--version"),
+                    ) != null
                 if (hasNpm) return cmd
                 onLog?.invoke("local harness: system $cmd ($ver) has no usable npm; falling back to bundled/downloaded Node $NODE_VERSION")
                 continue
@@ -181,10 +189,15 @@ object NodeDownloader {
         for (dir in dirs) {
             for (rel in relPaths) {
                 val f = File(dir, rel)
-                if (f.isFile && (isWindows || f.canExecute())) return f.absolutePath
+                if (f.isExecutableNode()) return f.absolutePath
             }
         }
         return null
+    }
+
+    private fun cleanupTemp(dest: File, staging: File) {
+        runCatching { dest.delete() }
+        runCatching { staging.deleteRecursively() }
     }
 
     private fun downloadNode(
@@ -231,18 +244,16 @@ object NodeDownloader {
                         staging.deleteRecursively()
                     } else {
                         // Preserve symlinks (e.g. bin/npm -> ../lib/node_modules/npm/bin/npm-cli.js)
-                        java.nio.file.Files.move(staging.toPath(), target.toPath())
+                        Files.move(staging.toPath(), target.toPath())
                     }
                 }
-                val exe = File(target, expectedRel).takeIf { it.isFile && (isWindows || it.canExecute()) }?.absolutePath
+                val exe = File(target, expectedRel).takeIf { it.isExecutableNode() }?.absolutePath
                 if (exe != null) return exe
             } catch (e: CancellationException) {
-                runCatching { dest.delete() }
-                runCatching { staging.deleteRecursively() }
+                cleanupTemp(dest, staging)
                 throw e
             } catch (e: Exception) {
-                runCatching { dest.delete() }
-                runCatching { staging.deleteRecursively() }
+                cleanupTemp(dest, staging)
                 if (isCancelled()) throw CancellationException("Node download cancelled")
                 onLog("local harness: node download failed from $url: ${e.message}")
             }
@@ -275,7 +286,7 @@ object NodeDownloader {
         }
         runCatching { reader.join(1_000L) }
         if (proc.exitValue() != 0) {
-            throw java.io.IOException("tar extraction failed (exit ${proc.exitValue()}): ${output.toString().takeLast(500)}")
+            throw IOException("tar extraction failed (exit ${proc.exitValue()}): ${output.toString().takeLast(500)}")
         }
     }
 
@@ -296,19 +307,14 @@ object NodeDownloader {
             conn.readTimeout = 300_000
             val code = conn.responseCode
             if (code !in 200..299) {
-                throw java.io.IOException("HTTP $code from $url")
+                throw IOException("HTTP $code from $url")
             }
             val total = conn.contentLengthLong.coerceAtLeast(0L)
             var done = 0L
             var lastEmit = 0L
             conn.inputStream.use { input ->
                 FileOutputStream(dest).use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        if (isCancelled()) throw CancellationException("Node download cancelled")
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
+                    copyStreamCancellable(input, output, isCancelled, "Node download cancelled") { n ->
                         done += n
                         val now = System.currentTimeMillis()
                         if (now - lastEmit >= 200L || done == total) {
@@ -336,7 +342,7 @@ object NodeDownloader {
                 val out = File(target, name)
                 val outCanonical = out.canonicalFile.toPath()
                 if (!outCanonical.startsWith(targetCanonical)) {
-                    throw java.io.IOException("Blocked zip-slip entry: ${entry.name}")
+                    throw IOException("Blocked zip-slip entry: ${entry.name}")
                 }
                 if (entry.isDirectory) {
                     out.mkdirs()
@@ -345,18 +351,27 @@ object NodeDownloader {
                 out.parentFile?.mkdirs()
                 zf.getInputStream(entry).use { input ->
                     FileOutputStream(out).use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            if (isCancelled()) throw CancellationException("Node extract cancelled")
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                        }
+                        copyStreamCancellable(input, output, isCancelled, "Node extract cancelled")
                     }
                 }
             }
         }
     }
 
-    private fun runSilently(cmd: List<String>): String? = ProcessUtils.runSilently(cmd)
+    private fun copyStreamCancellable(
+        input: InputStream,
+        output: OutputStream,
+        isCancelled: () -> Boolean,
+        cancelMessage: String,
+        onBytesCopied: ((Int) -> Unit)? = null,
+    ) {
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            if (isCancelled()) throw CancellationException(cancelMessage)
+            val n = input.read(buf)
+            if (n < 0) break
+            output.write(buf, 0, n)
+            onBytesCopied?.invoke(n)
+        }
+    }
 }

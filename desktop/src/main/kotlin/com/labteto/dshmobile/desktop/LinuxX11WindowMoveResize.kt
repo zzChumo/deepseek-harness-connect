@@ -97,100 +97,62 @@ internal object LinuxX11WindowMoveResize {
      * restoring, also removes `_NET_WM_STATE_FULLSCREEN` in case Mutter promoted an undecorated
      * screen-sized window to fullscreen).
      */
-    fun setMaximized(window: Window, maximized: Boolean): Boolean {
-        val lib = x11 ?: return false
-        val xid = LinuxX11Support.resolveWindowXid(window) ?: return false
-        return LinuxX11Support.withAwtDisplayLock { display ->
-            val root = lib.XDefaultRootWindow(display)
-            val netWmState = lib.XInternAtom(display, "_NET_WM_STATE", 0)
-            val maxHorz = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_HORZ", 0)
-            val maxVert = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_VERT", 0)
-            if (netWmState.toLong() == 0L || maxHorz.toLong() == 0L || maxVert.toLong() == 0L) {
-                return@withAwtDisplayLock false
+    fun setMaximized(window: Window, maximized: Boolean): Boolean = withWindowDisplay(window) { lib, display, root, xid ->
+        val netWmState = lib.XInternAtom(display, "_NET_WM_STATE", 0)
+        val maxHorz = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_HORZ", 0)
+        val maxVert = lib.XInternAtom(display, "_NET_WM_STATE_MAXIMIZED_VERT", 0)
+        if (netWmState.toLong() == 0L || maxHorz.toLong() == 0L || maxVert.toLong() == 0L) return@withWindowDisplay false
+
+        val action = if (maximized) NET_WM_STATE_ADD else NET_WM_STATE_REMOVE
+        sendClientMessage(lib, display, root, xid, netWmState, action, maxHorz.toLong(), maxVert.toLong(), 1L)
+        if (!maximized) {
+            val fullscreen = lib.XInternAtom(display, "_NET_WM_STATE_FULLSCREEN", 0)
+            if (fullscreen.toLong() != 0L) {
+                sendClientMessage(lib, display, root, xid, netWmState, NET_WM_STATE_REMOVE, fullscreen.toLong(), 0L, 1L)
             }
-            val action = if (maximized) NET_WM_STATE_ADD else NET_WM_STATE_REMOVE
-            sendClientMessage(
-                lib,
-                display,
-                root,
-                xid,
-                netWmState,
-                action,
-                maxHorz.toLong(),
-                maxVert.toLong(),
-                1L,
-                0L,
-            )
-            if (!maximized) {
-                val fullscreen = lib.XInternAtom(display, "_NET_WM_STATE_FULLSCREEN", 0)
-                if (fullscreen.toLong() != 0L) {
-                    sendClientMessage(
-                        lib,
-                        display,
-                        root,
-                        xid,
-                        netWmState,
-                        NET_WM_STATE_REMOVE,
-                        fullscreen.toLong(),
-                        0L,
-                        1L,
-                        0L,
-                    )
-                }
-            }
-            lib.XFlush(display)
-            true
-        } ?: false
+        }
+        true
     }
 
     /**
      * Initiates a native compositor interactive move or edge resize via `_NET_WM_MOVERESIZE`.
      * Returns true if the message was sent to the window manager.
      */
-    fun beginMoveResize(window: Window, direction: Int): Boolean {
+    fun beginMoveResize(window: Window, direction: Int): Boolean = withWindowDisplay(window) { lib, display, root, xid ->
+        val moveResizeAtom = lib.XInternAtom(display, "_NET_WM_MOVERESIZE", 0)
+        if (moveResizeAtom.toLong() == 0L) return@withWindowDisplay false
+
+        val rootX = IntByReference()
+        val rootY = IntByReference()
+        val queried = lib.XQueryPointer(
+            display, root,
+            NativeLongByReference(), NativeLongByReference(),
+            rootX, rootY, IntByReference(), IntByReference(), IntByReference(),
+        )
+        if (queried == 0) return@withWindowDisplay false
+
+        // EWMH requires releasing any active/passive pointer grab before _NET_WM_MOVERESIZE.
+        lib.XUngrabPointer(display, NativeLong(0L))
+        sendClientMessage(
+            lib, display, root, xid, moveResizeAtom,
+            rootX.value.toLong(), rootY.value.toLong(), direction.toLong(),
+            1L, // Button1
+            1L, // Normal application
+        )
+        true
+    }
+
+    private inline fun withWindowDisplay(
+        window: Window,
+        crossinline block: (lib: X11Wm, display: Pointer, root: NativeLong, xid: Long) -> Boolean,
+    ): Boolean {
         val lib = x11 ?: return false
         val xid = LinuxX11Support.resolveWindowXid(window) ?: return false
         return LinuxX11Support.withAwtDisplayLock { display ->
             val root = lib.XDefaultRootWindow(display)
-            val moveResizeAtom = lib.XInternAtom(display, "_NET_WM_MOVERESIZE", 0)
-            if (moveResizeAtom.toLong() == 0L) return@withAwtDisplayLock false
-
-            val rootRet = NativeLongByReference()
-            val childRet = NativeLongByReference()
-            val rootX = IntByReference()
-            val rootY = IntByReference()
-            val winX = IntByReference()
-            val winY = IntByReference()
-            val mask = IntByReference()
-            val queried = lib.XQueryPointer(
-                display,
-                root,
-                rootRet,
-                childRet,
-                rootX,
-                rootY,
-                winX,
-                winY,
-                mask,
-            )
-            if (queried == 0) return@withAwtDisplayLock false
-
-            // EWMH requires releasing any active/passive pointer grab before _NET_WM_MOVERESIZE.
-            lib.XUngrabPointer(display, NativeLong(0L))
-            sendClientMessage(
-                lib,
-                display,
-                root,
-                xid,
-                moveResizeAtom,
-                rootX.value.toLong(),
-                rootY.value.toLong(),
-                direction.toLong(),
-                1L, // Button1
-                1L, // Normal application
-            )
-            lib.XFlush(display)
-            true
+            block(lib, display, root, xid).also { sent ->
+                if (sent) lib.XFlush(display)
+            }
         } ?: false
     }
 
@@ -201,19 +163,15 @@ internal object LinuxX11WindowMoveResize {
         xid: Long,
         messageType: NativeLong,
         d0: Long,
-        d1: Long,
-        d2: Long,
-        d3: Long,
-        d4: Long,
+        d1: Long = 0L,
+        d2: Long = 0L,
+        d3: Long = 0L,
+        d4: Long = 0L,
     ) {
         val ev = XClientMessageEvent().apply {
-            type = CLIENT_MESSAGE
-            serial = NativeLong(0)
-            send_event = 1
             this.display = display
             this.window = NativeLong(xid)
             this.message_type = messageType
-            format = 32
             data[0] = NativeLong(d0)
             data[1] = NativeLong(d1)
             data[2] = NativeLong(d2)
