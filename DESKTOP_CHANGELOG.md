@@ -3,6 +3,24 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.2-Fix-Alpha] - 2026-12-28
+
+### Bug Fixes
+
+- **desktop**: Prevent bidi isolate crash in CharHelpers_jvmKt and deduplicate crash dialog ([`6c583a70`](https://github.com/zzChumo/deepseek-harness-connect/commit/6c583a70453f2fd1c04fc12183556d9ce1d712a3))
+
+### Refactoring
+
+- **desktop**: Deduplicate X11, HiDPI, resize, download, and browser helpers ([`18723ba1`](https://github.com/zzChumo/deepseek-harness-connect/commit/18723ba1eb9c818343b92ca796ddd56dd34e1dbb))
+
+### Testing
+
+- **session**: Wait for generation 1 baseline and event subscriber before reconnecting ([`412685a3`](https://github.com/zzChumo/deepseek-harness-connect/commit/412685a3ec3238c1ba2ff561d5b6ca5850a5024a))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`cfc8fc36`](https://github.com/zzChumo/deepseek-harness-connect/commit/cfc8fc36359f85fc6fe7d1341b9c8c7ac676dcf1))
+
 ## [0.27.2-Release] - 2026-12-27
 
 ### Bug Fixes
