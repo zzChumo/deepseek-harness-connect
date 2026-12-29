@@ -216,7 +216,7 @@
 
         <a id="home" name="home"></a>
         <div onpointerdown="ripplet(arguments[0])" class="headinfo">
-            <div class="badge">Latest · 0.27.1-Release</div>
+            <div class="badge">Latest · 0.27.2-Release-Fix</div>
             <h1>DSH Connect</h1>
             <p class="sub">远程管理局域网或其他内网下的 DeepSeek Harness，亦可一键本地部署。<br>Windows 与 Linux 原生窗口、离线语音输入、内置终端与文件预览。</p>
         </div>
@@ -228,14 +228,14 @@
         <br>
         <br>
         <div class="side-title">
-            <h2>0.27.1-Release</h2>
+            <h2>0.27.2-Release-Fix</h2>
         </div>
         <div class="rel">
             <span class="tag">Latest</span>
             <ul>
-                <li>Fixed file-only messages being hidden or blank across the transcript, <strong>History</strong> sheet (listed and searchable by filename with a file badge), and pending queue previews.</li>
-                <li>Improved <strong>Subagents</strong> sheet performance when expanding and streaming child sessions: bounded initial snapshots with <code>historyTail</code>, throttled live child transcript rebuilds to 50ms, virtualized the catalog and child transcript in bounded <code>LazyColumn</code> views, and isolated input/queue controls from transcript recomposition.</li>
-                <li>Eliminated unnecessary 60fps infinite animations in <code>MascotMark</code> by creating transitions only for active animated states, reading frame values inside <code>graphicsLayer</code>, and disabling idle animation on non-running subagent rows.</li>
+                <li>Fixed desktop crash (<code>IllegalArgumentException: Directionality #19..#22 is not defined</code>) when clicking or selecting <code>@mention</code> chips or other text wrapped in Unicode Bidi Isolate controls (<code>U+2066</code>–<code>U+2069</code>): added a JVM override for <code>androidx.compose.ui.text.CharHelpers_jvmKt</code> backed directly by <code>Character.getDirectionality(int)</code>, prioritized <code>desktop.jar</code> on the runtime classpath across Linux (<code>deb</code> / <code>AppImage</code>) and Windows (<code>app.jar</code>) launchers, and added regression tests in <code>CharHelpersBidiIsolateTest</code>.</li>
+                <li>Fixed stacked duplicate crash dialogs and uncopyable stack traces: <code>Main.kt</code> now installs a custom <code>LocalWindowExceptionHandlerFactory</code> routing Compose window exceptions directly to <code>DesktopRuntime.reportCrash()</code> before exiting, and the crash dialog now uses a single re-entrancy-guarded modal <code>JDialog</code> with a scrollable selectable trace, the <code>crash.log</code> path, and a <strong>Copy</strong> button.</li>
+                <li>Maintenance &amp; tests: deduplicated and simplified desktop X11/HiDPI/resize/download/browser/connection helpers (<code>18723ba1</code>), and stabilized <code>SessionRunningStateTest</code> reconnect timing on constrained CI runners by awaiting generation-1 baseline completion and event subscriber readiness before reconnecting (<code>412685a3</code>).</li>
             </ul>
         </div>
 
@@ -269,11 +269,11 @@
         <p class="muted">Latest构建，遇到问题可向我们提出 <a href="https://github.com/zzChumo/deepseek-harness-connect/issues">Issues</a>。</p>
         <div>
             <p class="z">
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.1-Release/DSH-Connect-Setup-0.27.1-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-Setup-0.27.2-Release-Fix.exe')"><strong>Windows x86_64 .exe</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.1-Release/DSH-Connect-0.27.1-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-0.27.2-Release-Fix-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.1-Release/DSH-Connect-0.27.1-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-0.27.2-Release-Fix-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
             </p>
         </div>
         <p class="muted">需要旧版本与预发布构建？<a href="https://github.com/zzChumo/deepseek-harness-connect/releases">全部版本</a></p>
