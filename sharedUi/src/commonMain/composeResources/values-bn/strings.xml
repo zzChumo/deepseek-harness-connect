@@ -286,11 +286,11 @@
     <string name="common_retry">আবার চেষ্টা করুন</string>
     <string name="common_save">সেভ করুন</string>
     <string name="common_search">খুঁজুন</string>
-    <string name="connect_auto_lan">Wi-Fi-তে পাওয়া harness-এ নিজে থেকে সংযুক্ত হোন</string>
-    <string name="connect_auto_last">শেষবার যে harness ব্যবহার করেছিলেন, তাতে আবার সংযুক্ত হোন</string>
-    <string name="connect_auto_loopback">এই ডিভাইসের harness-এ নিজে থেকে সংযুক্ত হোন</string>
+    <string name="connect_auto_lan">Wi-Fi-তে পাওয়া Harness-এ নিজে থেকে সংযুক্ত হোন</string>
+    <string name="connect_auto_last">শেষবার যে Harness ব্যবহার করেছিলেন, তাতে আবার সংযুক্ত হোন</string>
+    <string name="connect_auto_loopback">এই ডিভাইসের Harness-এ নিজে থেকে সংযুক্ত হোন</string>
     <string name="connect_auto_relay">Wi-Fi-তে পেয়ার করা রিলের সঙ্গে নিজে থেকে সংযুক্ত হোন</string>
-    <string name="connect_auto_start_loopback">অ্যাপ খুললে Termux-এ harness চালু করুন</string>
+    <string name="connect_auto_start_loopback">অ্যাপ খুললে Termux-এ Harness চালু করুন</string>
     <string name="connect_auto_start_loopback_hint">শুধু যদি আগে থেকে চালু না থাকে, আর Termux কমান্ডের অনুমতি দেওয়া থাকে।</string>
     <string name="connect_auto_title">অটো-সংযোগ</string>
     <string name="connect_button">সংযুক্ত হোন</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">রিলের পেয়ারিং পেজে দেখানো কোডের দিকে ক্যামেরা ধরুন</string>
     <string name="scan_type_instead">এর বদলে কোডটি টাইপ করুন</string>
     <string name="settings_connection_disconnect">সংযোগ বিচ্ছিন্ন করুন</string>
-    <string name="settings_connection_disconnect_confirm">harness থেকে সংযোগ বিচ্ছিন্ন করবেন?</string>
+    <string name="settings_connection_disconnect_confirm">Harness থেকে সংযোগ বিচ্ছিন্ন করবেন?</string>
     <string name="settings_connection_disconnect_message">আপনি সংযোগ স্ক্রিনে ফিরে যাবেন।</string>
     <string name="settings_title">সেটিংস</string>
     <string name="subagent_command_denied">সহকারী এজেন্ট আপনাকে জিজ্ঞেস করতে পারে না, তাই এই কমান্ড চলেনি।</string>

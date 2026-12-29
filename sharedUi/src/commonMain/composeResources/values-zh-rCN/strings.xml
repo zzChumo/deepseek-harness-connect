@@ -286,12 +286,12 @@
     <string name="common_retry">重试</string>
     <string name="common_save">保存</string>
     <string name="common_search">搜索</string>
-    <string name="connect_auto_lan">在 Wi-Fi 下自动连接已发现的 harness</string>
-    <string name="connect_auto_last">重新连接上次使用的 harness</string>
-    <string name="connect_auto_loopback">自动连接本设备上的 harness</string>
+    <string name="connect_auto_lan">在 Wi-Fi 下自动连接已发现的 Harness</string>
+    <string name="connect_auto_last">重新连接上次使用的 Harness</string>
+    <string name="connect_auto_loopback">自动连接本设备上的 Harness</string>
     <string name="connect_auto_relay">在 Wi-Fi 下自动连接已配对的中继</string>
-    <string name="connect_auto_start_loopback">打开应用时在 Termux 中启动 harness</string>
-    <string name="connect_auto_start_loopback_hint">只在 harness 尚未运行、且已允许 Termux 命令时才会启动。</string>
+    <string name="connect_auto_start_loopback">打开应用时在 Termux 中启动 Harness</string>
+    <string name="connect_auto_start_loopback_hint">只在 Harness 尚未运行、且已允许 Termux 命令时才会启动。</string>
     <string name="connect_auto_title">自动连接</string>
     <string name="connect_button">连接</string>
     <string name="connect_checking">正在检查…</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">将摄像头对准中继配对页面上的二维码</string>
     <string name="scan_type_instead">改为输入配对码</string>
     <string name="settings_connection_disconnect">断开连接</string>
-    <string name="settings_connection_disconnect_confirm">要断开与 harness 的连接吗？</string>
+    <string name="settings_connection_disconnect_confirm">要断开与 Harness 的连接吗？</string>
     <string name="settings_connection_disconnect_message">你将返回连接界面。</string>
     <string name="settings_title">设置</string>
     <string name="subagent_command_denied">辅助智能体无法询问你，所以这条命令没有运行。</string>

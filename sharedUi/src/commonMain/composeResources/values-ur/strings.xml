@@ -286,11 +286,11 @@
     <string name="common_retry">دوبارہ کوشش کریں</string>
     <string name="common_save">محفوظ کریں</string>
     <string name="common_search">تلاش کریں</string>
-    <string name="connect_auto_lan">Wi-Fi پر دریافت شدہ harness سے خودکار طور پر منسلک ہوں</string>
-    <string name="connect_auto_last">آخری استعمال شدہ harness سے دوبارہ منسلک ہوں</string>
-    <string name="connect_auto_loopback">اس ڈیوائس پر موجود harness سے خودکار طور پر منسلک ہوں</string>
+    <string name="connect_auto_lan">Wi-Fi پر دریافت شدہ Harness سے خودکار طور پر منسلک ہوں</string>
+    <string name="connect_auto_last">آخری استعمال شدہ Harness سے دوبارہ منسلک ہوں</string>
+    <string name="connect_auto_loopback">اس ڈیوائس پر موجود Harness سے خودکار طور پر منسلک ہوں</string>
     <string name="connect_auto_relay">Wi-Fi پر پیئر کیے ہوئے ریلے سے خودکار طور پر جڑیں</string>
-    <string name="connect_auto_start_loopback">ایپ کھلنے پر Termux میں harness شروع کریں</string>
+    <string name="connect_auto_start_loopback">ایپ کھلنے پر Termux میں Harness شروع کریں</string>
     <string name="connect_auto_start_loopback_hint">صرف اس وقت جب یہ پہلے سے نہ چل رہا ہو، اور صرف Termux کمانڈز کی اجازت ملنے کے بعد۔</string>
     <string name="connect_auto_title">خودکار کنکشن</string>
     <string name="connect_button">منسلک ہوں</string>

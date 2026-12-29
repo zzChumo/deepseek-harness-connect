@@ -15,7 +15,7 @@
     <string name="details_copy_session_id">Copy session ID</string>
     <string name="details_open_output">Open output</string>
     <string name="models_switch_failed">Couldn\'t switch the model.</string>
-    <string name="settings_forget_hosts_confirm_title">Forget all harnesses?</string>
+    <string name="settings_forget_hosts_confirm_title">Forget all Harnesses?</string>
     <string name="settings_forget_hosts_confirm_action">Forget all</string>
     <string name="settings_clear_last_sessions_confirm_title">Forget which session to open?</string>
     <string name="settings_clear_last_sessions_confirm_body">Next time the app will open the newest session on each harness instead of the one you used last. No session is deleted.</string>
@@ -24,7 +24,7 @@
     <string name="feedback_error_generic">Couldn\'t save your feedback. Try again in a moment.</string>
     <string name="toolcard_section_in">In</string>
     <plurals name="settings_forget_hosts_confirm_body">
-        <item quantity="one">%d saved harness and its relay pairing will be removed from this phone. To use it again, connect or pair it again.</item>
-        <item quantity="other">%d saved harnesses and their relay pairings will be removed from this phone. To use them again, connect or pair them again.</item>
+        <item quantity="one">%d saved Harness and its relay pairing will be removed from this phone. To use it again, connect or pair it again.</item>
+        <item quantity="other">%d saved Harnesses and their relay pairings will be removed from this phone. To use them again, connect or pair them again.</item>
     </plurals>
 </resources>

@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Harness settings: the area in Settings and its pages. -->
-    <string name="hs_title">harness की सेटिंग्स</string>
+    <string name="hs_title">Harness की सेटिंग्स</string>
     <string name="hs_entry_summary">वेब सर्च, शेल की सीमाएँ, सबएजेंट और बहुत कुछ</string>
-    <string name="hs_intro">वे सेटिंग्स जो harness अपने पास रखता है। ये उसी harness पर लागू होती हैं जिससे आप जुड़े हैं।</string>
+    <string name="hs_intro">वे सेटिंग्स जो Harness अपने पास रखता है। ये उसी Harness पर लागू होती हैं जिससे आप जुड़े हैं।</string>
     <string name="hs_section_more">और सेटिंग्स</string>
-    <string name="hs_empty">इस harness में यहाँ बदलने लायक कोई सेटिंग नहीं है।</string>
-    <string name="hs_unsupported">यह harness ऐप को अपनी सेटिंग्स बदलने नहीं देता। उन्हें harness पर ही बदलें, या उसे अपडेट करें।</string>
-    <string name="hs_read_only">harness ये सेटिंग्स सिर्फ़ पढ़ने के लिए रखता है, इसलिए इन्हें यहाँ से बदला नहीं जा सकता।</string>
+    <string name="hs_empty">इस Harness में यहाँ बदलने लायक कोई सेटिंग नहीं है।</string>
+    <string name="hs_unsupported">यह Harness ऐप को अपनी सेटिंग्स बदलने नहीं देता। उन्हें Harness पर ही बदलें, या उसे अपडेट करें।</string>
+    <string name="hs_read_only">Harness ये सेटिंग्स सिर्फ़ पढ़ने के लिए रखता है, इसलिए इन्हें यहाँ से बदला नहीं जा सकता।</string>
     <string name="hs_refresh_failed">रीफ़्रेश नहीं हो सका। पहले लोड हुआ डेटा दिखाया जा रहा है।</string>
-    <string name="hs_note_restart">इस पेज के बदलाव लागू होने के लिए harness को रीस्टार्ट करें।</string>
+    <string name="hs_note_restart">इस पेज के बदलाव लागू होने के लिए Harness को रीस्टार्ट करें।</string>
 
     <!-- Page names and one-line descriptions. -->
     <string name="hs_page_web_search">वेब सर्च</string>
@@ -75,16 +75,16 @@
     <string name="hs_f_count">प्रति सर्च नतीजे</string>
     <string name="hs_f_count_hint">हर क्वेरी कितने नतीजे लौटाती है, 1 से 50 तक। इससे यह तय नहीं होता कि कितने सर्च चलेंगे।</string>
     <string name="hs_key_unset">कोई कुंजी सेट नहीं है। सिर्फ़ DeepSeek खाते के मॉडल वाली चैट ही डिफ़ॉल्ट पते से सर्च कर सकती हैं।</string>
-    <string name="hs_key_hint">harness पर सेव रहती है, उसकी सेटिंग्स फ़ाइल में कभी नहीं। मौजूदा कुंजी रखने के लिए खाली छोड़ें।</string>
+    <string name="hs_key_hint">Harness पर सेव रहती है, उसकी सेटिंग्स फ़ाइल में कभी नहीं। मौजूदा कुंजी रखने के लिए खाली छोड़ें।</string>
     <string name="hs_key_remove_title">वेब सर्च की कुंजी हटाएँ?</string>
-    <string name="hs_key_remove_body">harness इस कुंजी को भूल जाएगा। जिस वेब सर्च को इसकी ज़रूरत है, वह नई कुंजी जोड़ने तक काम नहीं करेगा।</string>
+    <string name="hs_key_remove_body">Harness इस कुंजी को भूल जाएगा। जिस वेब सर्च को इसकी ज़रूरत है, वह नई कुंजी जोड़ने तक काम नहीं करेगा।</string>
     <string name="hs_key_shared">यह कुंजी साझा है। ये सेटिंग्स भी इसका इस्तेमाल करती हैं: %1$s। इसे यहाँ बदलने या हटाने पर वे भी बदल जाएँगी।</string>
 
     <!-- A secret field the app has no words for. -->
-    <string name="hs_secret_set">harness पर एक मान सेव है।</string>
+    <string name="hs_secret_set">Harness पर एक मान सेव है।</string>
     <string name="hs_secret_unset">अभी कुछ सेव नहीं है।</string>
     <string name="hs_secret_remove_title">सेव किया मान हटाएँ?</string>
-    <string name="hs_secret_remove_body">harness उसे भूल जाएगा। बाद में आप नया जोड़ सकते हैं।</string>
+    <string name="hs_secret_remove_body">Harness उसे भूल जाएगा। बाद में आप नया जोड़ सकते हैं।</string>
 
     <!-- What is wrong with what was typed. -->
     <string name="hs_err_required">इसे खाली नहीं छोड़ सकते।</string>
@@ -102,9 +102,9 @@
     <string name="hs_err_max_items">आइटम की अधिकतम संख्या: %1$s।</string>
 
     <!-- A change that did not go through. -->
-    <string name="hs_fail_rejected">harness ने इसे नहीं माना। आपका पिछला मान वापस आ गया है।</string>
+    <string name="hs_fail_rejected">Harness ने इसे नहीं माना। आपका पिछला मान वापस आ गया है।</string>
     <string name="hs_fail_conflict">इसे कहीं और बदल दिया गया था। नवीनतम मान दिखाया जा रहा है।</string>
-    <string name="hs_fail_unreachable">harness तक नहीं पहुँचा जा सका। कुछ नहीं बदला।</string>
+    <string name="hs_fail_unreachable">Harness तक नहीं पहुँचा जा सका। कुछ नहीं बदला।</string>
     <string name="hs_page_permissions">अनुमतियाँ</string>
     <string name="hs_page_permissions_desc">नए सेशन के लिए डिफ़ॉल्ट अनुमति प्रीसेट।</string>
     <string name="hs_page_agent_presets">एजेंट प्रीसेट</string>

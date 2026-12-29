@@ -286,11 +286,11 @@
     <string name="common_retry">Tentar novamente</string>
     <string name="common_save">Salvar</string>
     <string name="common_search">Pesquisar</string>
-    <string name="connect_auto_lan">Conectar automaticamente ao harness descoberto no Wi-Fi</string>
-    <string name="connect_auto_last">Reconectar ao último harness usado</string>
-    <string name="connect_auto_loopback">Conectar automaticamente ao harness deste dispositivo</string>
+    <string name="connect_auto_lan">Conectar automaticamente ao Harness descoberto no Wi-Fi</string>
+    <string name="connect_auto_last">Reconectar ao último Harness usado</string>
+    <string name="connect_auto_loopback">Conectar automaticamente ao Harness deste dispositivo</string>
     <string name="connect_auto_relay">Conectar automaticamente a um relay pareado no Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Iniciar o harness no Termux ao abrir o app</string>
+    <string name="connect_auto_start_loopback">Iniciar o Harness no Termux ao abrir o app</string>
     <string name="connect_auto_start_loopback_hint">Somente quando ainda não estiver em execução, e somente depois de permitir os comandos do Termux.</string>
     <string name="connect_auto_title">Conexão automática</string>
     <string name="connect_button">Conectar</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">Aponte a câmera para o código na página de pareamento do relay</string>
     <string name="scan_type_instead">Digitar o código</string>
     <string name="settings_connection_disconnect">Desconectar</string>
-    <string name="settings_connection_disconnect_confirm">Desconectar do harness?</string>
+    <string name="settings_connection_disconnect_confirm">Desconectar do Harness?</string>
     <string name="settings_connection_disconnect_message">Você voltará à tela de conexão.</string>
     <string name="settings_title">Configurações</string>
     <string name="subagent_command_denied">Um agente auxiliar não pode te perguntar, então este comando não rodou.</string>

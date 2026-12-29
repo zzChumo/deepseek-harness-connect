@@ -286,11 +286,11 @@
     <string name="common_retry">फिर से कोशिश करें</string>
     <string name="common_save">सहेजें</string>
     <string name="common_search">खोजें</string>
-    <string name="connect_auto_lan">Wi-Fi पर मिले harness से अपने आप कनेक्ट करें</string>
-    <string name="connect_auto_last">पिछली बार वाले harness से फिर कनेक्ट करें</string>
-    <string name="connect_auto_loopback">इस डिवाइस के harness से अपने आप कनेक्ट करें</string>
+    <string name="connect_auto_lan">Wi-Fi पर मिले Harness से अपने आप कनेक्ट करें</string>
+    <string name="connect_auto_last">पिछली बार वाले Harness से फिर कनेक्ट करें</string>
+    <string name="connect_auto_loopback">इस डिवाइस के Harness से अपने आप कनेक्ट करें</string>
     <string name="connect_auto_relay">Wi-Fi पर पेयर किए गए रिले से अपने आप कनेक्ट करें</string>
-    <string name="connect_auto_start_loopback">ऐप खुलने पर Termux में harness शुरू करें</string>
+    <string name="connect_auto_start_loopback">ऐप खुलने पर Termux में Harness शुरू करें</string>
     <string name="connect_auto_start_loopback_hint">सिर्फ़ तब जब वह पहले से चल न रहा हो, और सिर्फ़ Termux कमांड की अनुमति मिलने के बाद।</string>
     <string name="connect_auto_title">ऑटो-कनेक्ट</string>
     <string name="connect_button">कनेक्ट करें</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">कैमरे को रिले के पेयरिंग पेज पर दिख रहे कोड की ओर करें</string>
     <string name="scan_type_instead">इसके बजाय कोड टाइप करें</string>
     <string name="settings_connection_disconnect">डिस्कनेक्ट करें</string>
-    <string name="settings_connection_disconnect_confirm">harness से डिस्कनेक्ट करें?</string>
+    <string name="settings_connection_disconnect_confirm">Harness से डिस्कनेक्ट करें?</string>
     <string name="settings_connection_disconnect_message">आप कनेक्शन स्क्रीन पर लौट जाएँगे।</string>
     <string name="settings_title">सेटिंग्स</string>
     <string name="subagent_command_denied">सहायक एजेंट आपसे पूछ नहीं सकता, इसलिए यह कमांड नहीं चली।</string>

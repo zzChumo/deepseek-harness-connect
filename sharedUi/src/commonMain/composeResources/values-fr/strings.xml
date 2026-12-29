@@ -286,11 +286,11 @@
     <string name="common_retry">Réessayer</string>
     <string name="common_save">Enregistrer</string>
     <string name="common_search">Rechercher</string>
-    <string name="connect_auto_lan">Connexion automatique au harness découvert sur le Wi-Fi</string>
-    <string name="connect_auto_last">Se reconnecter au dernier harness utilisé</string>
-    <string name="connect_auto_loopback">Connexion automatique au harness de cet appareil</string>
+    <string name="connect_auto_lan">Connexion automatique au Harness découvert sur le Wi-Fi</string>
+    <string name="connect_auto_last">Se reconnecter au dernier Harness utilisé</string>
+    <string name="connect_auto_loopback">Connexion automatique au Harness de cet appareil</string>
     <string name="connect_auto_relay">Se connecter automatiquement à un relais appairé en Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Démarrer le harness dans Termux à l’ouverture de l’app</string>
+    <string name="connect_auto_start_loopback">Démarrer le Harness dans Termux à l’ouverture de l’app</string>
     <string name="connect_auto_start_loopback_hint">Seulement s’il n’est pas déjà en cours, et seulement après avoir autorisé les commandes Termux.</string>
     <string name="connect_auto_title">Connexion automatique</string>
     <string name="connect_button">Se connecter</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">Pointez la caméra vers le code affiché sur la page d'appairage du relais</string>
     <string name="scan_type_instead">Saisir le code à la place</string>
     <string name="settings_connection_disconnect">Se déconnecter</string>
-    <string name="settings_connection_disconnect_confirm">Se déconnecter du harness ?</string>
+    <string name="settings_connection_disconnect_confirm">Se déconnecter du Harness ?</string>
     <string name="settings_connection_disconnect_message">Vous reviendrez à l’écran de connexion.</string>
     <string name="settings_title">Paramètres</string>
     <string name="subagent_command_denied">Un agent auxiliaire ne peut pas vous demander, donc cette commande n'a pas été lancée.</string>

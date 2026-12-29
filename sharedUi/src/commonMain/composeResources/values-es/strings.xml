@@ -286,11 +286,11 @@
     <string name="common_retry">Reintentar</string>
     <string name="common_save">Guardar</string>
     <string name="common_search">Buscar</string>
-    <string name="connect_auto_lan">Conectarse automáticamente al harness descubierto por Wi-Fi</string>
-    <string name="connect_auto_last">Reconectar con el último harness usado</string>
-    <string name="connect_auto_loopback">Conectarse automáticamente al harness de este dispositivo</string>
+    <string name="connect_auto_lan">Conectarse automáticamente al Harness descubierto por Wi-Fi</string>
+    <string name="connect_auto_last">Reconectar con el último Harness usado</string>
+    <string name="connect_auto_loopback">Conectarse automáticamente al Harness de este dispositivo</string>
     <string name="connect_auto_relay">Conectar automáticamente a un relay emparejado por Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Iniciar el harness en Termux al abrir la app</string>
+    <string name="connect_auto_start_loopback">Iniciar el Harness en Termux al abrir la app</string>
     <string name="connect_auto_start_loopback_hint">Solo cuando no esté ya en ejecución, y solo después de permitir los comandos de Termux.</string>
     <string name="connect_auto_title">Conexión automática</string>
     <string name="connect_button">Conectar</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">Apunta la cámara al código de la página de emparejamiento del relay</string>
     <string name="scan_type_instead">Escribir el código</string>
     <string name="settings_connection_disconnect">Desconectar</string>
-    <string name="settings_connection_disconnect_confirm">¿Desconectar del harness?</string>
+    <string name="settings_connection_disconnect_confirm">¿Desconectar del Harness?</string>
     <string name="settings_connection_disconnect_message">Volverás a la pantalla de conexión.</string>
     <string name="settings_title">Ajustes</string>
     <string name="subagent_command_denied">Un agente auxiliar no puede preguntarte, así que este comando no se ejecutó.</string>

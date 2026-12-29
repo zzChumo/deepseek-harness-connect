@@ -4,13 +4,13 @@
     <string name="runtime_action_show_progress_label">abrir a página de configuração</string>
 
     <string name="runtime_card_title">Harness integrado</string>
-    <string name="runtime_card_address">127.0.0.1:%1$s · harness %2$s</string>
-    <string name="runtime_card_intro">O jeito mais fácil de começar: o harness roda dentro deste app, sem computador e sem Termux.</string>
+    <string name="runtime_card_address">127.0.0.1:%1$s · Harness %2$s</string>
+    <string name="runtime_card_intro">O jeito mais fácil de começar: o Harness roda dentro deste app, sem computador e sem Termux.</string>
     <string name="runtime_card_sizes">%1$s para baixar, cerca de %2$s no telefone</string>
     <string name="runtime_card_setting_up">Configurando…</string>
     <string name="runtime_card_stopped">Instalado e pronto para iniciar.</string>
-    <string name="runtime_card_starting">Iniciando o harness…</string>
-    <string name="runtime_card_stopping">Parando o harness…</string>
+    <string name="runtime_card_starting">Iniciando o Harness…</string>
+    <string name="runtime_card_stopping">Parando o Harness…</string>
     <string name="runtime_card_running">Rodando na porta %1$s</string>
     <string name="runtime_card_signed_out">Está rodando, mas o app não entrou nele. Reiniciar resolve.</string>
     <string name="runtime_card_update">Atualização disponível</string>
@@ -30,10 +30,10 @@
     <string name="runtime_progress_minutes_left">faltam cerca de %1$s min</string>
     <string name="runtime_progress_seconds_left">faltam cerca de %1$s s</string>
 
-    <string name="runtime_setup_title">Configurar o harness integrado</string>
-    <string name="runtime_setup_intro">O DSH baixa um pequeno sistema Linux com o harness dentro e o roda no app. Tudo fica neste telefone, exceto o que você envia ao seu provedor de modelos.</string>
+    <string name="runtime_setup_title">Configurar o Harness integrado</string>
+    <string name="runtime_setup_intro">O DSH baixa um pequeno sistema Linux com o Harness dentro e o roda no app. Tudo fica neste telefone, exceto o que você envia ao seu provedor de modelos.</string>
     <string name="runtime_beta_badge">Beta</string>
-    <string name="runtime_setup_beta_note">É novo e talvez ainda não funcione em todos os telefones. Rodar o harness no seu computador ou no Termux continua funcionando como antes.</string>
+    <string name="runtime_setup_beta_note">É novo e talvez ainda não funcione em todos os telefones. Rodar o Harness no seu computador ou no Termux continua funcionando como antes.</string>
     <string name="runtime_setup_start">Baixar e configurar</string>
     <string name="runtime_setup_start_sized">Baixar e configurar (%1$s)</string>
     <string name="runtime_setup_working_title">Configurando</string>
@@ -41,7 +41,7 @@
     <string name="runtime_setup_no_space_title">Sem espaço suficiente</string>
     <string name="runtime_setup_failed_title">A configuração parou</string>
     <string name="runtime_setup_failed_body">Nada ficou pela metade.</string>
-    <string name="runtime_setup_done_title">Seu harness está pronto</string>
+    <string name="runtime_setup_done_title">Seu Harness está pronto</string>
     <string name="runtime_setup_done_body">Ele roda neste telefone sempre que você precisar.</string>
     <string name="runtime_setup_connecting">Conectando…</string>
     <string name="runtime_setup_metered_title">Usar dados móveis?</string>
@@ -56,7 +56,7 @@
 
     <string name="runtime_section_status">Status</string>
     <string name="runtime_section_options">Opções</string>
-    <string name="runtime_section_update">Atualizações do harness</string>
+    <string name="runtime_section_update">Atualizações do Harness</string>
     <string name="runtime_section_storage">Armazenamento</string>
     <string name="runtime_section_log">Registro</string>
     <string name="runtime_section_reliability">Manter rodando</string>
@@ -71,46 +71,46 @@
     <string name="runtime_uptime_minutes">%1$s min</string>
     <string name="runtime_uptime_hours">%1$s h %2$s min</string>
 
-    <string name="runtime_switch_auto_start">Iniciar o harness integrado ao abrir o app</string>
+    <string name="runtime_switch_auto_start">Iniciar o Harness integrado ao abrir o app</string>
     <string name="runtime_switch_auto_start_hint">Só no modo Este telefone, e só se ele ainda não estiver rodando.</string>
     <string name="runtime_switch_wake_lock">Manter o telefone ativo enquanto ele roda</string>
     <string name="runtime_switch_wake_lock_hint">Respostas longas continuam com a tela desligada. Gasta mais bateria.</string>
     <string name="runtime_switch_fast_start">Início rápido</string>
-    <string name="runtime_switch_fast_start_hint">Carrega o harness de um pacote compactado. Desligue se a inicialização falhar. Vale a partir da próxima vez que ele iniciar.</string>
+    <string name="runtime_switch_fast_start_hint">Carrega o Harness de um pacote compactado. Desligue se a inicialização falhar. Vale a partir da próxima vez que ele iniciar.</string>
 
     <string name="runtime_update_available">Harness %1$s disponível</string>
-    <string name="runtime_update_what_harness">Atualiza o harness. %1$s para baixar.</string>
-    <string name="runtime_update_what_both">Atualiza o sistema e o harness. %1$s para baixar.</string>
+    <string name="runtime_update_what_harness">Atualiza o Harness. %1$s para baixar.</string>
+    <string name="runtime_update_what_both">Atualiza o sistema e o Harness. %1$s para baixar.</string>
     <string name="runtime_update_versions">%1$s → %2$s</string>
     <string name="runtime_update_button">Atualizar</string>
     <string name="runtime_update_check">Procurar atualizações</string>
     <string name="runtime_update_checking">Procurando…</string>
     <string name="runtime_update_none">Está tudo atualizado.</string>
-    <string name="runtime_update_rolled_back">O harness %1$s não iniciou, então a versão anterior voltou.</string>
+    <string name="runtime_update_rolled_back">O Harness %1$s não iniciou, então a versão anterior voltou.</string>
 
     <string name="runtime_storage_runtime">Ambiente</string>
     <string name="runtime_storage_data">Sessões e configurações</string>
     <string name="runtime_storage_other">Downloads e registros</string>
     <string name="runtime_remove">Remover o ambiente</string>
     <string name="runtime_remove_title">Remover o ambiente?</string>
-    <string name="runtime_remove_body">Isso libera cerca de %1$s. Suas sessões e as configurações do harness ficam, então ao configurar de novo você continua de onde parou.</string>
+    <string name="runtime_remove_body">Isso libera cerca de %1$s. Suas sessões e as configurações do Harness ficam, então ao configurar de novo você continua de onde parou.</string>
     <string name="runtime_delete_all">Apagar tudo</string>
     <string name="runtime_delete_all_title">Apagar tudo?</string>
-    <string name="runtime_delete_all_body">Isso remove o ambiente e todas as sessões, configurações e espaços de trabalho do harness neste telefone. Não dá para desfazer.</string>
+    <string name="runtime_delete_all_body">Isso remove o ambiente e todas as sessões, configurações e espaços de trabalho do Harness neste telefone. Não dá para desfazer.</string>
 
     <string name="runtime_log_empty">Nada no registro ainda.</string>
     <string name="runtime_log_share">Compartilhar</string>
     <string name="runtime_log_copied">Registro copiado</string>
 
     <string name="runtime_check_notifications">Notificações</string>
-    <string name="runtime_check_notifications_on">Ativadas. Você vai ver quando o harness estiver rodando.</string>
-    <string name="runtime_check_notifications_off">Desativadas. Ative para ver quando o harness estiver rodando.</string>
+    <string name="runtime_check_notifications_on">Ativadas. Você vai ver quando o Harness estiver rodando.</string>
+    <string name="runtime_check_notifications_off">Desativadas. Ative para ver quando o Harness estiver rodando.</string>
     <string name="runtime_check_battery">Otimização de bateria</string>
     <string name="runtime_check_battery_on">Sem restrição.</string>
-    <string name="runtime_check_battery_off">Restrita. O Android pode parar o harness em segundo plano.</string>
+    <string name="runtime_check_battery_off">Restrita. O Android pode parar o Harness em segundo plano.</string>
     <string name="runtime_check_child">Limite de processos em segundo plano</string>
-    <string name="runtime_check_child_body_12">O Android 12 e o 13 podem parar apps que rodam muitos processos em segundo plano. Se o harness parar sozinho, deixe o DSH aberto enquanto ele trabalha.</string>
-    <string name="runtime_check_child_body_14">O Android pode parar apps que rodam muitos processos. Se o harness parar sozinho, ative \"Desativar restrições de processos filhos\" nas Opções do desenvolvedor.</string>
+    <string name="runtime_check_child_body_12">O Android 12 e o 13 podem parar apps que rodam muitos processos em segundo plano. Se o Harness parar sozinho, deixe o DSH aberto enquanto ele trabalha.</string>
+    <string name="runtime_check_child_body_14">O Android pode parar apps que rodam muitos processos. Se o Harness parar sozinho, ative \"Desativar restrições de processos filhos\" nas Opções do desenvolvedor.</string>
     <string name="runtime_check_child_off">As restrições de processos filhos estão desativadas.</string>
     <string name="runtime_check_open">abrir a configuração do sistema</string>
     <string name="runtime_check_footer">Cada linha abre a tela do sistema onde isso é alterado.</string>
@@ -122,7 +122,7 @@
     <string name="runtime_update_going_back_to">Voltando para a versão %1$s…</string>
     <string name="runtime_update_rolled_back_title">A versão nova não iniciou, então a anterior voltou.</string>
     <string name="runtime_update_rolled_back_detail">A versão %1$s não vai mais se instalar sozinha. Você está na versão %2$s.</string>
-    <string name="runtime_update_needs_app_title">Uma atualização do harness precisa de um app mais novo</string>
+    <string name="runtime_update_needs_app_title">Uma atualização do Harness precisa de um app mais novo</string>
     <string name="runtime_update_skipped">Você voltou da versão %1$s</string>
     <string name="runtime_update_skipped_hint">Ela não vai se instalar sozinha nem avisar você. Versões mais novas aparecem como de costume.</string>
     <string name="runtime_update_anyway">Atualizar mesmo assim</string>
@@ -131,23 +131,23 @@
     <string name="runtime_update_previous">Versão anterior</string>
     <string name="runtime_update_go_back">Voltar</string>
     <string name="runtime_go_back_title">Voltar para a versão %1$s?</string>
-    <string name="runtime_go_back_body">O harness volta para a versão %1$s. Se estiver rodando, ele reinicia e o app se reconecta sozinho. Suas sessões e configurações ficam. A versão %2$s não vai se instalar sozinha até sair uma mais nova.</string>
-    <string name="runtime_switch_notify_updates">Avisar sobre versões novas do harness</string>
+    <string name="runtime_go_back_body">O Harness volta para a versão %1$s. Se estiver rodando, ele reinicia e o app se reconecta sozinho. Suas sessões e configurações ficam. A versão %2$s não vai se instalar sozinha até sair uma mais nova.</string>
+    <string name="runtime_switch_notify_updates">Avisar sobre versões novas do Harness</string>
     <string name="runtime_switch_notify_updates_hint">Uma notificação para cada versão nova.</string>
     <string name="runtime_switch_auto_update">Instalar atualizações sozinho</string>
-    <string name="runtime_switch_auto_update_hint">Só no Wi-Fi ou em outra rede sem limite de dados, e só quando o harness estiver parado ou sem trabalho. Você fica sabendo depois o que mudou.</string>
-    <string name="runtime_notif_channel_updates">Atualizações do harness</string>
-    <string name="runtime_notif_update_title">Atualização do harness disponível</string>
-    <string name="runtime_notif_update_text">Versão %1$s, harness %2$s. Toque para ver o que muda.</string>
+    <string name="runtime_switch_auto_update_hint">Só no Wi-Fi ou em outra rede sem limite de dados, e só quando o Harness estiver parado ou sem trabalho. Você fica sabendo depois o que mudou.</string>
+    <string name="runtime_notif_channel_updates">Atualizações do Harness</string>
+    <string name="runtime_notif_update_title">Atualização do Harness disponível</string>
+    <string name="runtime_notif_update_text">Versão %1$s, Harness %2$s. Toque para ver o que muda.</string>
     <string name="runtime_notif_updated_title">Harness atualizado</string>
-    <string name="runtime_notif_updated_text">Agora na versão %1$s, harness %2$s.</string>
-    <string name="runtime_notif_rolled_back_title">A atualização do harness não iniciou</string>
+    <string name="runtime_notif_updated_text">Agora na versão %1$s, Harness %2$s.</string>
+    <string name="runtime_notif_rolled_back_title">A atualização do Harness não iniciou</string>
     <string name="runtime_notif_rolled_back_text">A versão %1$s voltou. Toque para ver por quê.</string>
-    <string name="runtime_chat_crashed">O harness deste celular parou de repente. Suas sessões estão guardadas.</string>
-    <string name="runtime_chat_stopped">O harness deste celular não está rodando.</string>
-    <string name="runtime_chat_restarting">Iniciando o harness deste celular…</string>
-    <string name="runtime_chat_updating">Atualizando o harness deste celular. O chat volta quando terminar.</string>
+    <string name="runtime_chat_crashed">O Harness deste celular parou de repente. Suas sessões estão guardadas.</string>
+    <string name="runtime_chat_stopped">O Harness deste celular não está rodando.</string>
+    <string name="runtime_chat_restarting">Iniciando o Harness deste celular…</string>
+    <string name="runtime_chat_updating">Atualizando o Harness deste celular. O chat volta quando terminar.</string>
     <string name="runtime_update_nothing_to_download">Nada para baixar: ainda está no celular de antes.</string>
     <string name="runtime_update_metered_body">Você está em uma conexão limitada. Esta atualização baixa %1$s.</string>
-    <string name="cmdperm_v1_update">Esta versão do harness pode encurtar um comando longo ao perguntar, então talvez você não o veja inteiro. Atualize o harness antes de confiar em “Perguntar antes”.</string>
+    <string name="cmdperm_v1_update">Esta versão do Harness pode encurtar um comando longo ao perguntar, então talvez você não o veja inteiro. Atualize o Harness antes de confiar em “Perguntar antes”.</string>
 </resources>

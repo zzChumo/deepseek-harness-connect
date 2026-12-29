@@ -286,11 +286,11 @@
     <string name="common_retry">Retry</string>
     <string name="common_save">Save</string>
     <string name="common_search">Search</string>
-    <string name="connect_auto_lan">Auto-connect to a harness found on Wi-Fi</string>
-    <string name="connect_auto_last">Reconnect to the last harness you used</string>
-    <string name="connect_auto_loopback">Auto-connect to the harness on this device</string>
+    <string name="connect_auto_lan">Auto-connect to a Harness found on Wi-Fi</string>
+    <string name="connect_auto_last">Reconnect to the last Harness you used</string>
+    <string name="connect_auto_loopback">Auto-connect to the Harness on this device</string>
     <string name="connect_auto_relay">Auto-connect to a paired relay on Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Start the harness in Termux when the app opens</string>
+    <string name="connect_auto_start_loopback">Start the Harness in Termux when the app opens</string>
     <string name="connect_auto_start_loopback_hint">Only if it isn't already running, and only after you've allowed Termux commands.</string>
     <string name="connect_auto_title">Auto-connect</string>
     <string name="connect_button">Connect</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">Point the camera at the code on the relay's pairing page</string>
     <string name="scan_type_instead">Type the code instead</string>
     <string name="settings_connection_disconnect">Disconnect</string>
-    <string name="settings_connection_disconnect_confirm">Disconnect from the harness?</string>
+    <string name="settings_connection_disconnect_confirm">Disconnect from the Harness?</string>
     <string name="settings_connection_disconnect_message">You will return to the connection screen.</string>
     <string name="settings_title">Settings</string>
     <string name="subagent_command_denied">A helper agent can't ask you, so this command didn't run.</string>

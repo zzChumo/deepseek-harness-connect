@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Harness settings: the area in Settings and its pages. -->
-    <string name="hs_title">Ajustes del harness</string>
+    <string name="hs_title">Ajustes del Harness</string>
     <string name="hs_entry_summary">Búsqueda web, límites del shell, subagentes y más</string>
-    <string name="hs_intro">Ajustes que guarda el propio harness. Se aplican al harness al que estás conectado.</string>
+    <string name="hs_intro">Ajustes que guarda el propio Harness. Se aplican al Harness al que estás conectado.</string>
     <string name="hs_section_more">Más ajustes</string>
-    <string name="hs_empty">Este harness no tiene ajustes que cambiar desde aquí.</string>
-    <string name="hs_unsupported">Este harness no deja que la app cambie sus ajustes. Cámbialos en el propio harness o actualízalo.</string>
-    <string name="hs_read_only">El harness guarda estos ajustes como solo lectura, así que no se pueden cambiar desde aquí.</string>
+    <string name="hs_empty">Este Harness no tiene ajustes que cambiar desde aquí.</string>
+    <string name="hs_unsupported">Este Harness no deja que la app cambie sus ajustes. Cámbialos en el propio Harness o actualízalo.</string>
+    <string name="hs_read_only">El Harness guarda estos ajustes como solo lectura, así que no se pueden cambiar desde aquí.</string>
     <string name="hs_refresh_failed">No se pudo actualizar. Se muestra lo que se cargó antes.</string>
-    <string name="hs_note_restart">Reinicia el harness para que los cambios de esta página surtan efecto.</string>
+    <string name="hs_note_restart">Reinicia el Harness para que los cambios de esta página surtan efecto.</string>
 
     <!-- Page names and one-line descriptions. -->
     <string name="hs_page_web_search">Búsqueda web</string>
@@ -75,16 +75,16 @@
     <string name="hs_f_count">Resultados por búsqueda</string>
     <string name="hs_f_count_hint">Cuántos resultados devuelve cada consulta, de 1 a 50. No limita cuántas búsquedas se hacen.</string>
     <string name="hs_key_unset">No hay ninguna clave. Solo los chats con un modelo de cuenta DeepSeek pueden buscar, a través de la dirección predeterminada.</string>
-    <string name="hs_key_hint">Se guarda en el harness, nunca en su archivo de ajustes. Déjalo vacío para conservar la clave actual.</string>
+    <string name="hs_key_hint">Se guarda en el Harness, nunca en su archivo de ajustes. Déjalo vacío para conservar la clave actual.</string>
     <string name="hs_key_remove_title">¿Quitar la clave de la búsqueda web?</string>
-    <string name="hs_key_remove_body">El harness olvida esta clave. La búsqueda web que la necesite dejará de funcionar hasta que añadas otra.</string>
+    <string name="hs_key_remove_body">El Harness olvida esta clave. La búsqueda web que la necesite dejará de funcionar hasta que añadas otra.</string>
     <string name="hs_key_shared">Esta clave es compartida. Estos ajustes también la usan: %1$s. Cambiarla o quitarla aquí los afecta también.</string>
 
     <!-- A secret field the app has no words for. -->
-    <string name="hs_secret_set">Hay un valor guardado en el harness.</string>
+    <string name="hs_secret_set">Hay un valor guardado en el Harness.</string>
     <string name="hs_secret_unset">Todavía no hay nada guardado.</string>
     <string name="hs_secret_remove_title">¿Quitar el valor guardado?</string>
-    <string name="hs_secret_remove_body">El harness lo olvida. Puedes añadir uno nuevo más tarde.</string>
+    <string name="hs_secret_remove_body">El Harness lo olvida. Puedes añadir uno nuevo más tarde.</string>
 
     <!-- What is wrong with what was typed. -->
     <string name="hs_err_required">Esto no puede quedar vacío.</string>
@@ -102,9 +102,9 @@
     <string name="hs_err_max_items">Número máximo de elementos: %1$s.</string>
 
     <!-- A change that did not go through. -->
-    <string name="hs_fail_rejected">El harness no aceptó eso. Se restauró tu valor anterior.</string>
+    <string name="hs_fail_rejected">El Harness no aceptó eso. Se restauró tu valor anterior.</string>
     <string name="hs_fail_conflict">Esto se cambió en otro sitio. Se muestra el valor más reciente.</string>
-    <string name="hs_fail_unreachable">No se pudo conectar con el harness. No se cambió nada.</string>
+    <string name="hs_fail_unreachable">No se pudo conectar con el Harness. No se cambió nada.</string>
     <string name="hs_page_permissions">Permisos</string>
     <string name="hs_page_permissions_desc">Preajuste de permisos predeterminado para sesiones nuevas.</string>
     <string name="hs_page_agent_presets">Preajustes de agente</string>

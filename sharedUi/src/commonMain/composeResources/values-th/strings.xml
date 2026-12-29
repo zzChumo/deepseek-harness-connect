@@ -286,12 +286,12 @@
     <string name="common_retry">ลองอีกครั้ง</string>
     <string name="common_save">บันทึก</string>
     <string name="common_search">ค้นหา</string>
-    <string name="connect_auto_lan">เชื่อมต่ออัตโนมัติกับ harness ที่พบผ่าน Wi-Fi</string>
-    <string name="connect_auto_last">เชื่อมต่อใหม่กับ harness ที่ใช้ล่าสุด</string>
-    <string name="connect_auto_loopback">เชื่อมต่ออัตโนมัติกับ harness บนอุปกรณ์นี้</string>
+    <string name="connect_auto_lan">เชื่อมต่ออัตโนมัติกับ Harness ที่พบผ่าน Wi-Fi</string>
+    <string name="connect_auto_last">เชื่อมต่อใหม่กับ Harness ที่ใช้ล่าสุด</string>
+    <string name="connect_auto_loopback">เชื่อมต่ออัตโนมัติกับ Harness บนอุปกรณ์นี้</string>
     <string name="connect_auto_relay">เชื่อมต่อรีเลย์ที่จับคู่ไว้อัตโนมัติเมื่ออยู่บน Wi-Fi</string>
-    <string name="connect_auto_start_loopback">เริ่ม harness ใน Termux เมื่อเปิดแอป</string>
-    <string name="connect_auto_start_loopback_hint">จะเริ่มเฉพาะเมื่อ harness ยังไม่ทำงาน และหลังจากอนุญาตคำสั่ง Termux แล้วเท่านั้น</string>
+    <string name="connect_auto_start_loopback">เริ่ม Harness ใน Termux เมื่อเปิดแอป</string>
+    <string name="connect_auto_start_loopback_hint">จะเริ่มเฉพาะเมื่อ Harness ยังไม่ทำงาน และหลังจากอนุญาตคำสั่ง Termux แล้วเท่านั้น</string>
     <string name="connect_auto_title">เชื่อมต่ออัตโนมัติ</string>
     <string name="connect_button">เชื่อมต่อ</string>
     <string name="connect_checking">กำลังตรวจสอบ…</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">หันกล้องไปที่รหัสบนหน้าจับคู่ของรีเลย์</string>
     <string name="scan_type_instead">พิมพ์รหัสแทน</string>
     <string name="settings_connection_disconnect">ตัดการเชื่อมต่อ</string>
-    <string name="settings_connection_disconnect_confirm">ตัดการเชื่อมต่อจาก harness หรือไม่</string>
+    <string name="settings_connection_disconnect_confirm">ตัดการเชื่อมต่อจาก Harness หรือไม่</string>
     <string name="settings_connection_disconnect_message">คุณจะกลับไปที่หน้าเชื่อมต่อ</string>
     <string name="settings_title">การตั้งค่า</string>
     <string name="subagent_command_denied">เอเจนต์ผู้ช่วยถามคุณไม่ได้ คำสั่งนี้จึงไม่ได้รัน</string>

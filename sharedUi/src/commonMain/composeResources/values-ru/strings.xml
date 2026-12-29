@@ -286,11 +286,11 @@
     <string name="common_retry">Повторить</string>
     <string name="common_save">Сохранить</string>
     <string name="common_search">Поиск</string>
-    <string name="connect_auto_lan">Автоподключение к обнаруженному harness по Wi-Fi</string>
-    <string name="connect_auto_last">Переподключаться к последнему использованному harness</string>
-    <string name="connect_auto_loopback">Автоподключение к harness на этом устройстве</string>
+    <string name="connect_auto_lan">Автоподключение к обнаруженному Harness по Wi-Fi</string>
+    <string name="connect_auto_last">Переподключаться к последнему использованному Harness</string>
+    <string name="connect_auto_loopback">Автоподключение к Harness на этом устройстве</string>
     <string name="connect_auto_relay">Автоподключение к сопряжённому реле по Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Запускать harness в Termux при открытии приложения</string>
+    <string name="connect_auto_start_loopback">Запускать Harness в Termux при открытии приложения</string>
     <string name="connect_auto_start_loopback_hint">Только если он ещё не запущен и только после того, как команды Termux разрешены.</string>
     <string name="connect_auto_title">Автоподключение</string>
     <string name="connect_button">Подключиться</string>
@@ -614,7 +614,7 @@
     <string name="scan_hint">Наведите камеру на код на странице сопряжения реле</string>
     <string name="scan_type_instead">Ввести код вручную</string>
     <string name="settings_connection_disconnect">Отключиться</string>
-    <string name="settings_connection_disconnect_confirm">Отключиться от harness?</string>
+    <string name="settings_connection_disconnect_confirm">Отключиться от Harness?</string>
     <string name="settings_connection_disconnect_message">Вы вернётесь на экран подключения.</string>
     <string name="settings_title">Настройки</string>
     <string name="subagent_command_denied">Вспомогательный агент не может спросить вас, поэтому команда не выполнилась.</string>
