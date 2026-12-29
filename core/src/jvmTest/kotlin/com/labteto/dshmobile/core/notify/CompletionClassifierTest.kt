@@ -177,4 +177,42 @@ class CompletionClassifierTest {
         assertTrue(second is CompletionEvent.SessionIdle)
         assertTrue(first!!.dedupKey != second!!.dedupKey)
     }
+
+    @Test
+    fun turnEndCompletedClearsRunningSoTrailingSessionIdleDoesNotFire() {
+        classifier.markSessionRunning("s1")
+        val turnEnd = classifier.classifyEvent("s1", event("turn/end", 12, buildJsonObject {
+            put("turn", 2)
+            putJsonObject("reason") { put("kind", "completed") }
+        }))
+        assertTrue(turnEnd is CompletionEvent.TurnComplete)
+
+        val trailingIdle = classifier.classifyNotification(
+            "api-session/status",
+            listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
+        )
+        assertNull(trailingIdle)
+
+        // A subsequent run->idle transition still fires normally.
+        classifier.classifyNotification("api-session/status", listOf(JsonPrimitive("s1"), JsonPrimitive(true)))
+        assertTrue(
+            classifier.classifyNotification(
+                "api-session/status",
+                listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
+            ) is CompletionEvent.SessionIdle,
+        )
+    }
+
+    @Test
+    fun turnEndAbortedClearsRunningSoTrailingSessionIdleDoesNotFire() {
+        classifier.markSessionRunning("s1")
+        assertNull(classifier.classifyEvent("s1", event("turn/end", 15, buildJsonObject {
+            put("turn", 3)
+            putJsonObject("reason") { put("kind", "aborted") }
+        })))
+        assertNull(classifier.classifyNotification(
+            "api-session/status",
+            listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
+        ))
+    }
 }

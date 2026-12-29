@@ -33,6 +33,39 @@ internal object DesktopWindowFocus {
             ?: Frame.getFrames().firstOrNull { it.isDisplayable && it.isVisible }
 
     /**
+     * True when the primary app window is displayable, visible, focused, and not minimized.
+     * Used by desktop notifications to suppress alerts only when the user can actually see the
+     * active session.
+     */
+    fun isPrimaryWindowFocused(): Boolean = isWindowFocused(primaryWindowRef.get())
+
+    internal fun isWindowFocused(window: Window?): Boolean {
+        if (window == null || !window.isDisplayable || !window.isVisible || !window.isFocused) return false
+        if (window is Frame && (window.extendedState and Frame.ICONIFIED) != 0) return false
+        return true
+    }
+
+    /**
+     * Restores the primary window (if minimized/hidden), brings it to front, and focuses its
+     * Compose canvas. Safe to call from any thread or in headless mode.
+     */
+    fun restoreAndFocusPrimaryWindow() {
+        val target = primaryWindowRef.get() ?: activeFrame() ?: return
+        EventQueue.invokeLater {
+            runCatching {
+                if (!target.isDisplayable) return@runCatching
+                if (target is Frame && (target.extendedState and Frame.ICONIFIED) != 0) {
+                    target.extendedState = target.extendedState and Frame.ICONIFIED.inv()
+                }
+                if (!target.isVisible) {
+                    target.isVisible = true
+                }
+                ensureKeyboardFocus(target, bringToFront = true)
+            }
+        }
+    }
+
+    /**
      * True when AWT will not currently deliver keyboard events to Compose's canvas inside [window]:
      * either the window itself is unfocused, or AWT's `focusOwner` is missing / stuck on the outer
      * `JFrame` instead of its focusable child canvas.

@@ -83,6 +83,9 @@ class CompletionClassifier {
         val data = event.data as? JsonObject
         return when (event.type) {
             "turn/end" -> {
+                // Clear running state on turn completion/abort so a trailing
+                // `api-session/status(running=false)` does not emit a second SessionIdle alert.
+                running.remove(sessionId)
                 val kind = data?.get("reason")?.jsonObject?.get("kind")?.jsonPrimitive?.contentOrNull
                 if (kind == "completed") {
                     val turn = data["turn"]?.jsonPrimitive?.let { runCatching { it.content.toInt() }.getOrNull() } ?: 0

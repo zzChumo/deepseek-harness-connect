@@ -1,0 +1,535 @@
+package com.labteto.dshmobile.notify
+
+import android.content.Context
+import com.labteto.dshmobile.R
+import com.labteto.dshmobile.connection.AppSettings
+import com.labteto.dshmobile.connection.ConnectionManager
+import com.labteto.dshmobile.connection.HarnessClientFactory
+import com.labteto.dshmobile.connection.HarnessSessionStore
+import com.labteto.dshmobile.connection.HostsStore
+import com.labteto.dshmobile.connection.RelayCredentialStore
+import com.labteto.dshmobile.core.session.SessionEventEnvelope
+import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
+import com.labteto.dshmobile.data.SessionRow
+import com.labteto.dshmobile.data.SessionStore
+import com.labteto.dshmobile.desktop.DesktopGraph
+import com.labteto.dshmobile.desktop.DesktopPreferencesStore
+import com.labteto.dshmobile.desktop.DesktopWindowFocus
+import com.labteto.dshmobile.di.AndroidStorePlatform
+import java.awt.TrayIcon
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class DesktopNotificationObserverTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private class RecordingBackend : DesktopNotificationBackend {
+        val delivered = CopyOnWriteArrayList<DesktopNotificationPayload>()
+        var lastClick: ((String?) -> Unit)? = null
+        var disposed = false
+
+        override fun deliver(payload: DesktopNotificationPayload, onClick: (String?) -> Unit) {
+            delivered.add(payload)
+            lastClick = onClick
+        }
+
+        override fun dispose() {
+            disposed = true
+        }
+    }
+
+    private class TestHarness(
+        val context: Context,
+        val store: SessionStore,
+        val notifications: DshNotifications,
+        val backend: RecordingBackend,
+        val observer: NotificationObserver,
+    ) {
+        @Suppress("UNCHECKED_CAST")
+        fun seedSessions(rows: List<SessionRow>) {
+            val field = SessionStore::class.java.getDeclaredField("_sessions").apply { isAccessible = true }
+            (field.get(store) as MutableStateFlow<List<SessionRow>>).value = rows
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun setOpenSession(sessionId: String?) {
+            val field = SessionStore::class.java.getDeclaredField("_currentSessionId").apply { isAccessible = true }
+            (field.get(store) as MutableStateFlow<String?>).value = sessionId
+        }
+    }
+
+    private fun createHarness(windowFocused: () -> Boolean = { false }): TestHarness {
+        val context = object : Context() {}
+        val dataStore = DesktopPreferencesStore(tempFolder.newFile("prefs-${System.nanoTime()}.preferences"))
+        val credentials = RelayCredentialStore(dataStore)
+        val hostsStore = HostsStore(dataStore, credentials, context)
+        val okHttp = OkHttpClient()
+        val harnessSessions = HarnessSessionStore(dataStore, okHttp)
+        val clientFactory = HarnessClientFactory(okHttp, credentials, harnessSessions)
+        val connectionManager = ConnectionManager(clientFactory, hostsStore)
+        val store = SessionStore(AndroidStorePlatform(context), connectionManager, hostsStore)
+        val backend = RecordingBackend()
+        val notifications = DshNotifications(context).apply { this.backend = backend }
+        val observer = NotificationObserver(store, connectionManager, notifications, hostsStore, context).apply {
+            isWindowFocused = windowFocused
+            start()
+        }
+        return TestHarness(context, store, notifications, backend, observer)
+    }
+
+    private fun sessionRow(id: String, title: String) = SessionRow(
+        sessionId = id,
+        title = title,
+        running = false,
+        blank = false,
+        parentSessionId = null,
+        origin = null,
+        cwd = null,
+        agentPreset = null,
+        updatedAt = 0L,
+        pendingInteraction = null,
+    )
+
+    @Test
+    fun turnEndViaSessionStoreNotificationSinkTriggersTurnCompleteWithTitle() {
+        val h = createHarness()
+        assertNotNull("Expected NotificationObserver.start() to connect SessionStore.notificationSink", h.store.notificationSink)
+        h.seedSessions(listOf(sessionRow("s1", "Build Fix")))
+
+        h.store.notificationSink!!.invoke(
+            "s1",
+            SessionEventEnvelope(
+                type = "turn/start",
+                seq = 1L,
+                time = 1L,
+                data = buildJsonObject {},
+            ),
+        )
+        h.store.notificationSink!!.invoke(
+            "s1",
+            SessionEventEnvelope(
+                type = "turn/end",
+                seq = 2L,
+                time = 2L,
+                data = buildJsonObject {
+                    put("turn", 1)
+                    putJsonObject("reason") { put("kind", "completed") }
+                },
+            ),
+        )
+
+        assertEquals(1, h.backend.delivered.size)
+        val payload = h.backend.delivered.single()
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, payload.channel)
+        assertEquals("s1", payload.sessionId)
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Build Fix"), payload.title)
+        assertEquals(h.context.getString(R.string.notif_open), payload.text)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun goalCompleteAndGoalBlockedTriggerNotifications() {
+        val h = createHarness()
+        val sink = h.store.notificationSink!!
+
+        sink.invoke(
+            "s1",
+            SessionEventEnvelope(
+                type = "goal/change",
+                seq = 10L,
+                time = 10L,
+                data = buildJsonObject {
+                    putJsonObject("goal") {
+                        put("phase", "complete")
+                        put("objective", "Ship desktop notifications")
+                    }
+                },
+            ),
+        )
+        sink.invoke(
+            "s1",
+            SessionEventEnvelope(
+                type = "goal/change",
+                seq = 11L,
+                time = 11L,
+                data = buildJsonObject {
+                    putJsonObject("goal") {
+                        put("phase", "blocked")
+                        putJsonObject("blockedReason") { put("message", "Missing display server") }
+                    }
+                },
+            ),
+        )
+
+        assertEquals(2, h.backend.delivered.size)
+        assertEquals(
+            h.context.getString(R.string.notif_goal_complete, "Ship desktop notifications"),
+            h.backend.delivered[0].title,
+        )
+        assertEquals(
+            h.context.getString(R.string.notif_goal_blocked, "Missing display server"),
+            h.backend.delivered[1].title,
+        )
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, h.backend.delivered[0].channel)
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, h.backend.delivered[1].channel)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun approvalRequestFormatsBashCommandAndGenericTool() {
+        val h = createHarness()
+        val longCommand = "echo " + "x".repeat(500)
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "approval/request",
+                eventId = "evt-bash",
+                agentId = "s2",
+                request = buildJsonObject {
+                    put("toolName", "bash")
+                    put("reason", "bash: $longCommand")
+                },
+            ),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "approval/request",
+                eventId = "evt-write",
+                agentId = "s2",
+                request = buildJsonObject {
+                    put("toolName", "write")
+                    put("reason", "Needs permission outside workspace")
+                },
+            ),
+        )
+
+        assertEquals(2, h.backend.delivered.size)
+        val bash = h.backend.delivered[0]
+        assertEquals(DshNotifications.CHANNEL_ACTION, bash.channel)
+        assertEquals(h.context.getString(R.string.approval_command_title), bash.title)
+        assertEquals(400, bash.text.length)
+        assertTrue(bash.text.startsWith("echo xxx"))
+        assertEquals(h.context.getString(R.string.notif_open), bash.actionLabel)
+
+        val other = h.backend.delivered[1]
+        assertEquals(DshNotifications.CHANNEL_ACTION, other.channel)
+        assertEquals(h.context.getString(R.string.notif_review_requested, "write"), other.title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun questionRequestedTriggersActionNotification() {
+        val h = createHarness()
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "user-questions/request",
+                eventId = "q-1",
+                agentId = "s3",
+                request = buildJsonObject {
+                    putJsonArray("questions") {
+                        add(buildJsonObject {
+                            put("id", "id-1")
+                            put("question", "Continue with Linux fallback?")
+                        })
+                    }
+                },
+            ),
+        )
+
+        assertEquals(1, h.backend.delivered.size)
+        val payload = h.backend.delivered.single()
+        assertEquals(DshNotifications.CHANNEL_ACTION, payload.channel)
+        assertEquals("s3", payload.sessionId)
+        assertEquals(
+            h.context.getString(R.string.notif_question, "Continue with Linux fallback?"),
+            payload.title,
+        )
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun sessionIdleTriggersWhenRunningTransitionsToIdleWithoutTurnEnd() {
+        val h = createHarness()
+        h.seedSessions(listOf(sessionRow("s4", "Background Task")))
+
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s4"), JsonPrimitive(true))),
+        )
+        assertTrue(h.backend.delivered.isEmpty())
+
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s4"), JsonPrimitive(false))),
+        )
+        assertEquals(1, h.backend.delivered.size)
+        val payload = h.backend.delivered.single()
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, payload.channel)
+        assertEquals(h.context.getString(R.string.notif_session_idle, "Background Task"), payload.title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun turnEndFollowedBySessionIdleStatusDoesNotDoubleNotify() {
+        val h = createHarness()
+        h.seedSessions(listOf(sessionRow("s5", "Single Alert")))
+
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s5"), JsonPrimitive(true))),
+        )
+        h.store.notificationSink!!.invoke(
+            "s5",
+            SessionEventEnvelope(
+                type = "turn/end",
+                seq = 7L,
+                time = 7L,
+                data = buildJsonObject {
+                    put("turn", 1)
+                    putJsonObject("reason") { put("kind", "completed") }
+                },
+            ),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s5"), JsonPrimitive(false))),
+        )
+
+        assertEquals(
+            "Expected exactly one notification for turn/end followed by api-session/status(false)",
+            1,
+            h.backend.delivered.size,
+        )
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Single Alert"), h.backend.delivered.single().title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun settingsTogglesDisableEachCategoryIndependently() {
+        val h = createHarness()
+        val sink = h.store.notificationSink!!
+
+        // Disable turn complete only.
+        h.observer.setSettingsForTest(AppSettings(notifyTurnComplete = false, notifyGoal = true, notifyNeedsAction = true))
+        sink.invoke("s1", SessionEventEnvelope("turn/end", 1L, 1L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        h.observer.handleEventFrame(RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s1"), JsonPrimitive(true))))
+        h.observer.handleEventFrame(RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s1"), JsonPrimitive(false))))
+        assertEquals(0, h.backend.delivered.size)
+
+        // Goal still fires.
+        sink.invoke("s1", SessionEventEnvelope("goal/change", 2L, 2L, buildJsonObject {
+            putJsonObject("goal") { put("phase", "complete"); put("objective", "done") }
+        }))
+        assertEquals(1, h.backend.delivered.size)
+
+        // Disable goal only.
+        h.observer.setSettingsForTest(AppSettings(notifyTurnComplete = true, notifyGoal = false, notifyNeedsAction = true))
+        sink.invoke("s1", SessionEventEnvelope("goal/change", 3L, 3L, buildJsonObject {
+            putJsonObject("goal") { put("phase", "blocked"); putJsonObject("blockedReason") { put("message", "x") } }
+        }))
+        assertEquals(1, h.backend.delivered.size)
+
+        // Needs action still fires.
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "user-questions/request",
+                eventId = "q-1",
+                agentId = "s1",
+                request = buildJsonObject {
+                    putJsonArray("questions") { add(buildJsonObject { put("question", "ok?") }) }
+                },
+            ),
+        )
+        assertEquals(2, h.backend.delivered.size)
+
+        // Disable needs action only.
+        h.observer.setSettingsForTest(AppSettings(notifyTurnComplete = true, notifyGoal = true, notifyNeedsAction = false))
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "approval/request",
+                eventId = "a-1",
+                agentId = "s1",
+                request = buildJsonObject {
+                    put("toolName", "bash"); put("reason", "bash: ls")
+                },
+            ),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Waterfall(
+                event = "user-questions/request",
+                eventId = "q-2",
+                agentId = "s1",
+                request = buildJsonObject {
+                    putJsonArray("questions") { add(buildJsonObject { put("question", "still?") }) }
+                },
+            ),
+        )
+        assertEquals(2, h.backend.delivered.size)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun foregroundSuppressionRespectsWindowFocusAndActiveSession() {
+        var focused = true
+        val h = createHarness(windowFocused = { focused })
+        val sink = h.store.notificationSink!!
+        h.setOpenSession("s1")
+
+        // Focused + same open session -> suppressed.
+        sink.invoke("s1", SessionEventEnvelope("turn/end", 1L, 1L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        assertEquals(0, h.backend.delivered.size)
+
+        // Focused + different session -> posted.
+        sink.invoke("s2", SessionEventEnvelope("turn/end", 2L, 2L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        assertEquals(1, h.backend.delivered.size)
+
+        // Unfocused / minimized + same open session -> posted.
+        focused = false
+        sink.invoke("s1", SessionEventEnvelope("turn/end", 3L, 3L, buildJsonObject {
+            put("turn", 2); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        assertEquals(2, h.backend.delivered.size)
+
+        // Null window is never treated as focused.
+        assertFalse(DesktopWindowFocus.isWindowFocused(null))
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun duplicateDedupKeyIsDropped() {
+        val h = createHarness()
+        val sink = h.store.notificationSink!!
+        val sameTurnEnd = SessionEventEnvelope("turn/end", 42L, 42L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        })
+        sink.invoke("s1", sameTurnEnd)
+        sink.invoke("s1", sameTurnEnd)
+
+        val sameQuestion = RemoteEventFrame.Waterfall(
+            event = "user-questions/request",
+            eventId = "evt-dup",
+            agentId = "s1",
+            request = buildJsonObject {
+                putJsonArray("questions") { add(buildJsonObject { put("question", "Pick one") }) }
+            },
+        )
+        h.observer.handleEventFrame(sameQuestion)
+        h.observer.handleEventFrame(sameQuestion)
+
+        assertEquals(2, h.backend.delivered.size)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun notifySendCommandIncludesExpectedArgsAndDoubleDash() {
+        val actionCmd = buildNotifySendCommand(
+            channel = DshNotifications.CHANNEL_ACTION,
+            title = "Run this command?",
+            text = "-rf /tmp/foo",
+            iconPath = "/tmp/dsh-connect-icon.png",
+        )
+        assertEquals(
+            listOf(
+                "notify-send",
+                "--app-name=DSH Connect",
+                "--urgency=critical",
+                "--hint=string:desktop-entry:dsh-connect",
+                "--icon=/tmp/dsh-connect-icon.png",
+                "--",
+                "Run this command?",
+                "-rf /tmp/foo",
+            ),
+            actionCmd,
+        )
+
+        val completionCmd = buildNotifySendCommand(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            title = "Turn complete",
+            text = "Open",
+            iconPath = null,
+        )
+        assertEquals(
+            listOf(
+                "notify-send",
+                "--app-name=DSH Connect",
+                "--urgency=normal",
+                "--hint=string:desktop-entry:dsh-connect",
+                "--",
+                "Turn complete",
+                "Open",
+            ),
+            completionCmd,
+        )
+
+        assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_CONNECTION))
+        assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_UPDATES))
+        assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_RUNTIME_UPDATES))
+        assertEquals(TrayIcon.MessageType.WARNING, trayMessageTypeForChannel(DshNotifications.CHANNEL_ACTION))
+        assertEquals(TrayIcon.MessageType.INFO, trayMessageTypeForChannel(DshNotifications.CHANNEL_COMPLETIONS))
+        assertEquals(TrayIcon.MessageType.NONE, trayMessageTypeForChannel(DshNotifications.CHANNEL_CONNECTION))
+    }
+
+    @Test
+    fun postSessionAndUpdateMethodsAreSafeInHeadlessEnvironment() {
+        val context = object : Context() {}
+        val notifications = DshNotifications(context)
+        assertTrue(notifications.canPost())
+        notifications.ensureChannels()
+        notifications.postSession(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            id = 1001,
+            title = "Turn complete: Demo",
+            text = "Open",
+            sessionId = "s1",
+            actionLabel = "Open",
+        )
+        notifications.postUpdateAvailable("0.26.0")
+        notifications.postRuntimeUpdate(42, "Harness update", "Restart to apply")
+        notifications.dispose()
+    }
+
+    @Test
+    fun notificationClickRestoresWindowAndHandlesSessionId() {
+        val h = createHarness()
+        var restored = 0
+        h.observer.restoreWindow = { restored++ }
+        h.observer.handleNotificationClick(null)
+        assertEquals(1, restored)
+
+        h.notifications.postSession(
+            DshNotifications.CHANNEL_ACTION,
+            2001,
+            "Run this command?",
+            "ls",
+            "s-target",
+        )
+        h.backend.lastClick?.invoke("s-target")
+        assertEquals(2, restored)
+        h.notifications.dispose()
+        assertTrue(h.backend.disposed)
+    }
+
+    @Test
+    fun desktopGraphConstructsNotificationObserverAndDshNotifications() {
+        val notifications = DesktopGraph.get(DshNotifications::class.java)
+        val observer = DesktopGraph.get(NotificationObserver::class.java)
+        assertNotNull(notifications)
+        assertNotNull(observer)
+    }
+}
