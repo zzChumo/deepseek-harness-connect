@@ -92,6 +92,13 @@ class DesktopNotificationObserverTest {
         return TestHarness(context, store, notifications, backend, observer)
     }
 
+    private fun awaitDelivered(backend: RecordingBackend, expected: Int, timeoutMs: Long = 1500L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (backend.delivered.size < expected && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L)
+        }
+    }
+
     private fun sessionRow(id: String, title: String) = SessionRow(
         sessionId = id,
         title = title,
@@ -264,6 +271,7 @@ class DesktopNotificationObserverTest {
     @Test
     fun sessionIdleTriggersWhenRunningTransitionsToIdleWithoutTurnEnd() {
         val h = createHarness()
+        h.observer.idleGraceMs = 40L
         h.seedSessions(listOf(sessionRow("s4", "Background Task")))
 
         h.observer.handleEventFrame(
@@ -274,6 +282,7 @@ class DesktopNotificationObserverTest {
         h.observer.handleEventFrame(
             RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s4"), JsonPrimitive(false))),
         )
+        awaitDelivered(h.backend, 1)
         assertEquals(1, h.backend.delivered.size)
         val payload = h.backend.delivered.single()
         assertEquals(DshNotifications.CHANNEL_COMPLETIONS, payload.channel)
@@ -284,6 +293,7 @@ class DesktopNotificationObserverTest {
     @Test
     fun turnEndFollowedBySessionIdleStatusDoesNotDoubleNotify() {
         val h = createHarness()
+        h.observer.idleGraceMs = 40L
         h.seedSessions(listOf(sessionRow("s5", "Single Alert")))
 
         h.observer.handleEventFrame(
@@ -304,6 +314,7 @@ class DesktopNotificationObserverTest {
         h.observer.handleEventFrame(
             RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s5"), JsonPrimitive(false))),
         )
+        Thread.sleep(100L)
 
         assertEquals(
             "Expected exactly one notification for turn/end followed by api-session/status(false)",
@@ -311,6 +322,126 @@ class DesktopNotificationObserverTest {
             h.backend.delivered.size,
         )
         assertEquals(h.context.getString(R.string.notif_turn_complete, "Single Alert"), h.backend.delivered.single().title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun sessionIdleBeforeTurnEndEmitsOnlyTurnComplete() {
+        val h = createHarness()
+        h.observer.idleGraceMs = 150L
+        h.seedSessions(listOf(sessionRow("s-race", "Race Session")))
+
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-race"), JsonPrimitive(true))),
+        )
+        // Status arrives slightly before turn/end(completed).
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-race"), JsonPrimitive(false))),
+        )
+        h.store.notificationSink!!.invoke(
+            "s-race",
+            SessionEventEnvelope(
+                type = "turn/end",
+                seq = 12L,
+                time = 12L,
+                data = buildJsonObject {
+                    put("turn", 1)
+                    putJsonObject("reason") { put("kind", "completed") }
+                },
+            ),
+        )
+
+        // Wait past the idle grace period to confirm the pending SessionIdle never fires.
+        Thread.sleep(260L)
+        assertEquals(1, h.backend.delivered.size)
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Race Session"), h.backend.delivered.single().title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun rapidConsecutiveTurnsEachEmitOneNotification() {
+        val h = createHarness()
+        h.observer.idleGraceMs = 40L
+        h.seedSessions(listOf(sessionRow("s-seq", "Multi Turn")))
+        val sink = h.store.notificationSink!!
+
+        // Turn 1: status(true) -> turn/end -> status(false)
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-seq"), JsonPrimitive(true))),
+        )
+        sink.invoke("s-seq", SessionEventEnvelope("turn/end", 1L, 1L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-seq"), JsonPrimitive(false))),
+        )
+
+        // Turn 2 via turn/start: should clear notifiedCompletionSessions.
+        sink.invoke("s-seq", SessionEventEnvelope("turn/start", 2L, 2L, buildJsonObject {}))
+        sink.invoke("s-seq", SessionEventEnvelope("turn/end", 3L, 3L, buildJsonObject {
+            put("turn", 2); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-seq"), JsonPrimitive(false))),
+        )
+        Thread.sleep(100L)
+
+        assertEquals(2, h.backend.delivered.size)
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Multi Turn"), h.backend.delivered[0].title)
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Multi Turn"), h.backend.delivered[1].title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun turnCompleteAndGoalCompleteBothEmit() {
+        val h = createHarness()
+        h.seedSessions(listOf(sessionRow("s-goal", "Goal Session")))
+        val sink = h.store.notificationSink!!
+
+        sink.invoke("s-goal", SessionEventEnvelope("turn/end", 1L, 1L, buildJsonObject {
+            put("turn", 1); putJsonObject("reason") { put("kind", "completed") }
+        }))
+        sink.invoke("s-goal", SessionEventEnvelope("goal/change", 2L, 2L, buildJsonObject {
+            putJsonObject("goal") {
+                put("phase", "complete")
+                put("objective", "All checks green")
+            }
+        }))
+
+        assertEquals(2, h.backend.delivered.size)
+        assertEquals(h.context.getString(R.string.notif_turn_complete, "Goal Session"), h.backend.delivered[0].title)
+        assertEquals(h.context.getString(R.string.notif_goal_complete, "All checks green"), h.backend.delivered[1].title)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun turnStartAndStatusTrueCancelPendingSessionIdle() {
+        val h = createHarness()
+        h.observer.idleGraceMs = 150L
+        val sink = h.store.notificationSink!!
+
+        // Cancelled by turn/start.
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-c1"), JsonPrimitive(true))),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-c1"), JsonPrimitive(false))),
+        )
+        sink.invoke("s-c1", SessionEventEnvelope("turn/start", 1L, 1L, buildJsonObject {}))
+
+        // Cancelled by api-session/status(true).
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-c2"), JsonPrimitive(true))),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-c2"), JsonPrimitive(false))),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s-c2"), JsonPrimitive(true))),
+        )
+
+        Thread.sleep(260L)
+        assertTrue("Expected pending SessionIdle notifications to be cancelled", h.backend.delivered.isEmpty())
         h.notifications.dispose()
     }
 
@@ -483,6 +614,68 @@ class DesktopNotificationObserverTest {
         assertEquals(TrayIcon.MessageType.WARNING, trayMessageTypeForChannel(DshNotifications.CHANNEL_ACTION))
         assertEquals(TrayIcon.MessageType.INFO, trayMessageTypeForChannel(DshNotifications.CHANNEL_COMPLETIONS))
         assertEquals(TrayIcon.MessageType.NONE, trayMessageTypeForChannel(DshNotifications.CHANNEL_CONNECTION))
+    }
+
+    @Test
+    fun formatGVariantStringAndGdbusCommandHandleEscapingAndExactArgs() {
+        val tricky = "-flag 'single' \"double\" \\slash\nline\rret\ttab\bback\u000Cff\u000Bvt 中文"
+        assertEquals(
+            "'-flag \\'single\\' \"double\" \\\\slash\\nline\\rret\\ttab\\bback\\fff\\vvt 中文'",
+            formatGVariantString(tricky),
+        )
+
+        val actionCmd = buildGdbusNotifyCommand(
+            channel = DshNotifications.CHANNEL_ACTION,
+            title = "执行命令？",
+            text = tricky,
+            iconPath = "/tmp/dsh-connect-icon.png",
+        )
+        assertEquals(
+            listOf(
+                "gdbus",
+                "call",
+                "--session",
+                "--timeout",
+                "5",
+                "--dest",
+                "org.freedesktop.Notifications",
+                "--object-path",
+                "/org/freedesktop/Notifications",
+                "--method",
+                "org.freedesktop.Notifications.Notify",
+                "--",
+                "'DSH Connect'",
+                "uint32 0",
+                "'/tmp/dsh-connect-icon.png'",
+                "'执行命令？'",
+                "'-flag \\'single\\' \"double\" \\\\slash\\nline\\rret\\ttab\\bback\\fff\\vvt 中文'",
+                "@as []",
+                "@a{sv} {'urgency': <byte 2>, 'desktop-entry': <'dsh-connect'>}",
+                "int32 -1",
+            ),
+            actionCmd,
+        )
+        val sepIndex = actionCmd.indexOf("--")
+        assertTrue("Expected -- separator before Notify arguments", sepIndex > 0)
+        assertEquals(8, actionCmd.size - sepIndex - 1)
+
+        val completionCmd = buildGdbusNotifyCommand(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            title = "Turn complete",
+            text = "Open",
+            iconPath = null,
+        )
+        assertEquals("''", completionCmd[sepIndex + 3])
+        assertEquals(
+            "@a{sv} {'urgency': <byte 1>, 'desktop-entry': <'dsh-connect'>}",
+            completionCmd[sepIndex + 7],
+        )
+
+        assertEquals(2, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_ACTION))
+        assertEquals(1, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_COMPLETIONS))
+        assertEquals(0, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_CONNECTION))
+        assertEquals(0, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_UPDATES))
+        assertEquals(0, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_RUNTIME_UPDATES))
     }
 
     @Test

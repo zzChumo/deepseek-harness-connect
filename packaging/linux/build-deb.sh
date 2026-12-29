@@ -60,7 +60,7 @@ Priority: optional
 Architecture: amd64
 Installed-Size: $INSTALLED_KB
 Depends: default-jre | openjdk-17-jre | openjdk-21-jre, libgl1, libx11-6, libxext6, libxi6, libxtst6, libxrender1, libfreetype6
-Recommends: xwayland
+Recommends: xwayland, libnotify-bin, libglib2.0-bin
 Maintainer: zzChumo <zzChumo@users.noreply.github.com>
 Description: DSH Connect - DeepSeek Harness desktop client
  Android app ported to Compose Desktop (a Windows-oriented port; this Linux

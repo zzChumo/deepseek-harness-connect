@@ -18,8 +18,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Desktop counterpart of upstream's `NotificationObserver`.
@@ -46,6 +50,11 @@ class NotificationObserver @Inject constructor(
     private val classifierLock = Any()
     private val classifier = CompletionClassifier()
     private val seen = LinkedHashSet<String>()
+    private val pendingIdleJobs = HashMap<String, Job>()
+    private val notifiedCompletionSessions = HashSet<String>()
+
+    @Volatile
+    internal var idleGraceMs: Long = DEFAULT_IDLE_GRACE_MS
 
     @Volatile
     private var settings = AppSettings()
@@ -92,8 +101,17 @@ class NotificationObserver @Inject constructor(
                 is RemoteEventFrame.Waterfall ->
                     classifier.classifyWaterfall(frame.event, frame.eventId, frame.agentId, frame.request)
 
-                is RemoteEventFrame.Emit ->
+                is RemoteEventFrame.Emit -> {
+                    if (frame.event == "api-session/status") {
+                        val sessionId = frame.args.getOrNull(0)?.jsonPrimitive?.contentOrNull
+                        val isRunning = frame.args.getOrNull(1)?.jsonPrimitive
+                            ?.let { runCatching { it.content.toBoolean() }.getOrNull() } ?: false
+                        if (sessionId != null && isRunning) {
+                            resetCompletionStateLocked(sessionId)
+                        }
+                    }
                     classifier.classifyNotification(frame.event, frame.args)
+                }
 
                 is RemoteEventFrame.Cancel,
                 is RemoteEventFrame.Ready,
@@ -112,45 +130,115 @@ class NotificationObserver @Inject constructor(
         val event = synchronized(classifierLock) {
             when (envelope.type) {
                 "turn/start" -> {
+                    resetCompletionStateLocked(sessionId)
                     classifier.markSessionRunning(sessionId)
                     null
                 }
-                "turn/end", "goal/change" -> classifier.classifyEvent(sessionId, envelope)
+                "turn/end" -> {
+                    val classified = classifier.classifyEvent(sessionId, envelope)
+                    // Cancel any pending idle alert on turn/end (including aborted turns).
+                    pendingIdleJobs.remove(sessionId)?.cancel()
+                    classified
+                }
+                "goal/change" -> classifier.classifyEvent(sessionId, envelope)
                 else -> null
             }
         }
         if (event != null) maybeNotify(event)
     }
 
-    private fun maybeNotify(event: CompletionEvent) {
-        if (!notifications.canPost()) return
-        // Suppress only the completion the user can already see happening.
-        if (isWindowFocused() && store.isSessionOpen(event.sessionId)) return
+    private fun resetCompletionStateLocked(sessionId: String) {
+        pendingIdleJobs.remove(sessionId)?.cancel()
+        notifiedCompletionSessions.remove(sessionId)
+    }
 
-        val spec = when (event) {
+    private fun maybeNotify(event: CompletionEvent) {
+        when (event) {
             is CompletionEvent.TurnComplete -> {
-                if (!settings.notifyTurnComplete) return
+                val spec = resolveSpec(event) ?: return
+                val shouldDeliver = synchronized(classifierLock) {
+                    pendingIdleJobs.remove(event.sessionId)?.cancel()
+                    if (event.sessionId in notifiedCompletionSessions) {
+                        false
+                    } else if (isDuplicate(event.dedupKey)) {
+                        false
+                    } else {
+                        notifiedCompletionSessions.add(event.sessionId)
+                        true
+                    }
+                }
+                if (shouldDeliver) {
+                    postSpec(event.sessionId, spec)
+                }
+            }
+            is CompletionEvent.SessionIdle -> {
+                val graceMs = idleGraceMs
+                synchronized(classifierLock) {
+                    if (event.sessionId in notifiedCompletionSessions) return
+                    pendingIdleJobs.remove(event.sessionId)?.cancel()
+                    lateinit var job: Job
+                    job = scope.launch {
+                        delay(graceMs)
+                        val spec = resolveSpec(event)
+                        val shouldDeliver = synchronized(classifierLock) {
+                            if (pendingIdleJobs[event.sessionId] !== job) {
+                                false
+                            } else {
+                                pendingIdleJobs.remove(event.sessionId)
+                                if (spec == null || event.sessionId in notifiedCompletionSessions) {
+                                    false
+                                } else if (isDuplicate(event.dedupKey)) {
+                                    false
+                                } else {
+                                    notifiedCompletionSessions.add(event.sessionId)
+                                    true
+                                }
+                            }
+                        }
+                        if (shouldDeliver && spec != null) {
+                            postSpec(event.sessionId, spec)
+                        }
+                    }
+                    pendingIdleJobs[event.sessionId] = job
+                }
+            }
+            else -> {
+                val spec = resolveSpec(event) ?: return
+                if (isDuplicate(event.dedupKey)) return
+                postSpec(event.sessionId, spec)
+            }
+        }
+    }
+
+    private fun resolveSpec(event: CompletionEvent): Spec? {
+        if (!notifications.canPost()) return null
+        // Suppress only the completion the user can already see happening.
+        if (isWindowFocused() && store.isSessionOpen(event.sessionId)) return null
+
+        return when (event) {
+            is CompletionEvent.TurnComplete -> {
+                if (!settings.notifyTurnComplete) return null
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_turn_complete, sessionTitle(event.sessionId).orEmpty()),
                 )
             }
             is CompletionEvent.GoalComplete -> {
-                if (!settings.notifyGoal) return
+                if (!settings.notifyGoal) return null
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_goal_complete, event.objective.orEmpty()),
                 )
             }
             is CompletionEvent.GoalBlocked -> {
-                if (!settings.notifyGoal) return
+                if (!settings.notifyGoal) return null
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_goal_blocked, event.reason.orEmpty()),
                 )
             }
             is CompletionEvent.ReviewRequested -> {
-                if (!settings.notifyNeedsAction) return
+                if (!settings.notifyNeedsAction) return null
                 val prompt = approvalPromptOf(event.toolName, event.reason)
                 Spec(
                     channel = DshNotifications.CHANNEL_ACTION,
@@ -164,26 +252,26 @@ class NotificationObserver @Inject constructor(
                 )
             }
             is CompletionEvent.QuestionRequested -> {
-                if (!settings.notifyNeedsAction) return
+                if (!settings.notifyNeedsAction) return null
                 Spec(
                     channel = DshNotifications.CHANNEL_ACTION,
                     title = context.getString(R.string.notif_question, event.firstQuestion.orEmpty()),
                 )
             }
             is CompletionEvent.SessionIdle -> {
-                if (!settings.notifyTurnComplete) return
+                if (!settings.notifyTurnComplete) return null
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_session_idle, sessionTitle(event.sessionId).orEmpty()),
                 )
             }
         }
+    }
 
-        if (isDuplicate(event.dedupKey)) return
-
+    private fun postSpec(sessionId: String, spec: Spec) {
         val text = spec.text ?: context.getString(R.string.notif_open)
-        val id = notificationId(event.sessionId, spec.channel)
-        notifications.postSession(spec.channel, id, spec.title, text, event.sessionId, spec.actionLabel)
+        val id = notificationId(sessionId, spec.channel)
+        notifications.postSession(spec.channel, id, spec.title, text, sessionId, spec.actionLabel)
     }
 
     private data class Spec(
@@ -229,6 +317,7 @@ class NotificationObserver @Inject constructor(
         const val CHANNEL_COMPLETIONS_OFFSET = 1000
         const val CHANNEL_ACTION_OFFSET = 2000
         const val CHANNEL_CONNECTION_OFFSET = 3000
+        const val DEFAULT_IDLE_GRACE_MS = 350L
 
         /** Enough of a command to recognise it; the app shows all of it. */
         const val NOTIFICATION_DETAIL_CHARS = 400

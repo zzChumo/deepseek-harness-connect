@@ -12,7 +12,9 @@ import java.awt.TrayIcon
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 import javax.inject.Inject
@@ -46,10 +48,39 @@ internal fun notifySendUrgencyForChannel(channel: String): String = when (channe
     else -> "low"
 }
 
+internal fun gdbusUrgencyByteForChannel(channel: String): Int = when (channel) {
+    DshNotifications.CHANNEL_ACTION -> 2
+    DshNotifications.CHANNEL_COMPLETIONS -> 1
+    else -> 0
+}
+
 internal fun trayMessageTypeForChannel(channel: String): TrayIcon.MessageType = when (channel) {
     DshNotifications.CHANNEL_ACTION -> TrayIcon.MessageType.WARNING
     DshNotifications.CHANNEL_CONNECTION -> TrayIcon.MessageType.NONE
     else -> TrayIcon.MessageType.INFO
+}
+
+/**
+ * Escapes an arbitrary string as a GLib GVariant single-quoted string literal.
+ */
+internal fun formatGVariantString(value: String): String {
+    val out = StringBuilder(value.length + 2)
+    out.append('\'')
+    for (ch in value) {
+        when (ch) {
+            '\\' -> out.append("\\\\")
+            '\'' -> out.append("\\'")
+            '\n' -> out.append("\\n")
+            '\r' -> out.append("\\r")
+            '\t' -> out.append("\\t")
+            '\b' -> out.append("\\b")
+            '\u000C' -> out.append("\\f")
+            '\u000B' -> out.append("\\v")
+            else -> out.append(ch)
+        }
+    }
+    out.append('\'')
+    return out.toString()
 }
 
 /**
@@ -78,10 +109,46 @@ internal fun buildNotifySendCommand(
 }
 
 /**
+ * Builds the `gdbus call` command line for `org.freedesktop.Notifications.Notify` as a Linux
+ * fallback when `notify-send` is unavailable. Always inserts `--` before the 8 method arguments
+ * so `int32 -1` is never parsed as a CLI option.
+ */
+internal fun buildGdbusNotifyCommand(
+    channel: String,
+    title: String,
+    text: String,
+    iconPath: String? = null,
+    appName: String = DshNotifications.APP_NAME,
+    desktopEntry: String = DshNotifications.DESKTOP_ENTRY,
+): List<String> = listOf(
+    "gdbus",
+    "call",
+    "--session",
+    "--timeout",
+    "5",
+    "--dest",
+    "org.freedesktop.Notifications",
+    "--object-path",
+    "/org/freedesktop/Notifications",
+    "--method",
+    "org.freedesktop.Notifications.Notify",
+    "--",
+    formatGVariantString(appName),
+    "uint32 0",
+    formatGVariantString(iconPath.orEmpty()),
+    formatGVariantString(title),
+    formatGVariantString(text),
+    "@as []",
+    "@a{sv} {'urgency': <byte ${gdbusUrgencyByteForChannel(channel)}>, 'desktop-entry': <${formatGVariantString(desktopEntry)}>}",
+    "int32 -1",
+)
+
+/**
  * Desktop counterpart of upstream's `DshNotifications`.
  *
- * - Linux: prefers `notify-send` (run on [Dispatchers.IO]) with urgency, desktop-entry hint, and
- *   cached app icon; falls back gracefully to AWT [SystemTray] if `notify-send` is unavailable.
+ * - Linux: prefers `notify-send`, then falls back to `gdbus` (`org.freedesktop.Notifications.Notify`),
+ *   both run on [Dispatchers.IO] with urgency, desktop-entry hint, and cached app icon; if neither
+ *   succeeds, falls back gracefully to AWT [SystemTray].
  * - Windows (and other desktops): uses AWT [SystemTray] + [TrayIcon.displayMessage] (zero external
  *   dependencies, no console flash), restoring and focusing the window and opening the notified
  *   session on click.
@@ -191,6 +258,8 @@ private class PlatformDesktopNotificationBackend(
     private var trayIcon: TrayIcon? = null
     private val lastSessionId = AtomicReference<String?>(null)
     private val lastClickHandler = AtomicReference<((String?) -> Unit)?>(null)
+    private val notifySendMissing = AtomicBoolean(false)
+    private val gdbusMissing = AtomicBoolean(false)
     private val cachedIconPath: String? by lazy { cacheAppIconPng() }
 
     @Volatile
@@ -203,7 +272,7 @@ private class PlatformDesktopNotificationBackend(
         if (isLinux) {
             ioScope.launch {
                 if (disposed) return@launch
-                if (!tryNotifySend(payload)) {
+                if (!tryNotifySend(payload) && !tryGdbusNotify(payload)) {
                     trySystemTray(payload)
                 }
             }
@@ -213,31 +282,61 @@ private class PlatformDesktopNotificationBackend(
     }
 
     private fun tryNotifySend(payload: DesktopNotificationPayload): Boolean {
+        if (notifySendMissing.get()) return false
         val cmd = buildNotifySendCommand(
             channel = payload.channel,
             title = payload.title,
             text = payload.text,
             iconPath = cachedIconPath,
         )
-        return runCatching {
-            val process = ProcessBuilder(cmd)
+        return runLinuxCommand("notify-send", cmd, notifySendMissing)
+    }
+
+    private fun tryGdbusNotify(payload: DesktopNotificationPayload): Boolean {
+        if (gdbusMissing.get()) return false
+        val cmd = buildGdbusNotifyCommand(
+            channel = payload.channel,
+            title = payload.title,
+            text = payload.text,
+            iconPath = cachedIconPath,
+        )
+        return runLinuxCommand("gdbus", cmd, gdbusMissing)
+    }
+
+    private fun runLinuxCommand(
+        toolName: String,
+        cmd: List<String>,
+        missingFlag: AtomicBoolean,
+    ): Boolean {
+        val process = try {
+            ProcessBuilder(cmd)
                 .redirectErrorStream(true)
                 .start()
-            val finished = process.waitFor(NOTIFY_SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (e: IOException) {
+            if (missingFlag.compareAndSet(false, true)) {
+                DesktopRuntime.logEvent("$toolName unavailable: ${e.javaClass.simpleName}: ${e.message}")
+            }
+            return false
+        } catch (e: Exception) {
+            DesktopRuntime.logEvent("$toolName failed to start: ${e.javaClass.simpleName}: ${e.message}")
+            return false
+        }
+        return runCatching {
+            val finished = process.waitFor(LINUX_NOTIFY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
-                DesktopRuntime.logEvent("notify-send timed out after ${NOTIFY_SEND_TIMEOUT_SECONDS}s")
+                DesktopRuntime.logEvent("$toolName timed out after ${LINUX_NOTIFY_TIMEOUT_SECONDS}s")
                 return@runCatching false
             }
             val exitCode = process.exitValue()
             if (exitCode != 0) {
                 val output = runCatching { process.inputStream.bufferedReader().readText().trim() }.getOrDefault("")
-                DesktopRuntime.logEvent("notify-send exited with $exitCode${if (output.isNotEmpty()) ": $output" else ""}")
+                DesktopRuntime.logEvent("$toolName exited with $exitCode${if (output.isNotEmpty()) ": $output" else ""}")
                 return@runCatching false
             }
             true
         }.onFailure {
-            DesktopRuntime.logEvent("notify-send unavailable: ${it.javaClass.simpleName}: ${it.message}")
+            DesktopRuntime.logEvent("$toolName failed: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrDefault(false)
     }
 
@@ -338,6 +437,6 @@ private class PlatformDesktopNotificationBackend(
 
     private companion object {
         const val ICON_RESOURCE = "/dsh-res/icon.png"
-        const val NOTIFY_SEND_TIMEOUT_SECONDS = 5L
+        const val LINUX_NOTIFY_TIMEOUT_SECONDS = 5L
     }
 }
