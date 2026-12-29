@@ -3,6 +3,21 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Alpha] - 2026-12-29
+
+### Bug Fixes
+
+- **ui,desktop**: Narrow sidebar resize handle to 10dp and disable pane body drag ([`ef08618b`](https://github.com/zzChumo/deepseek-harness-connect/commit/ef08618b8a6d31476a78e36ec3d1057c5d0408a1))
+- **session**: Emit updated session rows before rebuilding conversation on follow snapshot ([`0f1d4541`](https://github.com/zzChumo/deepseek-harness-connect/commit/0f1d4541deea44a628c252fa40743f6f1d311116))
+
+### Refactoring
+
+- **BREAKING** **ui**: Unify remote/settings UI, deduplicate strings, and add plugin shortcut ([`6381ff4e`](https://github.com/zzChumo/deepseek-harness-connect/commit/6381ff4eae9c28e0482fd33410558aaaed6c513f))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`f094114c`](https://github.com/zzChumo/deepseek-harness-connect/commit/f094114cfcefb88e420111183ac460c54ad9e265))
+
 ## [0.27.2-Release-Fix] - 2026-12-28
 
 ### Documentation
