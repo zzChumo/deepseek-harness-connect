@@ -14,3 +14,12 @@ internal expect fun platformDockedListMinimumWidth(measuredMinimum: Dp): Dp
  * Touch platforms allow swipe-to-hide; desktop clamps live drag and release to the minimum width.
  */
 internal expect val platformDockedListDragCanCollapse: Boolean
+
+/** Hit-zone width of the docked sidebar edge resize handle. */
+internal expect val platformDockedListResizeHandleWidth: Dp
+
+/**
+ * Whether dragging across the docked session list or chat pane body resizes the sidebar.
+ * Touch platforms allow body drags; desktop restricts resizing to the divider handle.
+ */
+internal expect val platformDockedListBodyDragEnabled: Boolean

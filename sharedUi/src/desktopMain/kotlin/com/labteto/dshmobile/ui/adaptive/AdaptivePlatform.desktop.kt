@@ -16,3 +16,7 @@ internal actual fun platformDockedListMinimumWidth(measuredMinimum: Dp): Dp =
     DesktopDockedListMinWidth
 
 internal actual val platformDockedListDragCanCollapse: Boolean = false
+
+internal actual val platformDockedListResizeHandleWidth: Dp = 10.dp
+
+internal actual val platformDockedListBodyDragEnabled: Boolean = false
