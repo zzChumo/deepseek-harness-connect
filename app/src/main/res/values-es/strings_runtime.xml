@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">Desactivadas. Actívalas para ver cuándo está funcionando el Harness.</string>
     <string name="runtime_check_battery">Optimización de batería</string>
     <string name="runtime_check_battery_on">Sin restricciones.</string>
-    <string name="runtime_check_battery_off">Restringida. Android puede detener el Harness en segundo plano.</string>
+    <string name="runtime_check_battery_off">Restringida. El sistema puede detener el Harness en segundo plano.</string>
     <string name="runtime_check_child">Límite de procesos en segundo plano</string>
     <string name="runtime_check_child_body_12">Android 12 y 13 pueden detener apps que ejecutan muchos procesos en segundo plano. Si el Harness se detiene solo, mantén DSH abierta mientras trabaja.</string>
-    <string name="runtime_check_child_body_14">Android puede detener apps que ejecutan muchos procesos. Si el Harness se detiene solo, activa \"Inhabilitar restricciones de procesos secundarios\" en Opciones para desarrolladores.</string>
+    <string name="runtime_check_child_body_14">El sistema puede detener apps que ejecutan muchos procesos. Si el Harness se detiene solo, activa \"Inhabilitar restricciones de procesos secundarios\" en Opciones para desarrolladores.</string>
     <string name="runtime_check_child_off">Las restricciones de procesos secundarios están desactivadas.</string>
     <string name="runtime_check_open">abrir el ajuste del sistema</string>
     <string name="runtime_check_footer">Cada fila abre la pantalla del sistema donde se cambia.</string>

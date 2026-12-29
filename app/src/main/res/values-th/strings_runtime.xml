@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">ปิดอยู่ เปิดไว้เพื่อให้เห็นว่า Harness ทำงานอยู่ตอนไหน</string>
     <string name="runtime_check_battery">การเพิ่มประสิทธิภาพแบตเตอรี่</string>
     <string name="runtime_check_battery_on">ไม่ถูกจำกัด</string>
-    <string name="runtime_check_battery_off">ถูกจำกัด Android อาจหยุด Harness ตอนอยู่เบื้องหลัง</string>
+    <string name="runtime_check_battery_off">ถูกจำกัด ระบบอาจหยุด Harness ตอนอยู่เบื้องหลัง</string>
     <string name="runtime_check_child">ขีดจำกัดโปรเซสเบื้องหลัง</string>
     <string name="runtime_check_child_body_12">Android 12 และ 13 อาจหยุดแอปที่รันโปรเซสเบื้องหลังจำนวนมาก ถ้า Harness หยุดไปเอง ให้เปิด DSH ค้างไว้ขณะที่มันทำงาน</string>
-    <string name="runtime_check_child_body_14">Android อาจหยุดแอปที่รันโปรเซสจำนวนมาก ถ้า Harness หยุดไปเอง ให้เปิด \"ปิดใช้ข้อจำกัดของกระบวนการย่อย\" ในตัวเลือกสำหรับนักพัฒนาซอฟต์แวร์</string>
+    <string name="runtime_check_child_body_14">ระบบอาจหยุดแอปที่รันโปรเซสจำนวนมาก ถ้า Harness หยุดไปเอง ให้เปิด \"ปิดใช้ข้อจำกัดของกระบวนการย่อย\" ในตัวเลือกสำหรับนักพัฒนาซอฟต์แวร์</string>
     <string name="runtime_check_child_off">ปิดข้อจำกัดของกระบวนการย่อยแล้ว</string>
     <string name="runtime_check_open">เปิดการตั้งค่าระบบ</string>
     <string name="runtime_check_footer">แต่ละแถวจะเปิดหน้าการตั้งค่าระบบที่ใช้เปลี่ยนค่านั้น</string>

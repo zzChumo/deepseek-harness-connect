@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">Un tour qui se termine pendant que l’app est en arrière-plan</string>
     <string name="settings_notifications_goal_hint">Un objectif terminé ou bloqué</string>
     <string name="settings_notifications_action_hint">Une approbation, une question ou un plan qui vous attend</string>
-    <string name="settings_background_hint">Continue de recevoir les mises à jour. Android affiche une notification.</string>
+    <string name="settings_background_hint">Continue de recevoir les mises à jour. Le système affiche une notification.</string>
     <string name="trajectory_turn">Tour %1$d</string>
     <string name="plan_mode_title">Mode plan</string>
     <string name="plan_mode_hint">Analyser et proposer un plan avant toute modification.</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness démarré. Il n’a affiché aucun jeton de connexion : connectez-vous avec son lien de démarrage.</string>
     <string name="connect_loopback_sign_in_failed">Le Harness a démarré mais n’a pas accepté son propre jeton. Connectez-vous plutôt avec la ligne de démarrage.</string>
     <string name="connect_loopback_termux_missing">Installez Termux (F-Droid ou GitHub) pour démarrer le Harness d’ici. Un Harness que vous démarrez vous-même est détecté quand même.</string>
-    <string name="connect_loopback_permission_denied">Les commandes Termux ne sont pas autorisées. Accordez la permission dans les paramètres Android, ou démarrez le Harness dans Termux vous-même.</string>
+    <string name="connect_loopback_permission_denied">Les commandes Termux ne sont pas autorisées. Accordez la permission dans les paramètres du système, ou démarrez le Harness dans Termux vous-même.</string>
     <string name="connect_loopback_external_apps">Termux a refusé la commande : allow-external-apps est désactivé. Exécutez ceci une fois dans Termux, puis réessayez :</string>
     <string name="connect_loopback_dsh_missing">dsh n’est pas installé dans Termux. Exécutez ceci dans Termux, puis réessayez :</string>
     <string name="connect_loopback_node_missing">Node.js n’est pas installé dans Termux (22.19 ou plus récent est requis). Exécutez ceci dans Termux, puis réessayez :</string>

@@ -69,7 +69,7 @@ internal class AndroidPairPorts(
     override val deviceName: String =
         listOfNotNull(Build.MANUFACTURER?.takeIf { Build.MODEL?.startsWith(it, ignoreCase = true) == false }, Build.MODEL)
             .joinToString(" ")
-            .ifBlank { "Android device" }
+            .ifBlank { "This device" }
 
     override fun nowMillis(): Long = System.currentTimeMillis()
 

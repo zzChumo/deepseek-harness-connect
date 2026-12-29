@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">Désactivées. Activez-les pour voir quand le Harness tourne.</string>
     <string name="runtime_check_battery">Optimisation de la batterie</string>
     <string name="runtime_check_battery_on">Sans restriction.</string>
-    <string name="runtime_check_battery_off">Restreinte. Android peut arrêter le Harness en arrière-plan.</string>
+    <string name="runtime_check_battery_off">Restreinte. Le système peut arrêter le Harness en arrière-plan.</string>
     <string name="runtime_check_child">Limite de processus en arrière-plan</string>
     <string name="runtime_check_child_body_12">Android 12 et 13 peuvent arrêter les applis qui lancent beaucoup de processus en arrière-plan. Si le Harness s\'arrête tout seul, gardez DSH ouvert pendant qu\'il travaille.</string>
-    <string name="runtime_check_child_body_14">Android peut arrêter les applis qui lancent beaucoup de processus. Si le Harness s\'arrête tout seul, activez \"Désactiver les restrictions des processus enfants\" dans les Options pour les développeurs.</string>
+    <string name="runtime_check_child_body_14">Le système peut arrêter les applis qui lancent beaucoup de processus. Si le Harness s\'arrête tout seul, activez \"Désactiver les restrictions des processus enfants\" dans les Options pour les développeurs.</string>
     <string name="runtime_check_child_off">Les restrictions des processus enfants sont désactivées.</string>
     <string name="runtime_check_open">ouvrir le réglage système</string>
     <string name="runtime_check_footer">Chaque ligne ouvre l\'écran système où le réglage se change.</string>

@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">বন্ধ। Harness কখন চলছে তা দেখতে এগুলো চালু করুন।</string>
     <string name="runtime_check_battery">ব্যাটারি অপ্টিমাইজেশন</string>
     <string name="runtime_check_battery_on">কোনো বিধিনিষেধ নেই।</string>
-    <string name="runtime_check_battery_off">বিধিনিষেধ আছে। Android ব্যাকগ্রাউন্ডে Harness থামিয়ে দিতে পারে।</string>
+    <string name="runtime_check_battery_off">বিধিনিষেধ আছে। সিস্টেম ব্যাকগ্রাউন্ডে Harness থামিয়ে দিতে পারে।</string>
     <string name="runtime_check_child">ব্যাকগ্রাউন্ড প্রসেসের সীমা</string>
     <string name="runtime_check_child_body_12">Android 12 ও 13 ব্যাকগ্রাউন্ডে অনেক প্রসেস চালানো অ্যাপ থামিয়ে দিতে পারে। Harness নিজে থেকে থেমে গেলে, এটি কাজ করার সময় DSH খোলা রাখুন।</string>
-    <string name="runtime_check_child_body_14">Android অনেক প্রসেস চালানো অ্যাপ থামিয়ে দিতে পারে। Harness নিজে থেকে থেমে গেলে, ডেভেলপার বিকল্পে \"চাইল্ড প্রসেসের বিধিনিষেধ বন্ধ করুন\" চালু করুন।</string>
+    <string name="runtime_check_child_body_14">সিস্টেম অনেক প্রসেস চালানো অ্যাপ থামিয়ে দিতে পারে। Harness নিজে থেকে থেমে গেলে, ডেভেলপার বিকল্পে \"চাইল্ড প্রসেসের বিধিনিষেধ বন্ধ করুন\" চালু করুন।</string>
     <string name="runtime_check_child_off">চাইল্ড প্রসেসের বিধিনিষেধ বন্ধ আছে।</string>
     <string name="runtime_check_open">সিস্টেম সেটিং খুলুন</string>
     <string name="runtime_check_footer">প্রতিটি সারি সেই সিস্টেম স্ক্রিন খোলে যেখানে এটি বদলানো যায়।</string>

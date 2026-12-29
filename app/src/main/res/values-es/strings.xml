@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">Un turno que termina con la app en segundo plano</string>
     <string name="settings_notifications_goal_hint">Un objetivo que se completa o se bloquea</string>
     <string name="settings_notifications_action_hint">Una aprobación, pregunta o plan que te espera</string>
-    <string name="settings_background_hint">Sigue recibiendo novedades. Android muestra una notificación.</string>
+    <string name="settings_background_hint">Sigue recibiendo novedades. El sistema muestra una notificación.</string>
     <string name="trajectory_turn">Turno %1$d</string>
     <string name="plan_mode_title">Modo plan</string>
     <string name="plan_mode_hint">Investigar y proponer un plan antes de editar nada.</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness iniciado. No imprimió ningún token de inicio de sesión, así que inicia sesión con su enlace de inicio.</string>
     <string name="connect_loopback_sign_in_failed">El Harness se inició, pero no aceptó su propio token. Inicia sesión con la línea de inicio.</string>
     <string name="connect_loopback_termux_missing">Instala Termux (F-Droid o GitHub) para iniciar el Harness desde aquí. Un Harness que inicies tú mismo se detecta igualmente.</string>
-    <string name="connect_loopback_permission_denied">No se permiten comandos de Termux. Concede el permiso en los ajustes de Android, o inicia el Harness en Termux tú mismo.</string>
+    <string name="connect_loopback_permission_denied">No se permiten comandos de Termux. Concede el permiso en los ajustes del sistema, o inicia el Harness en Termux tú mismo.</string>
     <string name="connect_loopback_external_apps">Termux rechazó el comando: allow-external-apps está desactivado. Ejecuta esto en Termux una vez y vuelve a intentarlo:</string>
     <string name="connect_loopback_dsh_missing">dsh no está instalado en Termux. Ejecuta esto en Termux y vuelve a intentarlo:</string>
     <string name="connect_loopback_node_missing">Node.js no está instalado en Termux (se necesita 22.19 o más reciente). Ejecuta esto en Termux y vuelve a intentarlo:</string>

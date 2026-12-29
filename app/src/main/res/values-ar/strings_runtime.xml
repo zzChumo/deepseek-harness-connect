@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">غير مفعّلة. فعّلها لترى متى يعمل Harness.</string>
     <string name="runtime_check_battery">تحسين البطارية</string>
     <string name="runtime_check_battery_on">بلا قيود.</string>
-    <string name="runtime_check_battery_off">مقيّد. قد يوقف Android تشغيل Harness في الخلفية.</string>
+    <string name="runtime_check_battery_off">مقيّد. قد يوقف النظام تشغيل Harness في الخلفية.</string>
     <string name="runtime_check_child">حد العمليات في الخلفية</string>
     <string name="runtime_check_child_body_12">قد يوقف Android 12 و13 التطبيقات التي تشغّل عمليات كثيرة في الخلفية. إذا توقف Harness من تلقاء نفسه، فأبقِ DSH مفتوحًا أثناء عمله.</string>
-    <string name="runtime_check_child_body_14">قد يوقف Android التطبيقات التي تشغّل عمليات كثيرة. إذا توقف Harness من تلقاء نفسه، ففعّل \"إيقاف القيود على العمليات الثانوية\" في خيارات المطورين.</string>
+    <string name="runtime_check_child_body_14">قد يوقف النظام التطبيقات التي تشغّل عمليات كثيرة. إذا توقف Harness من تلقاء نفسه، ففعّل \"إيقاف القيود على العمليات الثانوية\" في خيارات المطورين.</string>
     <string name="runtime_check_child_off">القيود على العمليات الثانوية متوقفة.</string>
     <string name="runtime_check_open">فتح إعداد النظام</string>
     <string name="runtime_check_footer">كل صف يفتح شاشة النظام التي يُغيَّر منها.</string>

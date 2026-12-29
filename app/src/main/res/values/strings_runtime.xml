@@ -108,10 +108,10 @@
     <string name="runtime_check_notifications_off">Off. Turn them on to see when the Harness is running.</string>
     <string name="runtime_check_battery">Battery optimisation</string>
     <string name="runtime_check_battery_on">Not restricted.</string>
-    <string name="runtime_check_battery_off">Restricted. Android may stop the Harness in the background.</string>
+    <string name="runtime_check_battery_off">Restricted. The system may stop the Harness in the background.</string>
     <string name="runtime_check_child">Background process limit</string>
     <string name="runtime_check_child_body_12">Android 12 and 13 can stop apps that run many processes in the background. If the Harness stops on its own, keep DSH open while it works.</string>
-    <string name="runtime_check_child_body_14">Android can stop apps that run many processes. If the Harness stops on its own, turn on \"Disable child process restrictions\" in Developer options.</string>
+    <string name="runtime_check_child_body_14">The system can stop apps that run many processes. If the Harness stops on its own, turn on \"Disable child process restrictions\" in Developer options.</string>
     <string name="runtime_check_child_off">Child process restrictions are off.</string>
     <string name="runtime_check_open">open the system setting</string>
     <string name="runtime_check_footer">Each row opens the system screen where it\'s changed.</string>

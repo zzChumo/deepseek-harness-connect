@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">बंद हैं। Harness कब चल रहा है यह देखने के लिए इन्हें चालू करें।</string>
     <string name="runtime_check_battery">बैटरी ऑप्टिमाइज़ेशन</string>
     <string name="runtime_check_battery_on">कोई पाबंदी नहीं।</string>
-    <string name="runtime_check_battery_off">पाबंदी है। Android बैकग्राउंड में Harness को रोक सकता है।</string>
+    <string name="runtime_check_battery_off">पाबंदी है। सिस्टम बैकग्राउंड में Harness को रोक सकता है।</string>
     <string name="runtime_check_child">बैकग्राउंड प्रोसेस की सीमा</string>
     <string name="runtime_check_child_body_12">Android 12 और 13 उन ऐप को रोक सकते हैं जो बैकग्राउंड में कई प्रोसेस चलाते हैं। अगर Harness अपने आप रुक जाए, तो उसके काम करते समय DSH खुला रखें।</string>
-    <string name="runtime_check_child_body_14">Android कई प्रोसेस चलाने वाले ऐप को रोक सकता है। अगर Harness अपने आप रुक जाए, तो डेवलपर के लिए सेटिंग और टूल में \"चाइल्ड प्रोसेस की पाबंदियां बंद करें\" चालू करें।</string>
+    <string name="runtime_check_child_body_14">सिस्टम कई प्रोसेस चलाने वाले ऐप को रोक सकता है। अगर Harness अपने आप रुक जाए, तो डेवलपर के लिए सेटिंग और टूल में \"चाइल्ड प्रोसेस की पाबंदियां बंद करें\" चालू करें।</string>
     <string name="runtime_check_child_off">चाइल्ड प्रोसेस की पाबंदियाँ बंद हैं।</string>
     <string name="runtime_check_open">सिस्टम सेटिंग खोलें</string>
     <string name="runtime_check_footer">हर पंक्ति वह सिस्टम स्क्रीन खोलती है जहाँ इसे बदला जाता है।</string>

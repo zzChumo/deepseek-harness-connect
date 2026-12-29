@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">已关闭。开启后可以看到 Harness 何时在运行。</string>
     <string name="runtime_check_battery">电池优化</string>
     <string name="runtime_check_battery_on">不受限制。</string>
-    <string name="runtime_check_battery_off">受限制。Android 可能会在后台停止 Harness。</string>
+    <string name="runtime_check_battery_off">受限制。系统可能会在后台停止 Harness。</string>
     <string name="runtime_check_child">后台进程限制</string>
     <string name="runtime_check_child_body_12">Android 12 和 13 可能会停止在后台运行很多进程的应用。如果 Harness 自己停止，请在它工作时保持 DSH 打开。</string>
-    <string name="runtime_check_child_body_14">Android 可能会停止运行很多进程的应用。如果 Harness 自己停止，请在开发者选项中开启“停用子进程限制”。</string>
+    <string name="runtime_check_child_body_14">系统可能会停止运行很多进程的应用。如果 Harness 自己停止，请在开发者选项中开启“停用子进程限制”。</string>
     <string name="runtime_check_child_off">子进程限制已关闭。</string>
     <string name="runtime_check_open">打开系统设置</string>
     <string name="runtime_check_footer">每一行都会打开可以更改它的系统页面。</string>

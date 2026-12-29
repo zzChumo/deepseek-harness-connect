@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">Ход завершается, пока приложение в фоне</string>
     <string name="settings_notifications_goal_hint">Цель выполнена или заблокирована</string>
     <string name="settings_notifications_action_hint">Подтверждение, вопрос или план ждут вас</string>
-    <string name="settings_background_hint">Обновления продолжают приходить. Android показывает уведомление.</string>
+    <string name="settings_background_hint">Обновления продолжают приходить. Система показывает уведомление.</string>
     <string name="trajectory_turn">Ход %1$d</string>
     <string name="plan_mode_title">Режим плана</string>
     <string name="plan_mode_hint">Изучить задачу и предложить план до внесения правок.</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness запущен. Он не показал токен входа, поэтому войдите по его стартовой ссылке.</string>
     <string name="connect_loopback_sign_in_failed">Harness запущен, но не принял собственный токен. Войдите по стартовой строке.</string>
     <string name="connect_loopback_termux_missing">Установите Termux (F-Droid или GitHub), чтобы запускать Harness отсюда. Harness, запущенный вручную, всё равно будет найден.</string>
-    <string name="connect_loopback_permission_denied">Команды Termux запрещены. Выдайте разрешение в настройках Android или запустите Harness в Termux самостоятельно.</string>
+    <string name="connect_loopback_permission_denied">Команды Termux запрещены. Выдайте разрешение в настройках системы или запустите Harness в Termux самостоятельно.</string>
     <string name="connect_loopback_external_apps">Termux отклонил команду: allow-external-apps выключен. Выполните это в Termux один раз и повторите попытку:</string>
     <string name="connect_loopback_dsh_missing">dsh не установлен в Termux. Выполните это в Termux и повторите попытку:</string>
     <string name="connect_loopback_node_missing">Node.js не установлен в Termux (нужна версия 22.19 или новее). Выполните это в Termux и повторите попытку:</string>

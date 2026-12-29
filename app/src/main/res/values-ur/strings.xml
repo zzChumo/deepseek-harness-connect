@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">ایپ کے پس منظر میں ہوتے ہوئے ٹرن مکمل ہونا</string>
     <string name="settings_notifications_goal_hint">ہدف مکمل ہونا یا رک جانا</string>
     <string name="settings_notifications_action_hint">کوئی منظوری، سوال یا منصوبہ آپ کا منتظر</string>
-    <string name="settings_background_hint">اپ ڈیٹس آتی رہتی ہیں۔ Android ایک نوٹیفکیشن دکھاتا ہے۔</string>
+    <string name="settings_background_hint">اپ ڈیٹس آتی رہتی ہیں۔ سسٹم ایک نوٹیفکیشن دکھاتا ہے۔</string>
     <string name="trajectory_turn">ٹرن %1$d</string>
     <string name="plan_mode_title">پلان موڈ</string>
     <string name="plan_mode_hint">کچھ بھی ترمیم کرنے سے پہلے تحقیق کر کے منصوبہ پیش کریں۔</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness شروع ہو گیا۔ اس نے کوئی سائن ان ٹوکن پرنٹ نہیں کیا، اس لیے اس کے اسٹارٹ اپ لنک سے سائن ان کریں۔</string>
     <string name="connect_loopback_sign_in_failed">Harness شروع ہوا، لیکن اس نے اپنا ہی ٹوکن قبول نہیں کیا۔ اس کے بجائے اسٹارٹ اپ لائن سے سائن ان کریں۔</string>
     <string name="connect_loopback_termux_missing">یہاں سے Harness شروع کرنے کے لیے Termux (F-Droid یا GitHub) انسٹال کریں۔ جو Harness آپ خود شروع کریں گے وہ ویسے بھی مل جائے گا۔</string>
-    <string name="connect_loopback_permission_denied">Termux کمانڈز کی اجازت نہیں ہے۔ Android کی ترتیبات میں اجازت دیں، یا Termux میں Harness خود شروع کریں۔</string>
+    <string name="connect_loopback_permission_denied">Termux کمانڈز کی اجازت نہیں ہے۔ سسٹم کی ترتیبات میں اجازت دیں، یا Termux میں Harness خود شروع کریں۔</string>
     <string name="connect_loopback_external_apps">Termux نے کمانڈ مسترد کر دی: allow-external-apps بند ہے۔ اسے Termux میں ایک بار چلائیں، پھر دوبارہ کوشش کریں:</string>
     <string name="connect_loopback_dsh_missing">Termux میں dsh انسٹال نہیں ہے۔ اسے Termux میں چلائیں، پھر دوبارہ کوشش کریں:</string>
     <string name="connect_loopback_node_missing">Termux میں Node.js انسٹال نہیں ہے (22.19 یا نیا درکار ہے)۔ اسے Termux میں چلائیں، پھر دوبارہ کوشش کریں:</string>

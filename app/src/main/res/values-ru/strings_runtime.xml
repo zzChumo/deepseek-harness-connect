@@ -107,10 +107,10 @@
     <string name="runtime_check_notifications_off">Выключены. Включите их, чтобы видеть, когда Harness работает.</string>
     <string name="runtime_check_battery">Оптимизация батареи</string>
     <string name="runtime_check_battery_on">Без ограничений.</string>
-    <string name="runtime_check_battery_off">Ограничена. Android может остановить Harness в фоне.</string>
+    <string name="runtime_check_battery_off">Ограничена. Система может остановить Harness в фоне.</string>
     <string name="runtime_check_child">Ограничение фоновых процессов</string>
     <string name="runtime_check_child_body_12">Android 12 и 13 могут останавливать приложения, у которых много фоновых процессов. Если Harness останавливается сам, держите DSH открытым, пока он работает.</string>
-    <string name="runtime_check_child_body_14">Android может останавливать приложения с множеством процессов. Если Harness останавливается сам, включите «Отключить ограничения дочерних процессов» в разделе «Для разработчиков».</string>
+    <string name="runtime_check_child_body_14">Система может останавливать приложения с множеством процессов. Если Harness останавливается сам, включите «Отключить ограничения дочерних процессов» в разделе «Для разработчиков».</string>
     <string name="runtime_check_child_off">Ограничения дочерних процессов отключены.</string>
     <string name="runtime_check_open">открыть системную настройку</string>
     <string name="runtime_check_footer">Каждая строка открывает системный экран, где это меняется.</string>

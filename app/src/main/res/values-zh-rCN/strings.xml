@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">应用在后台时回合结束</string>
     <string name="settings_notifications_goal_hint">目标完成或受阻</string>
     <string name="settings_notifications_action_hint">有审批、提问或计划等待你处理</string>
-    <string name="settings_background_hint">让更新持续送达。Android 会显示一条通知。</string>
+    <string name="settings_background_hint">让更新持续送达。系统会显示一条通知。</string>
     <string name="trajectory_turn">第 %1$d 回合</string>
     <string name="plan_mode_title">计划模式</string>
     <string name="plan_mode_hint">先调研并提出方案，再做任何修改。</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness 已启动。它没有输出登录令牌，请使用它的启动链接登录。</string>
     <string name="connect_loopback_sign_in_failed">Harness 已启动，但没有接受自己的令牌。请改用启动输出中的链接登录。</string>
     <string name="connect_loopback_termux_missing">安装 Termux（F-Droid 或 GitHub）即可从此处启动 Harness。自己启动的 Harness 同样会被发现。</string>
-    <string name="connect_loopback_permission_denied">不允许执行 Termux 命令。请在 Android 设置中授予权限，或自行在 Termux 中启动 Harness。</string>
+    <string name="connect_loopback_permission_denied">不允许执行 Termux 命令。请在系统设置中授予权限，或自行在 Termux 中启动 Harness。</string>
     <string name="connect_loopback_external_apps">Termux 拒绝了命令：allow-external-apps 未开启。请在 Termux 中运行以下命令一次，然后重试：</string>
     <string name="connect_loopback_dsh_missing">Termux 中未安装 dsh。请在 Termux 中运行以下命令，然后重试：</string>
     <string name="connect_loopback_node_missing">Termux 中未安装 Node.js（需要 22.19 或更新版本）。请在 Termux 中运行以下命令，然后重试：</string>

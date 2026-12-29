@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">ऐप बैकग्राउंड में हो और टर्न पूरा हो जाए</string>
     <string name="settings_notifications_goal_hint">लक्ष्य पूरा हो या अटक जाए</string>
     <string name="settings_notifications_action_hint">कोई मंज़ूरी, प्रश्न या प्लान आपका इंतज़ार कर रहा हो</string>
-    <string name="settings_background_hint">अपडेट आते रहते हैं। Android एक नोटिफ़िकेशन दिखाता है।</string>
+    <string name="settings_background_hint">अपडेट आते रहते हैं। सिस्टम एक नोटिफ़िकेशन दिखाता है।</string>
     <string name="trajectory_turn">टर्न %1$d</string>
     <string name="plan_mode_title">प्लान मोड</string>
     <string name="plan_mode_hint">कुछ भी बदलने से पहले जाँच-पड़ताल करके एक प्लान बताएँ।</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">Harness शुरू हुआ। उसने कोई साइन-इन टोकन नहीं छापा, इसलिए उसके स्टार्टअप लिंक से साइन इन करें।</string>
     <string name="connect_loopback_sign_in_failed">Harness शुरू हुआ, लेकिन उसने अपना ही टोकन नहीं माना। इसकी जगह स्टार्टअप लाइन से साइन इन करें।</string>
     <string name="connect_loopback_termux_missing">यहाँ से Harness शुरू करने के लिए Termux (F-Droid या GitHub) इंस्टॉल करें। जो Harness आप खुद शुरू करेंगे, वह वैसे भी मिल जाएगा।</string>
-    <string name="connect_loopback_permission_denied">Termux कमांड की अनुमति नहीं है। Android सेटिंग में अनुमति दें, या Termux में Harness खुद शुरू करें।</string>
+    <string name="connect_loopback_permission_denied">Termux कमांड की अनुमति नहीं है। सिस्टम सेटिंग में अनुमति दें, या Termux में Harness खुद शुरू करें।</string>
     <string name="connect_loopback_external_apps">Termux ने कमांड नहीं मानी: allow-external-apps बंद है। इसे Termux में एक बार चलाएँ, फिर दोबारा कोशिश करें:</string>
     <string name="connect_loopback_dsh_missing">Termux में dsh इंस्टॉल नहीं है। इसे Termux में चलाएँ, फिर दोबारा कोशिश करें:</string>
     <string name="connect_loopback_node_missing">Termux में Node.js इंस्टॉल नहीं है (22.19 या नया चाहिए)। इसे Termux में चलाएँ, फिर दोबारा कोशिश करें:</string>

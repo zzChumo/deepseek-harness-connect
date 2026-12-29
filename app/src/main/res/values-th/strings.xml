@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">เทิร์นจบขณะที่แอปอยู่เบื้องหลัง</string>
     <string name="settings_notifications_goal_hint">เป้าหมายเสร็จหรือติดขัด</string>
     <string name="settings_notifications_action_hint">มีการอนุมัติ คำถาม หรือแผนรอคุณอยู่</string>
-    <string name="settings_background_hint">ให้การอัปเดตเข้ามาต่อเนื่อง Android จะแสดงการแจ้งเตือน</string>
+    <string name="settings_background_hint">ให้การอัปเดตเข้ามาต่อเนื่อง ระบบจะแสดงการแจ้งเตือน</string>
     <string name="trajectory_turn">เทิร์นที่ %1$d</string>
     <string name="plan_mode_title">โหมดวางแผน</string>
     <string name="plan_mode_hint">ค้นคว้าและเสนอแผนก่อนแก้ไขสิ่งใด</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">เริ่ม Harness แล้ว แต่ไม่ได้แสดงโทเคนสำหรับลงชื่อเข้าใช้ ให้ลงชื่อเข้าใช้ด้วยลิงก์ตอนเริ่มทำงานแทน</string>
     <string name="connect_loopback_sign_in_failed">เริ่ม Harness แล้ว แต่ Harness ไม่รับโทเคนของตัวเอง ให้ลงชื่อเข้าใช้ด้วยบรรทัดตอนเริ่มทำงานแทน</string>
     <string name="connect_loopback_termux_missing">ติดตั้ง Termux (F-Droid หรือ GitHub) เพื่อเริ่ม Harness จากที่นี่ Harness ที่คุณเริ่มเองก็ยังพบได้เหมือนกัน</string>
-    <string name="connect_loopback_permission_denied">แอปยังไม่ได้รับอนุญาตให้รันคำสั่ง Termux ให้สิทธิ์ในการตั้งค่า Android หรือเริ่ม Harness ใน Termux เอง</string>
+    <string name="connect_loopback_permission_denied">แอปยังไม่ได้รับอนุญาตให้รันคำสั่ง Termux ให้สิทธิ์ในการตั้งค่าระบบหรือเริ่ม Harness ใน Termux เอง</string>
     <string name="connect_loopback_external_apps">Termux ปฏิเสธคำสั่ง: allow-external-apps ปิดอยู่ รันคำสั่งนี้ใน Termux หนึ่งครั้ง แล้วลองอีกครั้ง:</string>
     <string name="connect_loopback_dsh_missing">ยังไม่ได้ติดตั้ง dsh ใน Termux รันคำสั่งนี้ใน Termux แล้วลองอีกครั้ง:</string>
     <string name="connect_loopback_node_missing">ยังไม่ได้ติดตั้ง Node.js ใน Termux (ต้องใช้ 22.19 ขึ้นไป) รันคำสั่งนี้ใน Termux แล้วลองอีกครั้ง:</string>

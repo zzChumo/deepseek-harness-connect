@@ -186,7 +186,7 @@
     <string name="settings_notifications_turn_hint">انتهاء جولة والتطبيق في الخلفية</string>
     <string name="settings_notifications_goal_hint">اكتمال هدف أو تعطّله</string>
     <string name="settings_notifications_action_hint">موافقة أو سؤال أو خطة بانتظارك</string>
-    <string name="settings_background_hint">يُبقي التحديثات تصلك. يعرض Android إشعارًا.</string>
+    <string name="settings_background_hint">يُبقي التحديثات تصلك. يعرض النظام إشعارًا.</string>
     <string name="trajectory_turn">الجولة %1$d</string>
     <string name="plan_mode_title">وضع التخطيط</string>
     <string name="plan_mode_hint">البحث واقتراح خطة قبل إجراء أي تعديل.</string>
@@ -352,7 +352,7 @@
     <string name="connect_loopback_started_no_token">بدأ Harness. لم يطبع أي رمز لتسجيل الدخول، لذا سجّل الدخول عبر رابط بدء التشغيل الخاص به.</string>
     <string name="connect_loopback_sign_in_failed">بدأ Harness لكنه لم يقبل رمزه الخاص. سجّل الدخول عبر سطر بدء التشغيل بدلًا من ذلك.</string>
     <string name="connect_loopback_termux_missing">ثبّت Termux (من F-Droid أو GitHub) لبدء Harness من هنا. وأي Harness تبدأه بنفسك سنجده على أي حال.</string>
-    <string name="connect_loopback_permission_denied">أوامر Termux غير مسموح بها. امنح الإذن في إعدادات Android، أو ابدأ Harness في Termux بنفسك.</string>
+    <string name="connect_loopback_permission_denied">أوامر Termux غير مسموح بها. امنح الإذن في إعدادات النظام، أو ابدأ Harness في Termux بنفسك.</string>
     <string name="connect_loopback_external_apps">رفض Termux الأمر: allow-external-apps معطّل. شغّل هذا في Termux مرة واحدة ثم حاول مجددًا:</string>
     <string name="connect_loopback_dsh_missing">dsh غير مثبّت في Termux. شغّل هذا في Termux ثم حاول مجددًا:</string>
     <string name="connect_loopback_node_missing">Node.js غير مثبّت في Termux (يلزم الإصدار 22.19 أو أحدث). شغّل هذا في Termux ثم حاول مجددًا:</string>

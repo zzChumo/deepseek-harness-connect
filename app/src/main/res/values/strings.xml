@@ -165,7 +165,7 @@
     <string name="settings_notifications_turn_hint">A turn finishing while the app is in the background</string>
     <string name="settings_notifications_goal_hint">A goal completing or getting blocked</string>
     <string name="settings_notifications_action_hint">An approval, question, or plan waiting on you</string>
-    <string name="settings_background_hint">Keeps updates coming in. Android shows a notification.</string>
+    <string name="settings_background_hint">Keeps updates coming in. The system shows a notification.</string>
     <string name="notif_channel_completions">Completions</string>
     <string name="notif_channel_action">Needs your action</string>
     <string name="notif_channel_connection">Connection status</string>
@@ -360,7 +360,7 @@
     <string name="connect_loopback_started_no_token">Harness started. It printed no sign-in token, so sign in with its startup link.</string>
     <string name="connect_loopback_sign_in_failed">Harness started, but it didn\'t accept its own token. Sign in with the startup line instead.</string>
     <string name="connect_loopback_termux_missing">Install Termux (F-Droid or GitHub) to start the Harness from here. A Harness you start yourself is still found.</string>
-    <string name="connect_loopback_permission_denied">This app can\'t run Termux commands yet. Grant the permission in Android settings, or start the Harness in Termux yourself.</string>
+    <string name="connect_loopback_permission_denied">This app can\'t run Termux commands yet. Grant the permission in system settings, or start the Harness in Termux yourself.</string>
     <string name="connect_loopback_external_apps">Termux refused the command: allow-external-apps is off. Run this in Termux once, then try again:</string>
     <string name="connect_loopback_dsh_missing">dsh isn\'t installed in Termux. Run this in Termux, then try again:</string>
     <string name="connect_loopback_node_missing">Node.js isn\'t installed in Termux (22.19 or newer is needed). Run this in Termux, then try again:</string>
