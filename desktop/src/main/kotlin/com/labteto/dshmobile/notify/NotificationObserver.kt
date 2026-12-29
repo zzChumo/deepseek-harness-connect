@@ -60,6 +60,11 @@ class NotificationObserver @Inject constructor(
     private var settings = AppSettings()
 
     @Volatile
+    private var settingsOverriddenForTest = false
+
+    private var settingsJob: Job? = null
+
+    @Volatile
     private var started = false
 
     @Volatile
@@ -74,8 +79,10 @@ class NotificationObserver @Inject constructor(
         notifications.ensureChannels()
         notifications.onNotificationClick = ::handleNotificationClick
         store.notificationSink = ::onSessionEvent
-        scope.launch {
-            hostsStore.settings.collect { settings = it }
+        settingsJob = scope.launch {
+            hostsStore.settings.collect {
+                if (!settingsOverriddenForTest) settings = it
+            }
         }
         scope.launch {
             connectionManager.eventFrames.collect { handleEventFrame(it) }
@@ -83,6 +90,8 @@ class NotificationObserver @Inject constructor(
     }
 
     internal fun setSettingsForTest(next: AppSettings) {
+        settingsOverriddenForTest = true
+        settingsJob?.cancel()
         settings = next
     }
 

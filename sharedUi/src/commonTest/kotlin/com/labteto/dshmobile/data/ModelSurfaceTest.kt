@@ -72,16 +72,20 @@ class ModelSurfaceTest {
     fun `the model surface arrives on a host that serves the catalog from models catalog`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it != null } }
+            try {
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it != null } }
 
-            val models = withTimeoutOrNull(WAIT_MS) { rig.store.models.first { it != null } }
-            assertNotNull("the model line shimmered forever: the catalog never arrived", models)
-            assertEquals(ModelSelection("deepseek-official", "deepseek-flash"), models!!.current)
-            assertTrue(models.routable)
-            assertEquals(listOf("deepseek-flash", "deepseek-v4-pro"), models.groups.single().models.map { it.id })
-            assertTrue("the catalog was not read from the host's Remote", rig.host.asked("/api/models/catalog"))
-            assertTrue("the Remote the host dropped was asked anyway", !rig.host.asked("/api/session/modelCatalog"))
+                val models = withTimeoutOrNull(WAIT_MS) { rig.store.models.first { it != null } }
+                assertNotNull("the model line shimmered forever: the catalog never arrived", models)
+                assertEquals(ModelSelection("deepseek-official", "deepseek-flash"), models!!.current)
+                assertTrue(models.routable)
+                assertEquals(listOf("deepseek-flash", "deepseek-v4-pro"), models.groups.single().models.map { it.id })
+                assertTrue("the catalog was not read from the host's Remote", rig.host.asked("/api/models/catalog"))
+                assertTrue("the Remote the host dropped was asked anyway", !rig.host.asked("/api/session/modelCatalog"))
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -89,18 +93,22 @@ class ModelSurfaceTest {
     fun `a model switch on such a host reaches session selectModel and the catalog is read again`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it != null } }
-            withTimeout(WAIT_MS) { rig.store.models.first { it != null } }
+            try {
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it != null } }
+                withTimeout(WAIT_MS) { rig.store.models.first { it != null } }
 
-            val outcome = rig.store.selectModel("deepseek-official", "deepseek-v4-pro", report = false)
+                val outcome = rig.store.selectModel("deepseek-official", "deepseek-v4-pro", report = false)
 
-            assertTrue("the switch was refused: $outcome", outcome is ActionOutcome.Done)
-            val request = rig.host.requestTo("/api/session/selectModel").getValue("payload").jsonObject.getValue("args").jsonObject.getValue("request").jsonObject
-            assertEquals(SESSION, request.string("sessionId"))
-            assertEquals("deepseek-official", request.string("provider"))
-            assertEquals("deepseek-v4-pro", request.string("model"))
-            assertEquals("the catalog is read again after a switch", 2, rig.host.count("/api/models/catalog"))
+                assertTrue("the switch was refused: $outcome", outcome is ActionOutcome.Done)
+                val request = rig.host.requestTo("/api/session/selectModel").getValue("payload").jsonObject.getValue("args").jsonObject.getValue("request").jsonObject
+                assertEquals(SESSION, request.string("sessionId"))
+                assertEquals("deepseek-official", request.string("provider"))
+                assertEquals("deepseek-v4-pro", request.string("model"))
+                assertEquals("the catalog is read again after a switch", 2, rig.host.count("/api/models/catalog"))
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -223,6 +231,11 @@ class ModelSurfaceTest {
         val mux = QuietMux()
         val link = Link(DshApiClient(host), mux.mux)
         val store = SessionStore(Platform(), link, RememberedSession())
+
+        suspend fun close() {
+            store.closeForTest()
+            mux.mux.close()
+        }
     }
 
     private companion object {

@@ -448,6 +448,7 @@ class DesktopNotificationObserverTest {
     @Test
     fun settingsTogglesDisableEachCategoryIndependently() {
         val h = createHarness()
+        h.observer.idleGraceMs = 20L
         val sink = h.store.notificationSink!!
 
         // Disable turn complete only.
@@ -457,6 +458,7 @@ class DesktopNotificationObserverTest {
         }))
         h.observer.handleEventFrame(RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s1"), JsonPrimitive(true))))
         h.observer.handleEventFrame(RemoteEventFrame.Emit(event = "api-session/status", args = listOf(JsonPrimitive("s1"), JsonPrimitive(false))))
+        Thread.sleep(60L)
         assertEquals(0, h.backend.delivered.size)
 
         // Goal still fires.

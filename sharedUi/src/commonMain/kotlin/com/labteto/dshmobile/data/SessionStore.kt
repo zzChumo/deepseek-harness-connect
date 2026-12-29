@@ -122,8 +122,10 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -3628,6 +3630,18 @@ class SessionStore(
 
     /** True while [sessionId] is the session currently open in the foreground. */
     fun isSessionOpen(sessionId: String): Boolean = currentSessionId.value == sessionId
+
+    /**
+     * Cancel every background collector owned by this store and wait for completion before a unit
+     * test calls `Dispatchers.resetMain()`. Without joining first, the `Dispatchers.Main.immediate`
+     * quota-binding collector can still run cancellation handlers after `resetMain()` and fail the
+     * next test with `UncaughtExceptionsBeforeTest` (`MissingMainCoroutineDispatcher`).
+     */
+    internal suspend fun closeForTest() {
+        withContext(NonCancellable) {
+            scope.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
 
     // ------------------------------------------------------------------ internal helpers
     private fun goalRefFromProjectionLocked(): GoalRef? {

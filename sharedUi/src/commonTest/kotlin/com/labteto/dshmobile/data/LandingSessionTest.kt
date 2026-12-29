@@ -71,19 +71,23 @@ class LandingSessionTest {
     fun `a session opened while the landing one is being chosen stays open`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            // The list has been read, which is what puts the rows on screen, and the landing session is being chosen.
-            withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
-            assertNull("nothing is open before the landing session is chosen", rig.store.currentSessionId.value)
-            rig.store.openSession(PICKED)
-            assertEquals(PICKED, rig.store.currentSessionId.value)
+            try {
+                rig.link.up()
+                // The list has been read, which is what puts the rows on screen, and the landing session is being chosen.
+                withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
+                assertNull("nothing is open before the landing session is chosen", rig.store.currentSessionId.value)
+                rig.store.openSession(PICKED)
+                assertEquals(PICKED, rig.store.currentSessionId.value)
 
-            rig.lastSessions.release.complete(Unit)
-            // Without the fix the landing session is opened at once, so this is the time it is given to.
-            val moved = withTimeoutOrNull(SETTLE_MS) { rig.store.currentSessionId.first { it != PICKED } }
-            assertNull("the landing session replaced the one that was opened: $moved", moved)
-            assertEquals("the journal followed is the open session's", listOf(PICKED), rig.mux.awaitFollowing(listOf(PICKED)))
-            assertEquals("only the opened session is remembered for next time", listOf(PICKED), rig.lastSessions.awaitWritten(listOf(PICKED)))
+                rig.lastSessions.release.complete(Unit)
+                // Without the fix the landing session is opened at once, so this is the time it is given to.
+                val moved = withTimeoutOrNull(SETTLE_MS) { rig.store.currentSessionId.first { it != PICKED } }
+                assertNull("the landing session replaced the one that was opened: $moved", moved)
+                assertEquals("the journal followed is the open session's", listOf(PICKED), rig.mux.awaitFollowing(listOf(PICKED)))
+                assertEquals("only the opened session is remembered for next time", listOf(PICKED), rig.lastSessions.awaitWritten(listOf(PICKED)))
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -91,12 +95,16 @@ class LandingSessionTest {
     fun `with nothing opened the landing session opens`() = runTest {
         val rig = Rig(remembered = REMEMBERED)
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
-            rig.lastSessions.release.complete(Unit)
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == REMEMBERED } }
-            assertEquals(listOf(REMEMBERED), rig.mux.awaitFollowing(listOf(REMEMBERED)))
-            assertEquals(listOf(REMEMBERED), rig.lastSessions.awaitWritten(listOf(REMEMBERED)))
+            try {
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
+                rig.lastSessions.release.complete(Unit)
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == REMEMBERED } }
+                assertEquals(listOf(REMEMBERED), rig.mux.awaitFollowing(listOf(REMEMBERED)))
+                assertEquals(listOf(REMEMBERED), rig.lastSessions.awaitWritten(listOf(REMEMBERED)))
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -104,11 +112,15 @@ class LandingSessionTest {
     fun `the newest session is the landing one when none is remembered`() = runTest {
         val rig = Rig(remembered = null)
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
-            rig.lastSessions.release.complete(Unit)
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == NEWEST } }
-            assertEquals(listOf(NEWEST), rig.mux.awaitFollowing(listOf(NEWEST)))
+            try {
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.lastSessions.asked.await() }
+                rig.lastSessions.release.complete(Unit)
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == NEWEST } }
+                assertEquals(listOf(NEWEST), rig.mux.awaitFollowing(listOf(NEWEST)))
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -119,6 +131,11 @@ class LandingSessionTest {
         val mux = RecordingMux()
         val link = Link(DshApiClient(ListTransport()), mux.mux)
         val store = SessionStore(Platform(), link, lastSessions)
+
+        suspend fun close() {
+            store.closeForTest()
+            mux.mux.close()
+        }
     }
 
     private class MemoryStore : KeyValueStore {
