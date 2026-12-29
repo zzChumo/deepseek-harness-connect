@@ -3,6 +3,17 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Beta] - 2026-12-29
+
+### Bug Fixes
+
+- **ui**: Extend card option row hover and hit area across horizontal margins ([`51a62f30`](https://github.com/zzChumo/deepseek-harness-connect/commit/51a62f30bd7eb9f49d9b68b4e38960a64ab2b6be))
+- **desktop**: Prevent miss-crossed selection crash in MultiSelectionLayout ([`2e00128f`](https://github.com/zzChumo/deepseek-harness-connect/commit/2e00128fc917745e58f8767e1e805c3bd99ef92e))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5719fe76`](https://github.com/zzChumo/deepseek-harness-connect/commit/5719fe76550b49e8063b3b8fde79b0ff0a432150))
+
 ## [0.27.3-Alpha] - 2026-12-29
 
 ### Bug Fixes
