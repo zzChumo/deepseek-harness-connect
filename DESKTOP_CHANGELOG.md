@@ -3,6 +3,20 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Beta-1] - 2026-12-29
+
+### Features
+
+- **desktop**: Enable native desktop notifications and wire SessionStore notificationSink ([`e99a6196`](https://github.com/zzChumo/deepseek-harness-connect/commit/e99a619600cc720f92839cdec0a963079fe6e520))
+
+### Bug Fixes
+
+- **i18n**: Replace Android wording with platform-neutral system/device copy ([`97b2e0c3`](https://github.com/zzChumo/deepseek-harness-connect/commit/97b2e0c3d7dcae5d2236b95d1c12691d88801abf))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`86fa7272`](https://github.com/zzChumo/deepseek-harness-connect/commit/86fa7272ac860672d5ec871e53fe6b962652622b))
+
 ## [0.27.3-Beta] - 2026-12-29
 
 ### Bug Fixes
