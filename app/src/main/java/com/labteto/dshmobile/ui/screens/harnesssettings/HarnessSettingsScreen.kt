@@ -57,6 +57,7 @@ import com.labteto.dshmobile.models.sendsInClear
 import com.labteto.dshmobile.ui.components.DsCard
 import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.SecureContent
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.components.skeleton
@@ -93,12 +94,12 @@ fun HarnessSettingsRow(onOpen: () -> Unit) {
     val haptics = rememberDsHaptics()
     Row(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = DsSpacing.touchTarget)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                onOpen()
+            .cardOptionRow {
+                heightIn(min = DsSpacing.touchTarget)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        onOpen()
+                    }
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,12 +332,12 @@ private fun PageRow(title: String, summary: String?, onClick: () -> Unit) {
     val haptics = rememberDsHaptics()
     Row(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                onClick()
+            .cardOptionRow {
+                heightIn(min = 56.dp)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        onClick()
+                    }
             }
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,

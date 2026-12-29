@@ -134,19 +134,19 @@ fun ToggleRow(
     val haptics = rememberDsHaptics()
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(DsShapes.row)
-            .heightIn(min = 56.dp)
-            .handCursor(enabled)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = {
-                    haptics.toggle(!checked)
-                    onChange()
-                },
-            )
+            .cardOptionRow {
+                heightIn(min = 56.dp)
+                    .handCursor(enabled)
+                    .toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = {
+                            haptics.toggle(!checked)
+                            onChange()
+                        },
+                    )
+            }
             .padding(vertical = DsSpacing.medium),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(DsSpacing.medium),

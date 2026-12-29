@@ -25,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,10 +57,12 @@ import com.labteto.dshmobile.ui.components.DsCard
 import com.labteto.dshmobile.ui.components.DsIcons
 import com.labteto.dshmobile.ui.components.DsPill
 import com.labteto.dshmobile.ui.components.FeatherIcons
+import com.labteto.dshmobile.ui.components.LocalCardHorizontalInset
 import com.labteto.dshmobile.ui.components.LocalDsSheetHide
 import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberCopier
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
@@ -486,8 +489,11 @@ private fun RemoteCardGroup(content: @Composable ColumnScope.() -> Unit) {
             .background(colors.bgLayer1)
             .border(BorderStroke(1.dp, colors.borderL2), DsShapes.block)
             .padding(horizontal = DsSpacing.medium),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalCardHorizontalInset provides DsSpacing.medium) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -502,12 +508,12 @@ private fun RemoteActionRow(
     val haptics = rememberDsHaptics()
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                onClick()
+            .cardOptionRow {
+                heightIn(min = 52.dp)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        onClick()
+                    }
             }
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
@@ -556,13 +562,13 @@ private fun HostSwitchRow(
     val mode = remoteModeOf(host)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .clip(DsShapes.row)
-            .then(
-                if (!isActive) Modifier.clickable(role = Role.Button, onClick = onSelect)
-                else Modifier,
-            )
+            .cardOptionRow {
+                heightIn(min = 54.dp)
+                    .then(
+                        if (!isActive) Modifier.clickable(role = Role.Button, onClick = onSelect)
+                        else Modifier,
+                    )
+            }
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsSpacing.medium),

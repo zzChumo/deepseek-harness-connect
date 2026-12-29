@@ -72,6 +72,7 @@ import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsPill
 import com.labteto.dshmobile.ui.components.InlineFlowRow
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.inkFieldFrame
 import com.labteto.dshmobile.ui.screens.main.FeatureDiagnostics
 import com.labteto.dshmobile.ui.screens.main.dialogTextFieldColors
@@ -344,12 +345,13 @@ private fun ChoiceField(
             val noneSelected = shown == null || shown is JsonNull
             Row(
                 Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = DsSpacing.touchTarget)
-                    .selectable(selected = noneSelected, enabled = writable, role = Role.RadioButton) {
-                        if (!noneSelected) {
-                            (field.draftFromChoice(JsonNull) as? DraftResult.Write)?.let { onSet(it.value) }
-                        }
+                    .cardOptionRow {
+                        heightIn(min = DsSpacing.touchTarget)
+                            .selectable(selected = noneSelected, enabled = writable, role = Role.RadioButton) {
+                                if (!noneSelected) {
+                                    (field.draftFromChoice(JsonNull) as? DraftResult.Write)?.let { onSet(it.value) }
+                                }
+                            }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -362,12 +364,13 @@ private fun ChoiceField(
             val selected = valuesEquivalent(option.value, shown)
             Row(
                 Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = DsSpacing.touchTarget)
-                    .selectable(selected = selected, enabled = writable, role = Role.RadioButton) {
-                        if (!selected) {
-                            (field.draftFromChoice(option.value) as? DraftResult.Write)?.let { onSet(it.value) }
-                        }
+                    .cardOptionRow {
+                        heightIn(min = DsSpacing.touchTarget)
+                            .selectable(selected = selected, enabled = writable, role = Role.RadioButton) {
+                                if (!selected) {
+                                    (field.draftFromChoice(option.value) as? DraftResult.Write)?.let { onSet(it.value) }
+                                }
+                            }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -411,19 +414,20 @@ private fun ChoiceListField(
             val checked = chosen.any { valuesEquivalent(it, option.value) }
             Row(
                 Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = DsSpacing.touchTarget)
-                    .toggleable(value = checked, enabled = writable, role = Role.Checkbox) { on ->
-                        val next = kind.options.map { it.value }.filter { value ->
-                            if (valuesEquivalent(value, option.value)) on else chosen.any { valuesEquivalent(it, value) }
-                        }
-                        when (val draft = field.draftFromSelection(next)) {
-                            is DraftResult.Write -> {
-                                problem = null
-                                onSet(draft.value)
+                    .cardOptionRow {
+                        heightIn(min = DsSpacing.touchTarget)
+                            .toggleable(value = checked, enabled = writable, role = Role.Checkbox) { on ->
+                                val next = kind.options.map { it.value }.filter { value ->
+                                    if (valuesEquivalent(value, option.value)) on else chosen.any { valuesEquivalent(it, value) }
+                                }
+                                when (val draft = field.draftFromSelection(next)) {
+                                    is DraftResult.Write -> {
+                                        problem = null
+                                        onSet(draft.value)
+                                    }
+                                    is DraftResult.Invalid -> problem = draft.problem
+                                }
                             }
-                            is DraftResult.Invalid -> problem = draft.problem
-                        }
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {

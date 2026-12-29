@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -26,9 +25,9 @@ import com.labteto.dshmobile.runtime.BuiltInHarnessHost
 import com.labteto.dshmobile.runtime.RuntimeState
 import com.labteto.dshmobile.ui.components.DsIcons
 import com.labteto.dshmobile.ui.components.StateDot
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
-import com.labteto.dshmobile.ui.theme.DsShapes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -60,11 +59,11 @@ internal fun BuiltInSettingsEntry(
     Section(stringResource(R.string.settings_termux)) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(DsShapes.row)
-                .clickable(role = Role.Button) {
-                    haptics.tap()
-                    if (state.installed == null && !runtime.busy && runtime !is RuntimeState.Failed) pages.openSetup() else pages.openControls()
+                .cardOptionRow {
+                    clickable(role = Role.Button) {
+                        haptics.tap()
+                        if (state.installed == null && !runtime.busy && runtime !is RuntimeState.Failed) pages.openSetup() else pages.openControls()
+                    }
                 }
                 .heightIn(min = 64.dp)
                 .padding(vertical = DsSpacing.small),

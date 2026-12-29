@@ -55,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,7 @@ import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsMenu
 import com.labteto.dshmobile.ui.components.DsSearchField
 import com.labteto.dshmobile.ui.components.DsToastHost
+import com.labteto.dshmobile.ui.components.LocalCardHorizontalInset
 import com.labteto.dshmobile.ui.components.MascotMark
 import com.labteto.dshmobile.ui.components.MascotState
 import com.labteto.dshmobile.ui.components.MenuItem
@@ -109,6 +111,7 @@ import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.components.rememberDsToast
 import com.labteto.dshmobile.ui.LocalSessionStore
@@ -436,8 +439,10 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                 // subject managed through the pluginManager capability.
                 if (pluginManagementAvailable != false) {
                     SettingsCard(stringResource(R.string.settings_plugins)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = DsSpacing.touchTarget)
-                            .clickable { pluginsOpen = true }, verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.cardOptionRow { heightIn(min = DsSpacing.touchTarget).clickable { pluginsOpen = true } },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(stringResource(R.string.ux_a_manage_plugins), Modifier.weight(1f), style = DsType.std14, color = colors.labelSecondary)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.labelTertiary)
                         }
@@ -534,7 +539,9 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
                 .padding(horizontal = DsSpacing.comfortable, vertical = DsSpacing.small),
             verticalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
         ) {
-            content()
+            CompositionLocalProvider(LocalCardHorizontalInset provides DsSpacing.comfortable) {
+                content()
+            }
         }
     }
 }
@@ -565,9 +572,7 @@ private fun PluginsCard(inventory: PluginInventorySnapshot, onOpen: () -> Unit) 
         }
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(DsShapes.row)
-                .clickable(onClick = onOpen)
+                .cardOptionRow { clickable(onClick = onOpen) }
                 .padding(vertical = DsSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {

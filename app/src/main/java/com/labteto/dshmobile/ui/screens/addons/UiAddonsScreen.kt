@@ -63,6 +63,7 @@ import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.DsCard
 import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.components.skeleton
@@ -110,12 +111,12 @@ private fun UiAddonsRow(onOpen: () -> Unit) {
     val haptics = rememberDsHaptics()
     Row(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = DsSpacing.touchTarget)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                onOpen()
+            .cardOptionRow {
+                heightIn(min = DsSpacing.touchTarget)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        onOpen()
+                    }
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {

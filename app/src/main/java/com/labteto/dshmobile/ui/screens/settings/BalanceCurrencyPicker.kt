@@ -39,6 +39,7 @@ import com.labteto.dshmobile.core.rates.BalanceCurrency
 import com.labteto.dshmobile.core.rates.RateSource
 import com.labteto.dshmobile.ui.components.DsBottomSheet
 import com.labteto.dshmobile.ui.components.LocalDsSheetHide
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.screens.main.appLocale
@@ -63,12 +64,12 @@ internal fun BalanceCurrencyRow(settings: AppSettings, onSelect: (String) -> Uni
     val current = BalanceCurrency.normalize(settings.balanceCurrency)
     Row(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = DsSpacing.touchTarget)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                open = true
+            .cardOptionRow {
+                heightIn(min = DsSpacing.touchTarget)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        open = true
+                    }
             }
             .testTag("settings-balance-currency"),
         verticalAlignment = Alignment.CenterVertically,
