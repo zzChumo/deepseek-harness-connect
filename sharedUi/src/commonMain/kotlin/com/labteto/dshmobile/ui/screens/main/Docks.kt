@@ -543,7 +543,9 @@ fun StatsFooter(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize()
-            .padding(horizontal = 12.dp),
+            // Match the composer's 6.dp vertical margin above the footer so desktop windows
+            // (where safeDrawing bottom inset is 0) have symmetric top and bottom spacing (9.dp).
+            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
     ) {
         // One line that scrolls sideways, with a fading edge where there is more: the figures used to be
         // cut with an ellipsis, so the last (the cache hit rate) could never be read on a phone. It
