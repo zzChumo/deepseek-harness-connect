@@ -3,6 +3,26 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Release] - 2026-12-30
+
+### Features
+
+- **ui**: Highlight unread completed background sessions in session list ([`c73ab24a`](https://github.com/zzChumo/deepseek-harness-connect/commit/c73ab24a84ffa1c1460e233e5f74994a5e5ff25e))
+- **packaging**: Terminate running DSH Connect instances before installing ([`cf9ef377`](https://github.com/zzChumo/deepseek-harness-connect/commit/cf9ef377c7088e0358a5a2e353f8c92bda75711f))
+
+### Bug Fixes
+
+- **desktop,ui**: Prevent mouse drag text selection truncation across markdown, gaps, and streaming ([`b5645861`](https://github.com/zzChumo/deepseek-harness-connect/commit/b5645861d4b64d451e89ae9c8c54475943ebccc5))
+- **desktop,notify**: Fix GNOME short-lived notification drop, sync running state, and add test alert ([`e15dcd63`](https://github.com/zzChumo/deepseek-harness-connect/commit/e15dcd6304f5bd9a2f3415c7ef378b4a4b09c50a))
+
+### Testing
+
+- **desktop**: Avoid StateFlow conflation in DesktopNotificationObserverTest reconnect check ([`33932291`](https://github.com/zzChumo/deepseek-harness-connect/commit/33932291f4f4c7b3bc7a1a1256f70b579ed9166a))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`07940215`](https://github.com/zzChumo/deepseek-harness-connect/commit/07940215d76c88ecc3c438663eaa5b4bee8709cc))
+
 ## [0.27.3-Pre_Release] - 2026-12-30
 
 ### Bug Fixes
