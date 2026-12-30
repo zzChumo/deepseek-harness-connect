@@ -20,9 +20,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.labteto.dshmobile.ui.components.MarkdownText
+import com.labteto.dshmobile.ui.components.clearSelectionOnTap
+import com.labteto.dshmobile.ui.theme.DshTheme
+import com.labteto.dshmobile.ui.theme.ThemePreference
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
@@ -444,5 +449,233 @@ class MultiTextSelectionDragTest {
         val backwardMap = createSubSelections.invoke(layout, selectionCtor.newInstance(aEnd, aStart, false)) as androidx.collection.LongObjectMap<Any>
         val fixedBackward = backwardMap.get(10L)!!
         assertTrue("Expected handlesCrossed=true when start(15) > end(4)", getHandlesCrossed.invoke(fixedBackward) as Boolean)
+
+        // Collapsed gap slots including 2 * infoList.size (after last selectable) must not throw IndexOutOfBoundsException.
+        val getStartInfo = layoutClass.getMethod("getStartInfo").apply { isAccessible = true }
+        val getEndInfo = layoutClass.getMethod("getEndInfo").apply { isAccessible = true }
+        for (slot in listOf(0, 2, 4)) {
+            val gapLayout = makeLayout(startSlot = slot, endSlot = slot, rawStart = 0, rawEnd = 0, targetIndex = 0)
+            assertEquals("COLLAPSED", crossName(gapLayout))
+            assertNotNull(getStartInfo.invoke(gapLayout))
+            assertNotNull(getEndInfo.invoke(gapLayout))
+        }
+
+        // Multi-selectable createSubSelections populates all selectables between anchors even if handlesCrossed is stale.
+        val ids3 = mutableLongIntMapOf().apply {
+            set(10L, 0)
+            set(20L, 1)
+            set(30L, 2)
+        }
+        val i0 = infoCtor.newInstance(10L, 1, 2, 2, 0, textLayout)
+        val i1 = infoCtor.newInstance(20L, 3, 0, textLayout.layoutInput.text.length, 0, textLayout)
+        val i2 = infoCtor.newInstance(30L, 5, 0, 8, 0, textLayout)
+        val threeLayout = ctor.newInstance(ids3, listOf(i0, i1, i2), 1, 5, false, null)
+        val anchor0 = anchorCtor.newInstance(ResolvedTextDirection.Ltr, 2, 10L)
+        val anchor2 = anchorCtor.newInstance(ResolvedTextDirection.Ltr, 8, 30L)
+        @Suppress("UNCHECKED_CAST")
+        val subMap = createSubSelections.invoke(
+            threeLayout,
+            selectionCtor.newInstance(anchor0, anchor2, true), // intentionally inverted handlesCrossed
+        ) as androidx.collection.LongObjectMap<Any>
+        assertEquals(3, subMap.size)
+        assertNotNull("First selectable must be included", subMap.get(10L))
+        assertNotNull("Middle selectable must not be truncated", subMap.get(20L))
+        assertNotNull("Last selectable must be included", subMap.get(30L))
+    }
+
+    @Test
+    fun shortMouseDragInsideClearSelectionOnTapIsNotClearedOnRelease() {
+        val clipboard = RecordingClipboard()
+        val box = TextBox()
+        var dragEvents = 0
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(width = 400, height = 200, density = Density(2f)) {
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    Column(
+                        modifier = Modifier
+                            .clearSelectionOnTap(onMouseDragChange = { if (it) dragEvents++ })
+                            .padding(20.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = "ShortSelectionTarget",
+                                style = TextStyle(fontSize = 14.sp),
+                                modifier = Modifier.onGloballyPositioned { box.bounds = it.boundsInRoot() },
+                                onTextLayout = { box.layout = it },
+                            )
+                        }
+                    }
+                }
+            }
+            try {
+                scene.render(0L)
+                // Drag 14px (< 18dp = 36px touchSlop at 2x density) across a couple of characters.
+                val start = Offset(box.bounds.left + 8f, box.bounds.center.y)
+                val end = Offset(box.bounds.left + 22f, box.bounds.center.y)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Press,
+                    position = start,
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    buttons = PointerButtons(isPrimaryPressed = true),
+                    timeMillis = 10L,
+                )
+                scene.render(10_000_000L)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Move,
+                    position = end,
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    buttons = PointerButtons(isPrimaryPressed = true),
+                    timeMillis = 40L,
+                )
+                scene.render(40_000_000L)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Release,
+                    position = end,
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    buttons = PointerButtons(isPrimaryPressed = false),
+                    timeMillis = 80L,
+                )
+                scene.render(80_000_000L)
+                copySelection(scene)
+            } finally {
+                scene.close()
+            }
+        }
+        assertTrue("Expected mouse drag callback to fire", dragEvents >= 1)
+        assertNotNull("Short mouse drag selection should survive button release", clipboard.text)
+        assertTrue("Expected non-empty short drag selection, got '${clipboard.text}'", clipboard.text!!.isNotEmpty())
+    }
+
+    @Test
+    fun markdownParagraphWithInlineFilePillDoesNotTruncateDragSelection() {
+        val clipboard = RecordingClipboard()
+        var rootBounds = Rect.Zero
+        val uncaught = captureUncaught {
+            SwingUtilities.invokeAndWait {
+                val scene = ImageComposeScene(width = 500, height = 300, density = Density(1f)) {
+                    DshTheme(ThemePreference.DARK) {
+                        CompositionLocalProvider(LocalClipboard provides clipboard) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(20.dp)
+                                    .onGloballyPositioned { rootBounds = it.boundsInRoot() },
+                            ) {
+                                MarkdownText(
+                                    text = "PrefixAlpha [SessionStore.kt](sharedUi/SessionStore.kt) MiddleBeta\nTrailingGamma line end",
+                                )
+                            }
+                        }
+                    }
+                }
+                try {
+                    scene.render(0L)
+                    val start = Offset(rootBounds.left + 4f, rootBounds.top + 8f)
+                    val end = Offset(rootBounds.right - 4f, rootBounds.bottom - 4f)
+                    drag(scene, start, end)
+                    copySelection(scene)
+                } finally {
+                    scene.close()
+                }
+            }
+        }
+        assertTrue("Unexpected uncaught exception(s): $uncaught", uncaught.isEmpty())
+        assertNotNull("Expected copied text across MarkdownText with FilePill", clipboard.text)
+        val copied = clipboard.text!!
+        assertTrue("Expected copied text to keep PrefixAlpha, got '$copied'", copied.contains("PrefixAlpha"))
+        assertTrue("Expected copied text to keep MiddleBeta, got '$copied'", copied.contains("MiddleBeta"))
+        assertTrue("Expected copied text not to truncate TrailingGamma line end, got '$copied'", copied.contains("TrailingGamma line end"))
+
+        // Also verify dragging strictly AFTER the inline FilePill selects the exact text without offset drift.
+        val tailClipboard = RecordingClipboard()
+        var tailBounds = Rect.Zero
+        SwingUtilities.invokeAndWait {
+            val scene = ImageComposeScene(width = 500, height = 300, density = Density(1f)) {
+                DshTheme(ThemePreference.DARK) {
+                    CompositionLocalProvider(LocalClipboard provides tailClipboard) {
+                        Column(
+                            modifier = Modifier
+                                .padding(20.dp)
+                                .onGloballyPositioned { tailBounds = it.boundsInRoot() },
+                        ) {
+                            MarkdownText(
+                                text = "PrefixAlpha [VeryLongWorkspaceFileName.kt](sharedUi/VeryLongWorkspaceFileName.kt) MiddleBeta\nTrailingGamma line end",
+                            )
+                        }
+                    }
+                }
+            }
+            try {
+                scene.render(0L)
+                val line2Start = Offset(tailBounds.left + 2f, tailBounds.bottom - 6f)
+                val line2End = Offset(tailBounds.right - 4f, tailBounds.bottom - 6f)
+                drag(scene, line2Start, line2End)
+                copySelection(scene)
+            } finally {
+                scene.close()
+            }
+        }
+        assertEquals("TrailingGamma line end", tailClipboard.text)
+    }
+
+    @Test
+    fun dragStartingBelowLastTextAndEndingAboveFirstTextDoesNotCrashOrTruncate() {
+        val clipboard = RecordingClipboard()
+        val first = TextBox()
+        val last = TextBox()
+        val uncaught = captureUncaught {
+            SwingUtilities.invokeAndWait {
+                val scene = ImageComposeScene(width = 400, height = 300, density = Density(1f)) {
+                    CompositionLocalProvider(LocalClipboard provides clipboard) {
+                        SelectionContainer {
+                            Column(modifier = Modifier.padding(horizontal = 40.dp, vertical = 20.dp)) {
+                                Text(
+                                    text = "First block alpha",
+                                    style = TextStyle(fontSize = 14.sp),
+                                    modifier = Modifier.onGloballyPositioned { first.bounds = it.boundsInRoot() },
+                                    onTextLayout = { first.layout = it },
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "Second block beta",
+                                    style = TextStyle(fontSize = 14.sp),
+                                )
+                                Spacer(Modifier.height(14.dp))
+                                Text(
+                                    text = "Third block gamma",
+                                    style = TextStyle(fontSize = 14.sp),
+                                    // Taller than its single-line TextLayoutResult so pressing in the
+                                    // lower area hits this Text's pointerInput with y > layout.size.height
+                                    // (producing startSlot == endSlot == 2 * infoList.size).
+                                    modifier = Modifier
+                                        .height(60.dp)
+                                        .onGloballyPositioned { last.bounds = it.boundsInRoot() },
+                                    onTextLayout = { last.layout = it },
+                                )
+                            }
+                        }
+                    }
+                }
+                try {
+                    scene.render(0L)
+                    // Start in the empty lower region of the last Text (below its TextLayoutResult,
+                    // startSlot == endSlot == 2 * size == 6) and drag upward to the first Text.
+                    val belowLast = Offset(last.bounds.right - 2f, last.bounds.bottom - 6f)
+                    val aboveStart = Offset(first.bounds.left + 2f, first.bounds.center.y)
+                    drag(scene, belowLast, aboveStart)
+                    copySelection(scene)
+                } finally {
+                    scene.close()
+                }
+            }
+        }
+        assertTrue("Unexpected uncaught exception(s) starting below last Text: $uncaught", uncaught.isEmpty())
+        assertNotNull("Expected copied text after dragging from below last Text", clipboard.text)
+        val copied = clipboard.text!!
+        assertTrue("Expected First block in selection, got '$copied'", copied.contains("First block"))
+        assertTrue("Expected Second block in selection, got '$copied'", copied.contains("Second block"))
+        assertTrue("Expected Third block in selection, got '$copied'", copied.contains("Third block"))
     }
 }

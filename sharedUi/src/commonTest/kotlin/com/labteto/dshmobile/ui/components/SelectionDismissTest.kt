@@ -1,5 +1,6 @@
 package com.labteto.dshmobile.ui.components
 
+import androidx.compose.ui.input.pointer.PointerType
 import com.labteto.dshmobile.testing.assertFalse
 import com.labteto.dshmobile.testing.assertTrue
 import kotlin.test.Test
@@ -61,5 +62,32 @@ class SelectionDismissTest {
         assertFalse(isDoubleTapFollowUp(1_000_000L - farBack, 300))
         // A clock that has not moved cannot make a tap follow itself either.
         assertFalse(isDoubleTapFollowUp(-1, 300))
+    }
+
+    @Test
+    fun mouseUsesTightSlopSoShortDragSelectionsAreNotClearedAsTaps() {
+        val touchSlopPx = 36f // 18dp at 2x HiDPI
+        val mouseSlopPx = 4f  // 2dp at 2x HiDPI
+        val mouseEffectiveSlop = dismissTapSlopPx(PointerType.Mouse, touchSlopPx, mouseSlopPx)
+        val touchEffectiveSlop = dismissTapSlopPx(PointerType.Touch, touchSlopPx, mouseSlopPx)
+
+        // A 10px drag with a mouse selects characters and must not be treated as a dismiss tap.
+        assertFalse(isDismissTap(10f, 0f, 90, mouseEffectiveSlop, longPressMs))
+        // A 2px click jitter with a mouse still dismisses.
+        assertTrue(isDismissTap(2f, 0f, 90, mouseEffectiveSlop, longPressMs))
+        // Touch retains the larger touchSlop.
+        assertTrue(isDismissTap(10f, 0f, 90, touchEffectiveSlop, longPressMs))
+    }
+
+    @Test
+    fun nonPrimaryMouseClicksAndShiftClickNeverDismissSelection() {
+        // Right-click / middle-click on mouse must not clear selection.
+        assertTrue(shouldIgnoreDismissPress(PointerType.Mouse, isPrimaryPressed = false, isShiftPressed = false))
+        // Shift+Click extends an existing mouse selection and must not clear it.
+        assertTrue(shouldIgnoreDismissPress(PointerType.Mouse, isPrimaryPressed = true, isShiftPressed = true))
+        // Plain primary mouse click still dismisses.
+        assertFalse(shouldIgnoreDismissPress(PointerType.Mouse, isPrimaryPressed = true, isShiftPressed = false))
+        // Touch presses are unaffected by mouse button/modifier flags.
+        assertFalse(shouldIgnoreDismissPress(PointerType.Touch, isPrimaryPressed = false, isShiftPressed = false))
     }
 }

@@ -33,10 +33,13 @@ import java.util.NoSuchElementException;
  * <ol>
  *   <li>{@link #getCrossStatus()} derives crossing status from {@code SelectableInfo.getRawCrossStatus()}
  *       whenever {@code startSlot} and {@code endSlot} resolve to the same {@code SelectableInfo},
- *       while keeping {@link #startOrEndSlotToIndex(int, boolean)} anchored to the raw slot order.</li>
+ *       while keeping {@link #startOrEndSlotToIndex(int, boolean)} anchored to the pure slot order
+ *       and safely mapping collapsed gap slots (including {@code 2 * infoList.size()}) without
+ *       {@link IndexOutOfBoundsException}.</li>
  *   <li>{@link #createSubSelections(Selection)} defensively normalizes {@code handlesCrossed} when
- *       both anchors belong to the same {@code selectableId} and the flag disagrees with the anchor
- *       offsets.</li>
+ *       anchor ordering disagrees with the flag, and builds multi-widget sub-selections directly
+ *       from the anchor selectable indices so sub-selections cannot be truncated or misaligned with
+ *       {@link SelectionAdjustment} outputs.</li>
  * </ol>
  */
 final class MultiSelectionLayout implements SelectionLayout {
@@ -103,17 +106,18 @@ final class MultiSelectionLayout implements SelectionLayout {
     }
 
     /**
-     * Original slot-based crossing status used strictly for {@link #startOrEndSlotToIndex(int, boolean)}
-     * so slot-to-info mapping stays identical to upstream Compose.
+     * Pure slot-based crossing status (matching current AOSP {@code SelectionLayout.kt}): equal
+     * slots are always {@link CrossStatus#COLLAPSED} without indexing {@code infoList[startSlot / 2]},
+     * which would throw {@link IndexOutOfBoundsException} when both slots equal {@code 2 * size}.
      */
-    private CrossStatus rawSlotCrossStatus() {
+    private CrossStatus slotCrossStatus() {
         if (startSlot < endSlot) {
             return CrossStatus.NOT_CROSSED;
         }
         if (startSlot > endSlot) {
             return CrossStatus.CROSSED;
         }
-        return infoList.get(startSlot / 2).getRawCrossStatus();
+        return CrossStatus.COLLAPSED;
     }
 
     @Override
@@ -123,7 +127,7 @@ final class MultiSelectionLayout implements SelectionLayout {
         if (startIndex == endIndex) {
             return infoList.get(startIndex).getRawCrossStatus();
         }
-        return rawSlotCrossStatus();
+        return slotCrossStatus();
     }
 
     @Override
@@ -191,7 +195,9 @@ final class MultiSelectionLayout implements SelectionLayout {
 
     @Override
     public LongObjectMap<Selection> createSubSelections(Selection selection) {
-        if (selection.getStart().getSelectableId() == selection.getEnd().getSelectableId()) {
+        long startId = selection.getStart().getSelectableId();
+        long endId = selection.getEnd().getSelectableId();
+        if (startId == endId) {
             int startOffset = selection.getStart().getOffset();
             int endOffset = selection.getEnd().getOffset();
             boolean crossed = selection.getHandlesCrossed();
@@ -206,32 +212,34 @@ final class MultiSelectionLayout implements SelectionLayout {
             );
         }
 
+        int startIndex = getInfoListIndexBySelectableId(startId);
+        int endIndex = getInfoListIndexBySelectableId(endId);
+        boolean trulyCrossed = startIndex > endIndex;
+        Selection normalizedSelection = selection.getHandlesCrossed() == trulyCrossed
+                ? selection
+                : new Selection(selection.getStart(), selection.getEnd(), trulyCrossed);
+
+        int firstIndex = trulyCrossed ? endIndex : startIndex;
+        int lastIndex = trulyCrossed ? startIndex : endIndex;
+        Selection.AnchorInfo firstAnchor = trulyCrossed
+                ? normalizedSelection.getEnd()
+                : normalizedSelection.getStart();
+        Selection.AnchorInfo lastAnchor = trulyCrossed
+                ? normalizedSelection.getStart()
+                : normalizedSelection.getEnd();
+
         MutableLongObjectMap<Selection> subSelections = LongObjectMapKt.mutableLongObjectMapOf();
-        Selection.AnchorInfo firstAnchor = selection.getHandlesCrossed()
-                ? selection.getEnd()
-                : selection.getStart();
-        SelectableInfo firstInfo = getFirstInfo();
-        createAndPutSubSelection(
-                subSelections,
-                selection,
-                firstInfo,
-                firstAnchor.getOffset(),
-                firstInfo.getTextLength()
-        );
-        forEachMiddleInfo(info -> {
-            createAndPutSubSelection(subSelections, selection, info, 0, info.getTextLength());
-            return Unit.INSTANCE;
-        });
-        Selection.AnchorInfo lastAnchor = selection.getHandlesCrossed()
-                ? selection.getStart()
-                : selection.getEnd();
-        createAndPutSubSelection(
-                subSelections,
-                selection,
-                getLastInfo(),
-                0,
-                lastAnchor.getOffset()
-        );
+        for (int i = firstIndex; i <= lastIndex; i++) {
+            SelectableInfo info = infoList.get(i);
+            int textLength = info.getTextLength();
+            int minOffset = (i == firstIndex)
+                    ? Math.max(0, Math.min(firstAnchor.getOffset(), textLength))
+                    : 0;
+            int maxOffset = (i == lastIndex)
+                    ? Math.max(0, Math.min(lastAnchor.getOffset(), textLength))
+                    : textLength;
+            createAndPutSubSelection(subSelections, normalizedSelection, info, minOffset, maxOffset);
+        }
         return subSelections;
     }
 
@@ -272,16 +280,23 @@ final class MultiSelectionLayout implements SelectionLayout {
     }
 
     private int startOrEndSlotToIndex(int slot, boolean isStartSlot) {
-        switch (rawSlotCrossStatus()) {
+        int index;
+        switch (slotCrossStatus()) {
             case COLLAPSED:
-                return slotToIndex(slot, true);
+                // Map collapsed gap slots to the preceding selectable (matching AOSP), keeping
+                // slot 0 at index 0 and slot 2*size at index size-1.
+                index = slotToIndex(slot, slot == 0);
+                break;
             case NOT_CROSSED:
-                return slotToIndex(slot, isStartSlot);
+                index = slotToIndex(slot, isStartSlot);
+                break;
             case CROSSED:
-                return slotToIndex(slot, !isStartSlot);
+                index = slotToIndex(slot, !isStartSlot);
+                break;
             default:
                 throw new NoWhenBranchMatchedException();
         }
+        return Math.max(0, Math.min(infoList.size() - 1, index));
     }
 
     private int slotToIndex(int slot, boolean isMinimumSlot) {

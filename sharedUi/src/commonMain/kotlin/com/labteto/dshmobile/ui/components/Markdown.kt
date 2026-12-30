@@ -146,7 +146,11 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, streamingCaret: Bo
                                         3 -> DsType.mdH3
                                         else -> DsType.mdH4
                                     }
-                                    InlineMarkdown(block.text, style.copy(color = colors.labelPrimary), Modifier.padding(top = 10.dp))
+                                    InlineMarkdown(
+                                        block.text,
+                                        style.copy(color = colors.labelPrimary),
+                                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                                    )
                                 }
                                 // A paragraph's line breaks are kept, as the web client keeps them: a model that
                                 // lists one file per line meant one file per line, and joining with a space made
@@ -413,8 +417,9 @@ private fun InlineMarkdown(text: String, style: TextStyle, modifier: Modifier = 
     val pillStyle = remember(style) { style.copy(fontFamily = DsType.codeFont, fontSize = style.fontSize * 0.9f) }
     val inlineContent = remember(result, pillStyle, density, maxPillWidth) {
         val lineHeight = style.lineHeight.takeIf { it.isSp }?.let { it.value } ?: (style.fontSize.value * 1.5f)
+        val labels = result.getStringAnnotations("path-label", 0, result.length)
         result.getStringAnnotations("path", 0, result.length).withIndex().associate { (index, ann) ->
-            val label = result.text.substring(ann.start, ann.end)
+            val label = labels.getOrNull(index)?.item ?: ann.item
             val width = with(density) {
                 // 1dp of slack so rounding through sp never ellipsizes a label that fits.
                 val natural = measurer.measure(label, pillStyle).size.width + (13 + 4 + 16 + 1).dp.roundToPx()
@@ -466,8 +471,17 @@ private fun buildInlineContent(
                     // A path into the session's workspace is an artifact, not a web link: it is
                     // drawn as a pill (see [InlineMarkdown]'s inlineContent) so it reads as a file
                     // you can open, and never as a blue word that may go anywhere.
+                    //
+                    // Keep inline-content alternateText to a single UTF-16 code unit (the default
+                    // "\uFFFD"): Skiko's SkiaParagraph replaces each placeholder range with one
+                    // Skia code unit without translating offsets back in getOffsetForPosition or
+                    // getPathForRange, so multi-char alternateText shifts every following offset
+                    // left by `label.length - 1` and truncates drag selection at the paragraph tail.
+                    val label = segment.text.ifBlank { path }
                     builder.pushStringAnnotation("path", path)
-                    builder.appendInlineContent(filePillId(pills++), segment.text.ifBlank { path })
+                    builder.pushStringAnnotation("path-label", label)
+                    builder.appendInlineContent(filePillId(pills++))
+                    builder.pop()
                     builder.pop()
                 } else {
                     val link = LinkAnnotation.Clickable(
@@ -528,29 +542,34 @@ private fun FilePill(path: String, label: String, style: TextStyle) {
     val folder = isFolderReference(path)
     val openFile = LocalFileOpener.current
     val openFolder = LocalFolderOpener.current
-    Row(
-        Modifier
-            .clip(DsShapes.chip)
-            .background(colors.inlineCode)
-            .border(1.dp, colors.borderL1, DsShapes.chip)
-            .clickable(role = Role.Button) { openWorkspaceReference(path, openFile, openFolder) }
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            if (folder) FeatherIcons.Folder else FeatherIcons.FileText,
-            null,
-            Modifier.size(13.dp),
-            tint = if (folder) colors.accent else colors.labelSecondary,
-        )
-        Text(
-            label,
-            style = style.copy(fontFamily = DsType.codeFont, fontSize = style.fontSize * 0.9f, color = colors.labelPrimary),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+    // The enclosing InlineMarkdown text already carries `label` as the inline-content alternateText
+    // for selection/copy. Disabling selection here prevents this inner Text from registering as an
+    // overlapping Selectable inside the paragraph's bounding box and truncating multi-line drags.
+    DisableSelection {
+        Row(
+            Modifier
+                .clip(DsShapes.chip)
+                .background(colors.inlineCode)
+                .border(1.dp, colors.borderL1, DsShapes.chip)
+                .clickable(role = Role.Button) { openWorkspaceReference(path, openFile, openFolder) }
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                if (folder) FeatherIcons.Folder else FeatherIcons.FileText,
+                null,
+                Modifier.size(13.dp),
+                tint = if (folder) colors.accent else colors.labelSecondary,
+            )
+            Text(
+                label,
+                style = style.copy(fontFamily = DsType.codeFont, fontSize = style.fontSize * 0.9f, color = colors.labelPrimary),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
