@@ -216,7 +216,7 @@
 
         <a id="home" name="home"></a>
         <div onpointerdown="ripplet(arguments[0])" class="headinfo">
-            <div class="badge">Latest · 0.27.2-Release-Fix</div>
+            <div class="badge">Latest · 0.27.3-Release</div>
             <h1>DSH Connect</h1>
             <p class="sub">远程管理局域网或其他内网下的 DeepSeek Harness，亦可一键本地部署。<br>Windows 与 Linux 原生窗口、离线语音输入、内置终端与文件预览。</p>
         </div>
@@ -228,14 +228,16 @@
         <br>
         <br>
         <div class="side-title">
-            <h2>0.27.2-Release-Fix</h2>
+            <h2>0.27.3-Release</h2>
         </div>
         <div class="rel">
             <span class="tag">Latest</span>
             <ul>
-                <li>Fixed desktop crash (<code>IllegalArgumentException: Directionality #19..#22 is not defined</code>) when clicking or selecting <code>@mention</code> chips or other text wrapped in Unicode Bidi Isolate controls (<code>U+2066</code>–<code>U+2069</code>): added a JVM override for <code>androidx.compose.ui.text.CharHelpers_jvmKt</code> backed directly by <code>Character.getDirectionality(int)</code>, prioritized <code>desktop.jar</code> on the runtime classpath across Linux (<code>deb</code> / <code>AppImage</code>) and Windows (<code>app.jar</code>) launchers, and added regression tests in <code>CharHelpersBidiIsolateTest</code>.</li>
-                <li>Fixed stacked duplicate crash dialogs and uncopyable stack traces: <code>Main.kt</code> now installs a custom <code>LocalWindowExceptionHandlerFactory</code> routing Compose window exceptions directly to <code>DesktopRuntime.reportCrash()</code> before exiting, and the crash dialog now uses a single re-entrancy-guarded modal <code>JDialog</code> with a scrollable selectable trace, the <code>crash.log</code> path, and a <strong>Copy</strong> button.</li>
-                <li>Maintenance &amp; tests: deduplicated and simplified desktop X11/HiDPI/resize/download/browser/connection helpers (<code>18723ba1</code>), and stabilized <code>SessionRunningStateTest</code> reconnect timing on constrained CI runners by awaiting generation-1 baseline completion and event subscriber readiness before reconnecting (<code>412685a3</code>).</li>
+                <li>Enabled native desktop notifications for turn completions, goal updates, and approval/question requests on Windows (AWT <code>SystemTray</code>) and Linux (<code>notify-send</code> → <code>gdbus</code> → <code>SystemTray</code>, with Pango markup escaping and a workaround for GNOME Shell #9334 short-lived sender dismissal), including <code>SessionIdle</code>/<code>TurnComplete</code> race deduplication, running-state sync across launch/reconnect, a "Send test notification" entry in Settings, and hiding the mobile-only background service toggle on desktop.</li>
+                <li>Added an unread <code>Completed</code> session list indicator (<code>#00CCAA</code> in dark mode, <code>#008F78</code> in light mode, Ink blue under the Teal accent) with localized "Completed" status and automatic workspace-fold expansion when a background session finishes, resetting to quiet once opened.</li>
+                <li>Fixed desktop mouse drag-selection truncation and crashes across Markdown paragraphs with inline file pills (<code>SkiaParagraph</code> single-unit placeholder offset alignment and <code>DisableSelection</code> on file pills/wrap toggles), <code>MultiSelectionLayout</code> edge/gap slots and miss-crossed sub-selections, HiDPI short mouse drags/right-clicks/Shift+Click in <code>clearSelectionOnTap</code>, and live streaming transcript updates while dragging.</li>
+                <li>Updated both the Windows NSIS installer and Linux <code>.deb</code> (<code>DEBIAN/preinst</code>) to gracefully stop (and force-terminate if needed) running DSH Connect instances before installing or upgrading, without touching unrelated Java processes.</li>
+                <li>Unified shared Remote and Settings UI with a "Manage plugins" shortcut in the Remote panel, replaced Android-specific copy with platform-neutral system/device wording across all 11 locales, narrowed the desktop sidebar resize handle to <code>10dp</code> (disabling pane-body drag), extended card option row hover/hit areas across horizontal margins, ensured session list rows refresh before conversation rebuild on <code>session/follow</code> snapshots, and fixed CI coroutine teardown and async test flakiness.</li>
             </ul>
         </div>
 
@@ -269,11 +271,11 @@
         <p class="muted">Latest构建，遇到问题可向我们提出 <a href="https://github.com/zzChumo/deepseek-harness-connect/issues">Issues</a>。</p>
         <div>
             <p class="z">
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-Setup-0.27.2-Release-Fix.exe')"><strong>Windows x86_64 .exe</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-Setup-0.27.3-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-0.27.2-Release-Fix-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-0.27.3-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.2-Release-Fix/DSH-Connect-0.27.2-Release-Fix-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-0.27.3-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
             </p>
         </div>
         <p class="muted">需要旧版本与预发布构建？<a href="https://github.com/zzChumo/deepseek-harness-connect/releases">全部版本</a></p>
