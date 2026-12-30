@@ -46,7 +46,6 @@ data class AvailableUpdate(
 )
 
 internal const val MAX_NOTES_CHARS = 6_000
-private const val DEV_VERSION = "0.0.0-dev"
 
 /** Release notes as the dialog shows them: trimmed, empty as null, and cut at [MAX_NOTES_CHARS]. */
 internal fun trimNotes(body: String?): String? {
@@ -130,6 +129,12 @@ class UpdateChecker @Inject constructor(
     /** Manual check from Settings → About. Runs immediately regardless of auto-check/dismiss state. */
     suspend fun checkNow(currentVersion: String): CheckOutcome = check(currentVersion, ignoreDismissed = true)
 
+    /**
+     * Daily background check driven by [BackgroundUpdateCheck]: respects dismissed releases without
+     * touching the foreground [AUTO_CHECK_INTERVAL_MS] rate limit.
+     */
+    suspend fun checkInBackground(currentVersion: String): CheckOutcome = check(currentVersion, ignoreDismissed = false)
+
     private suspend fun check(currentVersion: String, ignoreDismissed: Boolean): CheckOutcome {
         val feed = feeds.current()
         val release = fetchLatest(feed) ?: return CheckOutcome.Unreachable
@@ -194,5 +199,6 @@ class UpdateChecker @Inject constructor(
 
     internal companion object {
         const val AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
+        const val DEV_VERSION = "0.0.0-dev"
     }
 }

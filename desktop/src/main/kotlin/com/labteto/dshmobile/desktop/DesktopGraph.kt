@@ -56,6 +56,7 @@ object DesktopGraph {
     fun preferencesStore(): DataStore<Preferences> = dataStore
 
     fun <T : Any> get(type: Class<T>): T {
+        boundImplementation(type)?.let { impl -> return type.cast(get(impl)) }
         singletons[type]?.let { return type.cast(it) }
         return synchronized(graphLock) {
             singletons[type]?.let { return@synchronized type.cast(it) }
@@ -84,9 +85,10 @@ object DesktopGraph {
     }
 
     private fun instantiate(type: Class<*>): Any {
-        val constructor = type.declaredConstructors
-            .filter { !it.isSynthetic }
-            .maxByOrNull { it.parameterCount }
+        val constructors = type.declaredConstructors.filter { !it.isSynthetic }
+        val constructor = constructors.firstOrNull { ctor ->
+            ctor.annotations.any { it.annotationClass.qualifiedName == "javax.inject.Inject" }
+        } ?: constructors.maxByOrNull { it.parameterCount }
             ?: type.getDeclaredConstructor()
         constructor.isAccessible = true
         val arguments = constructor.parameterTypes.mapIndexed { index, parameterType ->
@@ -106,10 +108,16 @@ object DesktopGraph {
         type == OkHttpClient::class.java -> okHttpClient
         type == Json::class.java -> json
         type == com.labteto.dshmobile.data.StorePlatform::class.java -> com.labteto.dshmobile.di.AndroidStorePlatform(context)
-        type == com.labteto.dshmobile.connection.HarnessConnection::class.java -> get(com.labteto.dshmobile.connection.ConnectionManager::class.java)
-        type == com.labteto.dshmobile.data.LastSessionStore::class.java -> get(com.labteto.dshmobile.connection.HostsStore::class.java)
-        type == com.labteto.dshmobile.ui.screens.connect.BuiltInHarness::class.java -> get(com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java)
-        type == com.labteto.dshmobile.update.UpdateFeedSource::class.java -> get(com.labteto.dshmobile.update.DefaultUpdateFeedSource::class.java)
         else -> get(type)
+    }
+
+    private fun boundImplementation(type: Class<*>): Class<*>? = when (type) {
+        com.labteto.dshmobile.connection.HarnessConnection::class.java -> com.labteto.dshmobile.connection.ConnectionManager::class.java
+        com.labteto.dshmobile.data.LastSessionStore::class.java -> com.labteto.dshmobile.connection.HostsStore::class.java
+        com.labteto.dshmobile.ui.screens.connect.BuiltInHarness::class.java -> com.labteto.dshmobile.runtime.BuiltInHarnessHost::class.java
+        com.labteto.dshmobile.update.UpdateFeedSource::class.java -> com.labteto.dshmobile.update.DefaultUpdateFeedSource::class.java
+        com.labteto.dshmobile.update.UpdaterPrefs::class.java -> com.labteto.dshmobile.update.DesktopUpdaterPrefs::class.java
+        com.labteto.dshmobile.distribution.BackgroundChecks::class.java -> com.labteto.dshmobile.update.BackgroundUpdateCheck::class.java
+        else -> null
     }
 }

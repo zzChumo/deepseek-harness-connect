@@ -207,6 +207,7 @@ class DshNotifications @Inject constructor(
                 title = context.getString(R.string.notif_update_title, version),
                 text = context.getString(R.string.notif_update_text),
                 sessionId = null,
+                actionLabel = context.getString(R.string.notif_open),
             ),
         )
     }

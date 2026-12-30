@@ -105,6 +105,9 @@ fun main() {
         runCatching { DesktopGraph.get(com.labteto.dshmobile.notify.NotificationObserver::class.java).start() }
             .onFailure { DesktopRuntime.logEvent("NotificationObserver start failed: ${it.javaClass.simpleName}: ${it.message}") }
             .onSuccess { DesktopRuntime.logEvent("NotificationObserver started") }
+        runCatching { DesktopGraph.get(com.labteto.dshmobile.update.DesktopBackgroundUpdateScheduler::class.java).start() }
+            .onFailure { DesktopRuntime.logEvent("DesktopBackgroundUpdateScheduler start failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .onSuccess { DesktopRuntime.logEvent("DesktopBackgroundUpdateScheduler started") }
         val windowState = rememberWindowState(size = initialWindowSize())
         val closing = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         val windowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
@@ -112,6 +115,9 @@ fun main() {
             if (closing.compareAndSet(false, true)) {
                 runCatching { windowRef.get()?.isVisible = false }
                 Thread({
+                    runCatching {
+                        DesktopGraph.getIfCreated(com.labteto.dshmobile.update.DesktopBackgroundUpdateScheduler::class.java)?.stop()
+                    }
                     runCatching {
                         DesktopGraph.getIfCreated(com.labteto.dshmobile.notify.DshNotifications::class.java)?.dispose()
                     }
