@@ -331,26 +331,28 @@ fun WrapToggle(
 ) {
     val colors = DsTheme.colors
     val haptics = rememberDsHaptics()
-    Row(
-        modifier = modifier
-            .heightIn(min = minHeight)
-            .clip(DsShapes.pill)
-            .toggleable(value = state.wrapped, role = Role.Switch) {
-                haptics.tap()
-                state.toggle()
+    DisableSelection {
+        Row(
+            modifier = modifier
+                .heightIn(min = minHeight)
+                .clip(DsShapes.pill)
+                .toggleable(value = state.wrapped, role = Role.Switch) {
+                    haptics.tap()
+                    state.toggle()
+                }
+                .padding(horizontal = DsSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
+        ) {
+            Text(
+                stringResource(Res.string.code_wrap),
+                style = DsType.xsmall12Strong,
+                color = colors.accent,
+            )
+            // The state is a shape, not only a colour: the check is there or it is not.
+            Box(Modifier.size(14.dp)) {
+                if (state.wrapped) Icon(DsIcons.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
             }
-            .padding(horizontal = DsSpacing.small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
-    ) {
-        Text(
-            stringResource(Res.string.code_wrap),
-            style = DsType.xsmall12Strong,
-            color = colors.accent,
-        )
-        // The state is a shape, not only a colour: the check is there or it is not.
-        Box(Modifier.size(14.dp)) {
-            if (state.wrapped) Icon(DsIcons.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(14.dp))
         }
     }
 }

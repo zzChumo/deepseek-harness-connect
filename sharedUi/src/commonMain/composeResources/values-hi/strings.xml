@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · टूल %2$s</string>
     <string name="chat_stats_tokens">%1$s इनपुट · %2$s आउटपुट</string>
+    <string name="chat_status_completed">पूरा हुआ</string>
     <string name="chat_status_idle">निष्क्रिय</string>
     <string name="chat_status_running">काम चल रहा है</string>
     <string name="chat_stopped">रोका गया</string>
@@ -286,11 +287,11 @@
     <string name="common_retry">फिर से कोशिश करें</string>
     <string name="common_save">सहेजें</string>
     <string name="common_search">खोजें</string>
-    <string name="connect_auto_lan">Wi-Fi पर मिले harness से अपने आप कनेक्ट करें</string>
-    <string name="connect_auto_last">पिछली बार वाले harness से फिर कनेक्ट करें</string>
-    <string name="connect_auto_loopback">इस डिवाइस के harness से अपने आप कनेक्ट करें</string>
+    <string name="connect_auto_lan">Wi-Fi पर मिले Harness से अपने आप कनेक्ट करें</string>
+    <string name="connect_auto_last">पिछली बार वाले Harness से फिर कनेक्ट करें</string>
+    <string name="connect_auto_loopback">इस डिवाइस के Harness से अपने आप कनेक्ट करें</string>
     <string name="connect_auto_relay">Wi-Fi पर पेयर किए गए रिले से अपने आप कनेक्ट करें</string>
-    <string name="connect_auto_start_loopback">ऐप खुलने पर Termux में harness शुरू करें</string>
+    <string name="connect_auto_start_loopback">ऐप खुलने पर Termux में Harness शुरू करें</string>
     <string name="connect_auto_start_loopback_hint">सिर्फ़ तब जब वह पहले से चल न रहा हो, और सिर्फ़ Termux कमांड की अनुमति मिलने के बाद।</string>
     <string name="connect_auto_title">ऑटो-कनेक्ट</string>
     <string name="connect_button">कनेक्ट करें</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s ने कनेक्शन नहीं लिया। LAN मोड चालू न हो तो harness सिर्फ़ उसी कंप्यूटर से जुड़ता है। LAN मोड चालू करें और harness दोबारा शुरू करें। पोर्ट बदला हो तो वह भी मिलाकर देखें।</string>
     <string name="connect_fail_relay_session">%1$s पर मौजूद रिले ने इस डिवाइस को मान लिया, पर उसके पीछे के harness ने रिले का साइन-इन नहीं माना। दोबारा पेयर करने से कुछ नहीं बदलेगा। उस कंप्यूटर पर dsh-relay अपडेट करें और dsh web फिर शुरू करें।</string>
     <string name="connect_fail_relay_session_title">harness ने रिले को नहीं माना</string>
-    <string name="connect_fail_streams">%1$s ने जवाब दिया, पर इसकी इवेंट स्ट्रीम नहीं खुली। इस फ़ोन का VPN या प्राइवेट DNS प्रॉक्सी WebSocket कनेक्शन रोक सकता है। उसे बंद करके फिर कोशिश करें। कभी-कभी Android ऐप खुलते ही उसे फ़्रीज़ कर देता है। तब ऐप को फ़ोर्स स्टॉप करके फिर कोशिश करें।</string>
+    <string name="connect_fail_streams">%1$s ने जवाब दिया, पर इसकी इवेंट स्ट्रीम नहीं खुली। इस फ़ोन का VPN या प्राइवेट DNS प्रॉक्सी WebSocket कनेक्शन रोक सकता है। उसे बंद करके फिर कोशिश करें। कभी-कभी सिस्टम ऐप खुलते ही उसे फ़्रीज़ कर देता है। तब ऐप को फ़ोर्स स्टॉप करके फिर कोशिश करें।</string>
     <string name="connect_fail_subnet">%1$s इस फ़ोन के नेटवर्क पर नहीं है। फ़ोन अभी %2$s पर है। दोनों डिवाइस एक ही राउटर से जोड़ें। गेस्ट Wi-Fi आमतौर पर अलग रहता है, और नेटवर्क स्कैन सिर्फ़ %2$s में खोजता है।</string>
     <string name="connect_fail_timeout">%1$s पर कोई जवाब नहीं मिला। अक्सर कंप्यूटर का फ़ायरवॉल पोर्ट %2$d पर आने वाले कनेक्शन रोक देता है। उसे अनुमति दें और फिर कोशिश करें। कुछ राउटर Wi-Fi डिवाइस को तार से जुड़े डिवाइस तक पहुँचने भी नहीं देते।</string>
     <string name="connect_fail_tls">%1$s ने जवाब दिया, पर सुरक्षित (HTTPS) कनेक्शन नहीं बन सका। अगर आपका प्रॉक्सी लोकल सर्टिफिकेट अथॉरिटी इस्तेमाल करता है, तो उसका CA सर्टिफिकेट इस फ़ोन पर इंस्टॉल करें। अगर यह पता HTTPS पर चलता ही नहीं, तो https:// हटाकर कनेक्ट करें।</string>
@@ -614,7 +615,7 @@
     <string name="scan_hint">कैमरे को रिले के पेयरिंग पेज पर दिख रहे कोड की ओर करें</string>
     <string name="scan_type_instead">इसके बजाय कोड टाइप करें</string>
     <string name="settings_connection_disconnect">डिस्कनेक्ट करें</string>
-    <string name="settings_connection_disconnect_confirm">harness से डिस्कनेक्ट करें?</string>
+    <string name="settings_connection_disconnect_confirm">Harness से डिस्कनेक्ट करें?</string>
     <string name="settings_connection_disconnect_message">आप कनेक्शन स्क्रीन पर लौट जाएँगे।</string>
     <string name="settings_title">सेटिंग्स</string>
     <string name="subagent_command_denied">सहायक एजेंट आपसे पूछ नहीं सकता, इसलिए यह कमांड नहीं चली।</string>

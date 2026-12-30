@@ -64,6 +64,7 @@ import com.labteto.dshmobile.models.canSignIn
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.labteto.dshmobile.ui.components.DsIcons
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.screens.connect.ConnectButtonVariant
@@ -390,12 +391,12 @@ fun ModelsSettingsRow(viewModel: ModelSetupViewModel = hiltViewModel()) {
     LaunchedEffect(Unit) { monitor.refreshConnected() }
     Row(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = DsSpacing.touchTarget)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                monitor.open(ModelsRequest.Connected)
+            .cardOptionRow {
+                heightIn(min = DsSpacing.touchTarget)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        monitor.open(ModelsRequest.Connected)
+                    }
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,9 +1,12 @@
 package com.labteto.dshmobile.ui.screens.main
 
+import androidx.compose.ui.graphics.Color
 import com.labteto.dshmobile.data.SessionRow
 import com.labteto.dshmobile.testing.assertEquals
 import com.labteto.dshmobile.testing.assertFalse
 import com.labteto.dshmobile.testing.assertTrue
+import com.labteto.dshmobile.ui.theme.AccentPalette
+import com.labteto.dshmobile.ui.theme.ThemeCustomization
 import kotlin.test.Test
 
 /**
@@ -13,7 +16,11 @@ import kotlin.test.Test
  */
 class SessionRowLeadTest {
 
-    private fun session(running: Boolean = false, pending: String? = null) = SessionRow(
+    private fun session(
+        running: Boolean = false,
+        pending: String? = null,
+        unreadCompleted: Boolean = false,
+    ) = SessionRow(
         sessionId = "s",
         title = "s",
         running = running,
@@ -24,6 +31,7 @@ class SessionRowLeadTest {
         agentPreset = null,
         updatedAt = 0L,
         pendingInteraction = pending,
+        unreadCompleted = unreadCompleted,
     )
 
     @Test
@@ -56,6 +64,31 @@ class SessionRowLeadTest {
     fun `an archived row never shows the mascot`() {
         assertFalse(rowShowsMascot(session(running = true), archived = true))
         assertFalse(rowShowsMascot(session(pending = "question"), archived = true))
+        assertFalse(rowShowsMascot(session(unreadCompleted = true), archived = true))
         assertEquals(RowLead.Quiet, rowLeadOf(session(), archived = true))
+        assertEquals(RowLead.Quiet, rowLeadOf(session(unreadCompleted = true), archived = true))
+    }
+
+    @Test
+    fun `an unread completed session shows Completed below Running and NeedsYou`() {
+        assertTrue(rowShowsMascot(session(unreadCompleted = true)))
+        assertEquals(RowLead.Completed, rowLeadOf(session(unreadCompleted = true)))
+        assertEquals(RowLead.Running, rowLeadOf(session(running = true, unreadCompleted = true)))
+        assertEquals(RowLead.NeedsYou, rowLeadOf(session(pending = "approval", unreadCompleted = true)))
+    }
+
+    @Test
+    fun `completed lead uses 00CCAA on dark, darkened tint on light, and Ink blue when accent is Teal`() {
+        val defaultAppearance = ThemeCustomization(accent = AccentPalette.Ink)
+        assertEquals(Color(0xFF00CCAA), completedLeadColor(defaultAppearance, dark = true))
+        assertEquals(CompletedLeadLight, completedLeadColor(defaultAppearance, dark = false))
+
+        val tealAppearance = ThemeCustomization(accent = AccentPalette.Teal)
+        assertEquals(AccentPalette.Ink.dark, completedLeadColor(tealAppearance, dark = true))
+        assertEquals(AccentPalette.Ink.light, completedLeadColor(tealAppearance, dark = false))
+
+        // A custom accent overrides the preset key, so it keeps the teal-mint completion tint.
+        val customAppearance = ThemeCustomization(accent = AccentPalette.Teal, customAccent = Color(0xFFFF6600))
+        assertEquals(Color(0xFF00CCAA), completedLeadColor(customAppearance, dark = true))
     }
 }

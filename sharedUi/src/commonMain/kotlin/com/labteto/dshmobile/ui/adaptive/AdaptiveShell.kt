@@ -1,6 +1,9 @@
 package com.labteto.dshmobile.ui.adaptive
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.key
@@ -41,6 +45,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.shared.resources.Res
@@ -291,7 +296,7 @@ fun AdaptiveShell(
                         .fillMaxHeight()
                         // The list is the first pane, so it pads the start edge of the window and leaves the end.
                         .consumeWindowInsets(sides.only(WindowInsetsSides.End))
-                        .listPanelDrag(resizeListEnabled && plan.listCanCollapse, direction, ::startDrag, ::moveDrag, ::finishDrag,
+                        .listPanelDrag(resizeListEnabled && plan.listCanCollapse && platformDockedListBodyDragEnabled, direction, ::startDrag, ::moveDrag, ::finishDrag,
                             { cancelDrag() }),
                 ) { listSlot(true) } }
                 if (plan.listGap > 0.dp) {
@@ -309,7 +314,7 @@ fun AdaptiveShell(
                     .weight(1f)
                     .fillMaxHeight()
                     .consumeWindowInsets(chatInsets)
-                    .listPanelDrag(resizeListEnabled && plan.listCanCollapse && (showList || allowListReveal), direction, ::startDrag, ::moveDrag,
+                    .listPanelDrag(resizeListEnabled && plan.listCanCollapse && (showList || allowListReveal) && platformDockedListBodyDragEnabled, direction, ::startDrag, ::moveDrag,
                         ::finishDrag, { cancelDrag() }),
             ) {
                 chatSlot()
@@ -340,14 +345,28 @@ fun AdaptiveShell(
         if (resizeListEnabled && showList && plan.listCanCollapse) {
             val increaseWidthDescription = stringResource(Res.string.chatlist_width_increase)
             val decreaseWidthDescription = stringResource(Res.string.chatlist_width_decrease)
+            val handleWidth = platformDockedListResizeHandleWidth
+            val handleInteraction = remember { MutableInteractionSource() }
+            val handleHovered by handleInteraction.collectIsHoveredAsState()
+            val handleDragging = dragged != null && !openingDrag
+            val handleActive = handleHovered || handleDragging
+            val handleHighlightColor by animateColorAsState(
+                targetValue = when {
+                    handleDragging -> colors.accent.copy(alpha = 0.85f)
+                    handleActive -> colors.accent.copy(alpha = 0.5f)
+                    else -> Color.Transparent
+                },
+                label = "list-resize-handle-highlight",
+            )
             Box(
                 Modifier
                     .align(Alignment.CenterStart)
-                    .offset(x = visibleWidth - 12.dp)
-                    .width(24.dp)
+                    .offset(x = visibleWidth - handleWidth / 2)
+                    .width(handleWidth)
                     .fillMaxHeight()
                     .testTag("list-resize-handle")
                     .horizontalResizeCursor()
+                    .hoverable(handleInteraction)
                     .semantics {
                         customActions = listOf(
                             CustomAccessibilityAction(increaseWidthDescription) {
@@ -360,7 +379,17 @@ fun AdaptiveShell(
                     }
                     .listPanelDrag(true, direction, ::startDrag, ::moveDrag, ::finishDrag,
                         { cancelDrag() }),
-            )
+            ) {
+                if (handleHighlightColor.alpha > 0f) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(handleHighlightColor),
+                    )
+                }
+            }
         }
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
@@ -88,10 +89,12 @@ import com.labteto.dshmobile.ui.components.DsDialog
 import com.labteto.dshmobile.ui.components.DsFullScreenDialog
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsIcons
+import com.labteto.dshmobile.ui.components.LocalCardHorizontalInset
 import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.localizedCount
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
@@ -1093,9 +1096,7 @@ private fun CheckRow(title: String, detail: String, ok: Boolean?, onOpen: (() ->
     }
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(DsShapes.row)
-            .then(clickable)
+            .cardOptionRow { then(clickable) }
             .heightIn(min = 56.dp)
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
@@ -1133,8 +1134,11 @@ internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit)
                 .background(colors.bgLayer1)
                 .border(1.dp, colors.borderL2, DsShapes.block)
                 .padding(horizontal = DsSpacing.comfortable, vertical = DsSpacing.xsmall),
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(LocalCardHorizontalInset provides DsSpacing.comfortable) {
+                content()
+            }
+        }
     }
 }
 

@@ -1,12 +1,9 @@
 package com.labteto.dshmobile.ui.screens.main
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -28,11 +25,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,12 +37,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.labteto.dshmobile.R
@@ -57,29 +51,21 @@ import com.labteto.dshmobile.models.AccountStatus
 import com.labteto.dshmobile.models.ModelReadiness
 import com.labteto.dshmobile.models.available
 import com.labteto.dshmobile.models.canSignIn
-import com.labteto.dshmobile.termux.HarnessControl
-import com.labteto.dshmobile.termux.TermuxPaths
 import com.labteto.dshmobile.ui.LocalSessionStore
 import com.labteto.dshmobile.ui.components.DsBottomSheet
-import com.labteto.dshmobile.ui.components.DsButton
-import com.labteto.dshmobile.ui.components.DsButtonSize
-import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.DsCard
-import com.labteto.dshmobile.ui.components.DsDialog
-import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsIcons
 import com.labteto.dshmobile.ui.components.DsPill
 import com.labteto.dshmobile.ui.components.FeatherIcons
+import com.labteto.dshmobile.ui.components.LocalCardHorizontalInset
 import com.labteto.dshmobile.ui.components.LocalDsSheetHide
 import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberCopier
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
-import com.labteto.dshmobile.ui.screens.connect.LoopbackStatus
-import com.labteto.dshmobile.ui.screens.connect.harnessFailureCommand
-import com.labteto.dshmobile.ui.screens.connect.harnessFailureMessage
 import com.labteto.dshmobile.ui.screens.connect.loopbackStatusText
 import com.labteto.dshmobile.ui.theme.DsShapes
 import com.labteto.dshmobile.ui.theme.DsSpacing
@@ -94,19 +80,19 @@ import com.labteto.dshmobile.ui.theme.DsType
  *  1. **Sticky top bar** (never scrolls away): live connection state, transport mode badge, host
  *     address, and immediate **Disconnect**, **Reconnect**, and **Copy address** buttons.
  *  2. **Shortcuts**: Models & API keys (with readiness), Harness settings, and App settings.
- *  3. **Switch harness**: one-tap switch between remembered Local / LAN / Relay harnesses.
- *  4. **Local harness**: quick Start / Stop / Restart controls for Built-in or Termux harness.
+ *  3. **Switch Harness**: one-tap switch between remembered Local / LAN / Relay Harnesses.
+ *  4. **Local Harness**: quick Start / Stop / Restart controls for Built-in or Termux Harness.
  *  5. **Sidebar controls**: live toggles for pinning the bar, compact mode, and disconnect prompt.
  *  6. **Connection and background**: live keep-alive and auto-connect switches.
  *  7. **Host details**: home directory and protocol baseline at the foot.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DrawerRemoteSheet(
     viewModel: RemoteControlViewModel,
     onDismiss: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHarnessSettings: () -> Unit,
+    onOpenPlugins: () -> Unit = {},
 ) {
     val store = LocalSessionStore.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -115,6 +101,8 @@ internal fun DrawerRemoteSheet(
     val readiness by viewModel.modelReadiness.collectAsStateWithLifecycle()
     val accountStatus by viewModel.accountStatus.collectAsStateWithLifecycle()
     val canSignInOnPhone by viewModel.canSignInOnPhone.collectAsStateWithLifecycle()
+    val plugins by store.plugins.collectAsStateWithLifecycle()
+    val pluginManagementAvailable by store.pluginManagementAvailable.collectAsStateWithLifecycle()
     val harnessSettingsAvailable by store.harnessSettingsAvailable.collectAsStateWithLifecycle()
     val accountAvailable by store.accountAvailable.collectAsStateWithLifecycle()
     val hostInfo by store.hostInfo.collectAsStateWithLifecycle()
@@ -127,6 +115,7 @@ internal fun DrawerRemoteSheet(
 
     LaunchedEffect(Unit) {
         viewModel.refreshModelReadiness()
+        store.refreshPlugins()
         if (viewModel.termuxInstalled) viewModel.refreshLoopback()
     }
 
@@ -185,7 +174,7 @@ internal fun DrawerRemoteSheet(
                         .clip(DsShapes.row)
                         .clickable(
                             role = Role.Button,
-                            onClickLabel = stringResource(R.string.remote_copy_address),
+                            onClickLabel = remoteCopyAddressLabel(),
                         ) { copy(host.displayAddress) }
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +190,7 @@ internal fun DrawerRemoteSheet(
                     )
                     Icon(
                         imageVector = DsIcons.ContentCopy,
-                        contentDescription = stringResource(R.string.remote_copy_address),
+                        contentDescription = remoteCopyAddressLabel(),
                         tint = colors.labelTertiary,
                         modifier = Modifier.size(16.dp),
                     )
@@ -211,116 +200,15 @@ internal fun DrawerRemoteSheet(
             // Primary sticky actions: Disconnect leads on the left and never scrolls off screen.
             // Copy lives on the address row directly above so the action bar stays focused and
             // gives both Disconnect and Reconnect room for full labels.
-            val disconnectLabel = stringResource(R.string.settings_connection_disconnect)
-            val reconnectLabel = stringResource(R.string.remote_reconnect)
-            val measurer = rememberTextMeasurer()
-            val density = LocalDensity.current
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val actionLayout = remember(
-                    maxWidth,
-                    disconnectLabel,
-                    reconnectLabel,
-                    density.density,
-                    density.fontScale,
-                    measurer,
-                ) {
-                    // Normal DsButton horizontal chrome: 16dp * 2 + 18dp icon + 8dp gap + 4dp slack.
-                    val chrome = 62.dp
-                    fun widthOf(text: String): Dp = with(density) {
-                        measurer.measure(text, DsType.button, softWrap = false, maxLines = 1).size.width.toDp()
-                    } + chrome
-                    chooseRemoteActionRowLayout(
-                        rowWidth = maxWidth,
-                        disconnectWidth = widthOf(disconnectLabel),
-                        reconnectWidth = widthOf(reconnectLabel),
-                        hasReconnect = true,
-                        hasCopy = false,
-                    )
-                }
-                when (actionLayout) {
-                    RemoteActionRowLayout.Full -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                    ) {
-                        DsButton(
-                            text = disconnectLabel,
-                            onClick = requestDisconnect,
-                            enabled = connected || host != null,
-                            variant = DsButtonVariant.Danger,
-                            size = DsButtonSize.Normal,
-                            icon = FeatherIcons.Power,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DsButton(
-                            text = reconnectLabel,
-                            onClick = {
-                                haptics.confirm()
-                                viewModel.reconnect()
-                            },
-                            enabled = host != null,
-                            variant = DsButtonVariant.Outline,
-                            size = DsButtonSize.Normal,
-                            icon = FeatherIcons.RefreshCw,
-                        )
-                    }
-                    RemoteActionRowLayout.IconReconnect -> Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                    ) {
-                        DsButton(
-                            text = disconnectLabel,
-                            onClick = requestDisconnect,
-                            enabled = connected || host != null,
-                            variant = DsButtonVariant.Danger,
-                            size = DsButtonSize.Normal,
-                            icon = FeatherIcons.Power,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DsIconButton(
-                            icon = FeatherIcons.RefreshCw,
-                            contentDescription = reconnectLabel,
-                            onClick = {
-                                haptics.confirm()
-                                viewModel.reconnect()
-                            },
-                            enabled = host != null,
-                            tint = colors.labelSecondary,
-                            iconSize = 18.dp,
-                            bordered = true,
-                        )
-                    }
-                    RemoteActionRowLayout.Stacked -> Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                    ) {
-                        DsButton(
-                            text = disconnectLabel,
-                            onClick = requestDisconnect,
-                            enabled = connected || host != null,
-                            variant = DsButtonVariant.Danger,
-                            size = DsButtonSize.Normal,
-                            icon = FeatherIcons.Power,
-                            allowWrap = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        DsButton(
-                            text = reconnectLabel,
-                            onClick = {
-                                haptics.confirm()
-                                viewModel.reconnect()
-                            },
-                            enabled = host != null,
-                            variant = DsButtonVariant.Outline,
-                            size = DsButtonSize.Normal,
-                            icon = FeatherIcons.RefreshCw,
-                            allowWrap = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
+            RemoteConnectionActionRow(
+                disconnectEnabled = connected || host != null,
+                reconnectEnabled = host != null,
+                onDisconnect = requestDisconnect,
+                onReconnect = {
+                    haptics.confirm()
+                    viewModel.reconnect()
+                },
+            )
         }
 
         HorizontalDivider(
@@ -403,6 +291,32 @@ internal fun DrawerRemoteSheet(
                                 },
                             )
                         }
+                        if (pluginManagementAvailable != false || plugins != null) {
+                            HorizontalDivider(color = colors.borderL1)
+                            val pluginsSubtitle = when {
+                                pluginManagementAvailable == false -> {
+                                    val snapshot = plugins
+                                    if (snapshot == null || snapshot.entries.isEmpty()) {
+                                        stringResource(R.string.plugins_empty)
+                                    } else {
+                                        "${stringResource(R.string.settings_plugins_inventory)} · ${snapshot.entries.size}"
+                                    }
+                                }
+                                plugins == null -> stringResource(R.string.common_loading)
+                                else -> stringResource(R.string.settings_plugins)
+                            }
+                            RemoteActionRow(
+                                icon = FeatherIcons.Layers,
+                                title = stringResource(R.string.ux_a_manage_plugins),
+                                subtitle = pluginsSubtitle,
+                                onClick = {
+                                    hideSheet {
+                                        onDismiss()
+                                        onOpenPlugins()
+                                    }
+                                },
+                            )
+                        }
                         HorizontalDivider(color = colors.borderL1)
                     }
                     RemoteActionRow(
@@ -479,26 +393,10 @@ internal fun DrawerRemoteSheet(
             Column(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
                 SectionHeader(stringResource(R.string.remote_section_sidebar_prefs))
                 RemoteCardGroup {
-                    ToggleRow(
-                        label = stringResource(R.string.remote_pref_pin_bar),
-                        checked = settings.remoteBarInSidebar,
-                        hint = stringResource(R.string.remote_pref_pin_bar_hint),
-                        onChange = { viewModel.set { it.copy(remoteBarInSidebar = !it.remoteBarInSidebar) } },
-                    )
-                    HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.remote_pref_compact_bar),
-                        checked = settings.remoteBarCompact,
-                        hint = stringResource(R.string.remote_pref_compact_bar_hint),
-                        enabled = settings.remoteBarInSidebar,
-                        onChange = { viewModel.set { it.copy(remoteBarCompact = !it.remoteBarCompact) } },
-                    )
-                    HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.remote_pref_confirm_disconnect),
-                        checked = settings.confirmDisconnect,
-                        hint = stringResource(R.string.remote_pref_confirm_disconnect_hint),
-                        onChange = { viewModel.set { it.copy(confirmDisconnect = !it.confirmDisconnect) } },
+                    RemoteBarPrefSwitches(
+                        settings = settings,
+                        onUpdate = viewModel::set,
+                        showDividers = true,
                     )
                 }
             }
@@ -514,22 +412,14 @@ internal fun DrawerRemoteSheet(
                         onChange = { viewModel.set { it.copy(keepConnectedInBackground = !it.keepConnectedInBackground) } },
                     )
                     HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.connect_auto_last),
-                        checked = settings.autoConnectLast,
-                        onChange = { viewModel.set { it.copy(autoConnectLast = !it.autoConnectLast) } },
-                    )
-                    HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.connect_auto_lan),
-                        checked = settings.autoConnectLan,
-                        onChange = { viewModel.set { it.copy(autoConnectLan = !it.autoConnectLan) } },
-                    )
-                    HorizontalDivider(color = colors.borderL1)
-                    ToggleRow(
-                        label = stringResource(R.string.connect_auto_loopback),
-                        checked = settings.autoConnectLoopback,
-                        onChange = { viewModel.set { it.copy(autoConnectLoopback = !it.autoConnectLoopback) } },
+                    AutoConnectSwitches(
+                        autoConnectLast = settings.autoConnectLast,
+                        autoConnectLan = settings.autoConnectLan,
+                        autoConnectLoopback = settings.autoConnectLoopback,
+                        onToggleLast = { viewModel.set { it.copy(autoConnectLast = !it.autoConnectLast) } },
+                        onToggleLan = { viewModel.set { it.copy(autoConnectLan = !it.autoConnectLan) } },
+                        onToggleLoopback = { viewModel.set { it.copy(autoConnectLoopback = !it.autoConnectLoopback) } },
+                        showDividers = true,
                     )
                     if (hasRelayHost) {
                         HorizontalDivider(color = colors.borderL1)
@@ -578,33 +468,14 @@ internal fun DrawerRemoteSheet(
     }
 
     if (showDisconnectDialog) {
-        DsDialog(
-            title = stringResource(R.string.settings_connection_disconnect_confirm),
+        DisconnectConfirmDialog(
+            onConfirm = {
+                showDisconnectDialog = false
+                onDismiss()
+                viewModel.disconnect()
+            },
             onDismiss = { showDisconnectDialog = false },
-        ) {
-            Text(
-                stringResource(R.string.settings_connection_disconnect_message),
-                style = DsType.std14,
-                color = colors.labelSecondary,
-                modifier = Modifier.padding(bottom = DsSpacing.medium),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
-                DsButton(
-                    text = stringResource(R.string.settings_connection_disconnect),
-                    onClick = {
-                        showDisconnectDialog = false
-                        onDismiss()
-                        viewModel.disconnect()
-                    },
-                    variant = DsButtonVariant.Danger,
-                )
-                DsButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = { showDisconnectDialog = false },
-                    variant = DsButtonVariant.Ghost,
-                )
-            }
-        }
+        )
     }
 }
 
@@ -618,8 +489,11 @@ private fun RemoteCardGroup(content: @Composable ColumnScope.() -> Unit) {
             .background(colors.bgLayer1)
             .border(BorderStroke(1.dp, colors.borderL2), DsShapes.block)
             .padding(horizontal = DsSpacing.medium),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalCardHorizontalInset provides DsSpacing.medium) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -634,12 +508,12 @@ private fun RemoteActionRow(
     val haptics = rememberDsHaptics()
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(DsShapes.row)
-            .clickable(role = Role.Button) {
-                haptics.tap()
-                onClick()
+            .cardOptionRow {
+                heightIn(min = 52.dp)
+                    .clickable(role = Role.Button) {
+                        haptics.tap()
+                        onClick()
+                    }
             }
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
@@ -688,13 +562,13 @@ private fun HostSwitchRow(
     val mode = remoteModeOf(host)
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 54.dp)
-            .clip(DsShapes.row)
-            .then(
-                if (!isActive) Modifier.clickable(role = Role.Button, onClick = onSelect)
-                else Modifier,
-            )
+            .cardOptionRow {
+                heightIn(min = 54.dp)
+                    .then(
+                        if (!isActive) Modifier.clickable(role = Role.Button, onClick = onSelect)
+                        else Modifier,
+                    )
+            }
             .padding(vertical = DsSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DsSpacing.medium),
@@ -745,7 +619,6 @@ private fun HostSwitchRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemoteTermuxCard(
     viewModel: RemoteControlViewModel,
@@ -756,14 +629,6 @@ private fun RemoteTermuxCard(
     val control by viewModel.harnessControl.collectAsStateWithLifecycle()
     val loopback by viewModel.loopback.collectAsStateWithLifecycle()
     val port by viewModel.loopbackPort.collectAsStateWithLifecycle()
-    var pendingStop by rememberSaveable { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            if (pendingStop) viewModel.stopTermuxHarness() else viewModel.startTermuxHarness()
-        }
-    }
 
     DsCard(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
         Text(title, style = DsType.rowTitle, color = colors.labelPrimary)
@@ -772,60 +637,14 @@ private fun RemoteTermuxCard(
             style = DsType.small13,
             color = colors.labelTertiary,
         )
-        (control as? HarnessControl.Failed)?.let { failed ->
-            Text(harnessFailureMessage(failed.reason), style = DsType.caption11, color = colors.warnLabel)
-            harnessFailureCommand(failed.reason)?.let { command ->
-                Text(command, style = DsType.mdCode, color = colors.warnLabel)
-            }
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
-        ) {
-            val busy = control.busy
-            when (loopback) {
-                is LoopbackStatus.Down -> DsButton(
-                    text = stringResource(R.string.connect_loopback_start),
-                    onClick = {
-                        if (viewModel.hasTermuxPermission()) viewModel.startTermuxHarness()
-                        else {
-                            pendingStop = false
-                            permissionLauncher.launch(TermuxPaths.PERMISSION)
-                        }
-                    },
-                    enabled = !busy,
-                    variant = DsButtonVariant.Outline,
-                    size = DsButtonSize.Small,
-                )
-                LoopbackStatus.Unknown -> Unit
-                else -> DsButton(
-                    text = stringResource(R.string.connect_loopback_stop),
-                    onClick = {
-                        if (viewModel.hasTermuxPermission()) viewModel.stopTermuxHarness()
-                        else {
-                            pendingStop = true
-                            permissionLauncher.launch(TermuxPaths.PERMISSION)
-                        }
-                    },
-                    enabled = !busy,
-                    variant = DsButtonVariant.Outline,
-                    size = DsButtonSize.Small,
-                )
-            }
-            DsButton(
-                text = stringResource(R.string.connect_loopback_open_termux),
-                onClick = { viewModel.openTermuxIntent()?.let { intent -> runCatching { context.startActivity(intent) } } },
-                variant = DsButtonVariant.Ghost,
-                size = DsButtonSize.Small,
-            )
-            if (control is HarnessControl.Failed) {
-                DsButton(
-                    text = stringResource(R.string.common_ok),
-                    onClick = viewModel::acknowledgeHarnessControl,
-                    variant = DsButtonVariant.Ghost,
-                    size = DsButtonSize.Small,
-                )
-            }
-        }
+        TermuxHarnessControls(
+            control = control,
+            loopback = loopback,
+            hasPermission = viewModel::hasTermuxPermission,
+            onStart = viewModel::startTermuxHarness,
+            onStop = viewModel::stopTermuxHarness,
+            onOpenTermux = { viewModel.openTermuxIntent()?.let { intent -> runCatching { context.startActivity(intent) } } },
+            onAcknowledge = viewModel::acknowledgeHarnessControl,
+        )
     }
 }

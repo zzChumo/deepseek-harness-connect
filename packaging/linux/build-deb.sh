@@ -7,6 +7,7 @@ APP_SRC="${APP_SRC:-$REPO/desktop/build/linux/app}"
 OUT="${OUT:-$PKG_DIR/out/DSH-Connect-dev-amd64.deb}"
 VERSION="${VERSION:-${DSH_VERSION_NAME:-0.0.0-dev}}"
 LAUNCHER_TEMPLATE="$PKG_DIR/linux/dsh-connect-launcher.sh"
+PREINST_SCRIPT="$PKG_DIR/linux/deb-preinst.sh"
 # shellcheck source=../version.sh
 source "$PKG_DIR/version.sh"
 if [[ -d $APP_SRC ]]; then
@@ -45,6 +46,7 @@ Terminal=false
 Categories=Development;Network;Utility;
 StartupNotify=true
 StartupWMClass=DSH-Connect
+X-GNOME-UsesNotifications=true
 DESKTOP
 cp "$REPO/desktop/src/main/resources/dsh-res/icon.png" \
    "$ROOT/usr/share/icons/hicolor/256x256/apps/dsh-connect.png" 2>/dev/null || true
@@ -60,7 +62,7 @@ Priority: optional
 Architecture: amd64
 Installed-Size: $INSTALLED_KB
 Depends: default-jre | openjdk-17-jre | openjdk-21-jre, libgl1, libx11-6, libxext6, libxi6, libxtst6, libxrender1, libfreetype6
-Recommends: xwayland
+Recommends: xwayland, libnotify-bin, libglib2.0-bin
 Maintainer: zzChumo <zzChumo@users.noreply.github.com>
 Description: DSH Connect - DeepSeek Harness desktop client
  Android app ported to Compose Desktop (a Windows-oriented port; this Linux
@@ -69,6 +71,8 @@ Description: DSH Connect - DeepSeek Harness desktop client
 CONTROL
 
 chmod 755 "$WORK" "$ROOT" "$ROOT/DEBIAN"
+cp "$PREINST_SCRIPT" "$ROOT/DEBIAN/preinst"
+chmod 755 "$ROOT/DEBIAN/preinst"
 chmod -R a+rX "$ROOT"
 mkdir -p "$(dirname "$OUT")"
 dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$OUT" >/dev/null

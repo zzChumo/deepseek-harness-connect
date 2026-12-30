@@ -15,7 +15,7 @@
     <string name="details_copy_session_id">复制会话 ID</string>
     <string name="details_open_output">打开输出</string>
     <string name="models_switch_failed">无法切换模型。</string>
-    <string name="settings_forget_hosts_confirm_title">忘记所有 harness？</string>
+    <string name="settings_forget_hosts_confirm_title">忘记所有 Harness？</string>
     <string name="settings_forget_hosts_confirm_action">全部忘记</string>
     <string name="settings_clear_last_sessions_confirm_title">忘记要打开的会话？</string>
     <string name="settings_clear_last_sessions_confirm_body">下次应用会打开每个 harness 上最新的会话，而不是你上次用的那个。不会删除任何会话。</string>
@@ -24,6 +24,6 @@
     <string name="feedback_error_generic">无法保存你的反馈，请稍后再试。</string>
     <string name="toolcard_section_in">输入</string>
     <plurals name="settings_forget_hosts_confirm_body">
-        <item quantity="other">将从这部手机移除 %d 个已保存的 harness 及其中继配对。要再次使用，需要重新连接或配对。</item>
+        <item quantity="other">将从这部手机移除 %d 个已保存的 Harness 及其中继配对。要再次使用，需要重新连接或配对。</item>
     </plurals>
 </resources>

@@ -46,6 +46,7 @@ Terminal=false
 Categories=Development;Network;Utility;
 StartupNotify=true
 StartupWMClass=DSH-Connect
+X-GNOME-UsesNotifications=true
 X-AppImage-Version=$VERSION
 DESKTOP
 

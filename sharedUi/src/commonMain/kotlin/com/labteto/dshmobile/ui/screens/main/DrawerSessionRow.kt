@@ -38,6 +38,7 @@ import com.labteto.dshmobile.data.SessionStore
 import com.labteto.dshmobile.data.archiveStopDialogFor
 import com.labteto.dshmobile.shared.resources.Res
 import com.labteto.dshmobile.shared.resources.archived_restore
+import com.labteto.dshmobile.shared.resources.chat_status_completed
 import com.labteto.dshmobile.shared.resources.chat_status_idle
 import com.labteto.dshmobile.shared.resources.chatlist_move_down
 import com.labteto.dshmobile.shared.resources.chatlist_move_up
@@ -135,7 +136,7 @@ internal fun SessionRowItem(
         animationSpec = DsAnimations.chevron,
         label = "sessionChevron",
     )
-    val status = statusLine(session)
+    val status = statusLine(session, archived)
 
     Box {
         Row(
@@ -339,12 +340,13 @@ internal fun SessionRowItem(
     }
 }
 
-/** "Streaming · todos-api" / "Needs you" / "Idle · home". Real facts only. */
+/** "Streaming · todos-api" / "Needs you" / "Completed · todos-api" / "Idle · home". */
 @Composable
-private fun statusLine(session: SessionRow): String {
+private fun statusLine(session: SessionRow, archived: Boolean = false): String {
     val state = when {
         session.running -> stringResource(Res.string.ink_chat_streaming)
         session.pendingInteraction != null -> stringResource(Res.string.chatlist_needs_action)
+        !archived && session.unreadCompleted -> stringResource(Res.string.chat_status_completed)
         session.origin == "subagent" -> stringResource(Res.string.chatlist_subagents)
         else -> stringResource(Res.string.chat_status_idle)
     }

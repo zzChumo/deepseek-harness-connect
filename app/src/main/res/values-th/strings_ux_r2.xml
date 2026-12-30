@@ -15,7 +15,7 @@
     <string name="details_copy_session_id">คัดลอก ID เซสชัน</string>
     <string name="details_open_output">เปิดผลลัพธ์</string>
     <string name="models_switch_failed">เปลี่ยนโมเดลไม่ได้</string>
-    <string name="settings_forget_hosts_confirm_title">ลืม harness ทั้งหมดหรือไม่</string>
+    <string name="settings_forget_hosts_confirm_title">ลืม Harness ทั้งหมดหรือไม่</string>
     <string name="settings_forget_hosts_confirm_action">ลืมทั้งหมด</string>
     <string name="settings_clear_last_sessions_confirm_title">ลืมว่าจะเปิดเซสชันใดหรือไม่</string>
     <string name="settings_clear_last_sessions_confirm_body">คราวหน้าแอปจะเปิดเซสชันล่าสุดของแต่ละ harness แทนเซสชันที่คุณใช้ครั้งก่อน และจะไม่มีเซสชันใดถูกลบ</string>
@@ -24,6 +24,6 @@
     <string name="feedback_error_generic">บันทึกความคิดเห็นไม่ได้ ลองอีกครั้งในอีกสักครู่</string>
     <string name="toolcard_section_in">อินพุต</string>
     <plurals name="settings_forget_hosts_confirm_body">
-        <item quantity="other">จะลบ harness ที่บันทึกไว้ %d รายการและการจับคู่รีเลย์ออกจากโทรศัพท์เครื่องนี้ ถ้าจะใช้อีก ต้องเชื่อมต่อหรือจับคู่ใหม่</item>
+        <item quantity="other">จะลบ Harness ที่บันทึกไว้ %d รายการและการจับคู่รีเลย์ออกจากโทรศัพท์เครื่องนี้ ถ้าจะใช้อีก ต้องเชื่อมต่อหรือจับคู่ใหม่</item>
     </plurals>
 </resources>

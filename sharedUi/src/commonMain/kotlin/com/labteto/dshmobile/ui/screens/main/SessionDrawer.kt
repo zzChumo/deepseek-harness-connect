@@ -62,19 +62,12 @@ import com.labteto.dshmobile.shared.resources.chatlist_reorder_projects
 import com.labteto.dshmobile.shared.resources.chatlist_reorder_scope
 import com.labteto.dshmobile.shared.resources.chatlist_search_empty
 import com.labteto.dshmobile.shared.resources.chatlist_search_refine
-import com.labteto.dshmobile.shared.resources.common_cancel
 import com.labteto.dshmobile.shared.resources.common_search
 import com.labteto.dshmobile.shared.resources.ink_chat_sessions
 import com.labteto.dshmobile.shared.resources.questions_answer_refused
 import com.labteto.dshmobile.shared.resources.questions_answer_unsent
 import com.labteto.dshmobile.shared.resources.remote_reconnecting_notice
-import com.labteto.dshmobile.shared.resources.settings_connection_disconnect
-import com.labteto.dshmobile.shared.resources.settings_connection_disconnect_confirm
-import com.labteto.dshmobile.shared.resources.settings_connection_disconnect_message
 import com.labteto.dshmobile.ui.LocalSessionStore
-import com.labteto.dshmobile.ui.components.DsButton
-import com.labteto.dshmobile.ui.components.DsButtonVariant
-import com.labteto.dshmobile.ui.components.DsDialog
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsToastHost
 import com.labteto.dshmobile.ui.components.FeatherIcons
@@ -1148,32 +1141,13 @@ fun SessionDrawer(
     }
 
     if (showDisconnectConfirm) {
-        DsDialog(
-            title = stringResource(Res.string.settings_connection_disconnect_confirm),
+        DisconnectConfirmDialog(
+            onConfirm = {
+                showDisconnectConfirm = false
+                onDisconnect()
+            },
             onDismiss = { showDisconnectConfirm = false },
-        ) {
-            Text(
-                stringResource(Res.string.settings_connection_disconnect_message),
-                style = DsType.std14,
-                color = colors.labelSecondary,
-                modifier = Modifier.padding(bottom = DsSpacing.medium),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
-                DsButton(
-                    text = stringResource(Res.string.settings_connection_disconnect),
-                    onClick = {
-                        showDisconnectConfirm = false
-                        onDisconnect()
-                    },
-                    variant = DsButtonVariant.Danger,
-                )
-                DsButton(
-                    text = stringResource(Res.string.common_cancel),
-                    onClick = { showDisconnectConfirm = false },
-                    variant = DsButtonVariant.Ghost,
-                )
-            }
-        }
+        )
     }
 }
 

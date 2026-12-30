@@ -74,6 +74,18 @@ class DshNotifications @Inject constructor(
         NotificationManagerCompat.from(context).notify(id, notification)
     }
 
+    /** Posts a visible test notification when the user taps the settings row. */
+    fun postTestNotification() {
+        ensureChannels()
+        postSession(
+            channel = CHANNEL_COMPLETIONS,
+            id = TEST_NOTIFICATION_ID,
+            title = context.getString(R.string.notif_test_title),
+            text = context.getString(R.string.notif_test_text),
+            sessionId = null,
+        )
+    }
+
     fun canPost(): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -152,6 +164,7 @@ class DshNotifications @Inject constructor(
     companion object {
         const val CHANNEL_UPDATES = "updates"
         private const val UPDATE_NOTIFICATION_ID = 0x0D5_0001
+        const val TEST_NOTIFICATION_ID = 0x0D5_0002
         const val CHANNEL_COMPLETIONS = "completions"
         const val CHANNEL_ACTION = "needs_action"
         const val CHANNEL_CONNECTION = "connection"

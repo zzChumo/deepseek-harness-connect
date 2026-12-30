@@ -3,13 +3,19 @@ package com.labteto.dshmobile.ui.components
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
 
 /**
  * Lets a tap anywhere in a region clear a text selection made in it (issue #90).
@@ -37,8 +43,11 @@ import androidx.compose.ui.platform.LocalFocusManager
  * away from a draft, and with no selection live it does not.
  */
 @Composable
-fun Modifier.clearSelectionOnTap(): Modifier {
+fun Modifier.clearSelectionOnTap(
+    onMouseDragChange: (Boolean) -> Unit = {},
+): Modifier {
     val focusManager = LocalFocusManager.current
+    val latestOnMouseDragChange by rememberUpdatedState(onMouseDragChange)
     // Read only inside the gesture handler, so it is a plain holder rather than state: writing it
     // must not recompose the region on every focus change.
     val probe = remember { FocusProbe() }
@@ -50,21 +59,60 @@ fun Modifier.clearSelectionOnTap(): Modifier {
             var previousTapUptime = Long.MIN_VALUE / 2
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val slop = viewConfiguration.touchSlop
+                val downEvent = currentEvent
+                if (shouldIgnoreDismissPress(
+                        pointerType = down.type,
+                        isPrimaryPressed = downEvent.buttons.isPrimaryPressed,
+                        isShiftPressed = downEvent.keyboardModifiers.isShiftPressed,
+                    )
+                ) {
+                    return@awaitEachGesture
+                }
+                val slop = dismissTapSlopPx(
+                    pointerType = down.type,
+                    touchSlopPx = viewConfiguration.touchSlop,
+                    mouseSlopPx = minOf(viewConfiguration.touchSlop, MOUSE_TAP_SLOP.toPx()),
+                )
                 val longPressMs = viewConfiguration.longPressTimeoutMillis
                 var releasedAt: Long? = null
-                var dx = 0f
-                var dy = 0f
-                while (releasedAt == null) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    // A second finger makes it a pinch or a two-finger scroll, never a tap.
-                    if (event.changes.size > 1) break
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    dx = change.position.x - down.position.x
-                    dy = change.position.y - down.position.y
-                    if (!isDismissTap(dx, dy, change.uptimeMillis - down.uptimeMillis, slop, longPressMs)) break
-                    if (change.changedToUpIgnoreConsumed()) releasedAt = change.uptimeMillis
+                var stillTap = true
+                var mouseDragging = false
+                try {
+                    while (releasedAt == null) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // A second finger makes it a pinch or a two-finger scroll, never a tap.
+                        if (event.changes.size > 1) {
+                            stillTap = false
+                            break
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            stillTap = false
+                            break
+                        }
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        val movedPastSlop = dx * dx + dy * dy > slop * slop
+                        if (stillTap && !isDismissTap(dx, dy, change.uptimeMillis - down.uptimeMillis, slop, longPressMs)) {
+                            stillTap = false
+                        }
+                        if (down.type == PointerType.Mouse && movedPastSlop && !mouseDragging && !change.changedToUpIgnoreConsumed()) {
+                            mouseDragging = true
+                            latestOnMouseDragChange(true)
+                        }
+                        if (change.changedToUpIgnoreConsumed()) {
+                            releasedAt = change.uptimeMillis
+                        } else if (!change.pressed) {
+                            stillTap = false
+                            break
+                        } else if (!stillTap && !mouseDragging && down.type != PointerType.Mouse) {
+                            break
+                        }
+                    }
+                } finally {
+                    if (mouseDragging) latestOnMouseDragChange(false)
                 }
+                if (!stillTap) return@awaitEachGesture
                 val up = releasedAt ?: return@awaitEachGesture
                 val followsPreviousTap = isDoubleTapFollowUp(
                     down.uptimeMillis - previousTapUptime,
@@ -76,9 +124,32 @@ fun Modifier.clearSelectionOnTap(): Modifier {
         }
 }
 
+private val MOUSE_TAP_SLOP = 2.dp
+
 private class FocusProbe {
     var focusedInside = false
 }
+
+/**
+ * Mouse selection starts on the first pixel of drag, whereas desktop's `viewConfiguration.touchSlop`
+ * is 18dp (27-36px on HiDPI displays). Using a tight mouse click slop prevents short drag selections
+ * from being mistaken for a tap and cleared on button release.
+ */
+internal fun dismissTapSlopPx(
+    pointerType: PointerType,
+    touchSlopPx: Float,
+    mouseSlopPx: Float,
+): Float = if (pointerType == PointerType.Mouse) mouseSlopPx else touchSlopPx
+
+/**
+ * Non-primary mouse clicks (right-click context menu, middle-click primary paste) and Shift+Click
+ * (which extends an active mouse selection) must never clear focus/selection.
+ */
+internal fun shouldIgnoreDismissPress(
+    pointerType: PointerType,
+    isPrimaryPressed: Boolean,
+    isShiftPressed: Boolean,
+): Boolean = pointerType == PointerType.Mouse && (!isPrimaryPressed || isShiftPressed)
 
 /**
  * Whether a press that has moved ([dx], [dy]) pixels over [elapsedMs] is still a plain tap: held

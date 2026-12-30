@@ -1,8 +1,6 @@
 package com.labteto.dshmobile.ui.screens.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -13,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import com.labteto.dshmobile.ui.components.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.rememberCoroutineScope
-import com.labteto.dshmobile.ui.components.DsButtonSize
 import com.labteto.dshmobile.ui.components.FeatherIcons
 import com.labteto.dshmobile.distribution.BuiltInSettingsSection
 import com.labteto.dshmobile.distribution.SupportSettingsRows
@@ -59,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,12 +65,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,21 +84,26 @@ import com.labteto.dshmobile.core.wire.dto.PluginFiberPhase
 import com.labteto.dshmobile.core.wire.dto.PluginInventoryEntry
 import com.labteto.dshmobile.core.wire.dto.PluginInventorySnapshot
 import com.labteto.dshmobile.termux.HarnessControl
-import com.labteto.dshmobile.termux.TermuxPaths
 import com.labteto.dshmobile.ui.screens.connect.LoopbackStatus
-import com.labteto.dshmobile.ui.screens.connect.harnessFailureCommand
-import com.labteto.dshmobile.ui.screens.connect.harnessFailureMessage
 import com.labteto.dshmobile.ui.screens.connect.loopbackStatusText
+import com.labteto.dshmobile.ui.screens.main.AutoConnectSwitches
 import com.labteto.dshmobile.ui.screens.main.ConfirmDialog
+import com.labteto.dshmobile.ui.screens.main.DisconnectConfirmDialog
+import com.labteto.dshmobile.ui.screens.main.PluginManagementDestination
+import com.labteto.dshmobile.ui.screens.main.RemoteBarPrefSwitches
+import com.labteto.dshmobile.ui.screens.main.RemoteConnectionActionRow
+import com.labteto.dshmobile.ui.screens.main.TermuxHarnessControls
+import com.labteto.dshmobile.ui.screens.main.remoteAutoStartLoopbackHint
+import com.labteto.dshmobile.ui.screens.main.remoteAutoStartLoopbackLabel
 import com.labteto.dshmobile.ui.components.DisclosureRow
 import com.labteto.dshmobile.ui.components.DsBottomSheet
 import com.labteto.dshmobile.ui.components.DsButton
 import com.labteto.dshmobile.ui.components.DsButtonVariant
-import com.labteto.dshmobile.ui.components.DsDialog
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsMenu
 import com.labteto.dshmobile.ui.components.DsSearchField
 import com.labteto.dshmobile.ui.components.DsToastHost
+import com.labteto.dshmobile.ui.components.LocalCardHorizontalInset
 import com.labteto.dshmobile.ui.components.MascotMark
 import com.labteto.dshmobile.ui.components.MascotState
 import com.labteto.dshmobile.ui.components.MenuItem
@@ -112,6 +111,7 @@ import com.labteto.dshmobile.ui.components.SectionHeader
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
 import com.labteto.dshmobile.ui.components.ToggleRow
+import com.labteto.dshmobile.ui.components.cardOptionRow
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.components.rememberDsToast
 import com.labteto.dshmobile.ui.LocalSessionStore
@@ -320,34 +320,20 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                         },
                         onReconnect = { viewModel.reconnect() },
                     )
-                    ToggleRow(
-                        stringResource(R.string.remote_pref_pin_bar),
-                        settings.remoteBarInSidebar,
-                        stringResource(R.string.remote_pref_pin_bar_hint),
-                    ) { viewModel.set { it.copy(remoteBarInSidebar = !it.remoteBarInSidebar) } }
-                    ToggleRow(
-                        stringResource(R.string.remote_pref_compact_bar),
-                        settings.remoteBarCompact,
-                        stringResource(R.string.remote_pref_compact_bar_hint),
-                        enabled = settings.remoteBarInSidebar,
-                    ) { viewModel.set { it.copy(remoteBarCompact = !it.remoteBarCompact) } }
-                    ToggleRow(
-                        stringResource(R.string.remote_pref_confirm_disconnect),
-                        settings.confirmDisconnect,
-                        stringResource(R.string.remote_pref_confirm_disconnect_hint),
-                    ) { viewModel.set { it.copy(confirmDisconnect = !it.confirmDisconnect) } }
-                    ToggleRow(
-                        stringResource(R.string.connect_auto_last),
-                        settings.autoConnectLast,
-                    ) { viewModel.set { it.copy(autoConnectLast = !it.autoConnectLast) } }
-                    ToggleRow(
-                        stringResource(R.string.connect_auto_lan),
-                        settings.autoConnectLan,
-                    ) { viewModel.set { it.copy(autoConnectLan = !it.autoConnectLan) } }
-                    ToggleRow(
-                        stringResource(R.string.connect_auto_loopback),
-                        settings.autoConnectLoopback,
-                    ) { viewModel.set { it.copy(autoConnectLoopback = !it.autoConnectLoopback) } }
+                    RemoteBarPrefSwitches(
+                        settings = settings,
+                        onUpdate = viewModel::set,
+                        showDividers = false,
+                    )
+                    AutoConnectSwitches(
+                        autoConnectLast = settings.autoConnectLast,
+                        autoConnectLan = settings.autoConnectLan,
+                        autoConnectLoopback = settings.autoConnectLoopback,
+                        onToggleLast = { viewModel.set { it.copy(autoConnectLast = !it.autoConnectLast) } },
+                        onToggleLan = { viewModel.set { it.copy(autoConnectLan = !it.autoConnectLan) } },
+                        onToggleLoopback = { viewModel.set { it.copy(autoConnectLoopback = !it.autoConnectLoopback) } },
+                        showDividers = false,
+                    )
                 }
 
                 // What the connected harness answers with, in any connection mode: its providers
@@ -375,16 +361,6 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                     val loopback by viewModel.loopback.collectAsStateWithLifecycle()
                     val loopbackPort by viewModel.loopbackPort.collectAsStateWithLifecycle()
                     val context = LocalContext.current
-                    // Which button opened the permission dialog; saveable for the same reason as
-                    // on the connect card — it can outlive a rotation.
-                    var pendingStop by rememberSaveable { mutableStateOf(false) }
-                    val permissionLauncher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission(),
-                    ) { granted ->
-                        if (granted) {
-                            if (pendingStop) viewModel.stopHarness() else viewModel.startHarness()
-                        }
-                    }
                     LaunchedEffect(Unit) { viewModel.refreshLoopback() }
                     TermuxCard(
                         // Beside the built-in harness, this card is the Termux one and says so.
@@ -393,21 +369,9 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                         control = harnessControl,
                         loopback = loopback,
                         port = loopbackPort,
-                        onStart = {
-                            if (viewModel.hasTermuxPermission()) {
-                                viewModel.startHarness()
-                            } else {
-                                pendingStop = false
-                                permissionLauncher.launch(TermuxPaths.PERMISSION)
-                            }
-                        },
-                        onStop = {
-                            if (viewModel.hasTermuxPermission()) viewModel.stopHarness()
-                            else {
-                                pendingStop = true
-                                permissionLauncher.launch(TermuxPaths.PERMISSION)
-                            }
-                        },
+                        hasPermission = viewModel::hasTermuxPermission,
+                        onStart = viewModel::startHarness,
+                        onStop = viewModel::stopHarness,
                         onOpenTermux = {
                             viewModel.openTermuxIntent()?.let { intent -> runCatching { context.startActivity(intent) } }
                         },
@@ -434,11 +398,40 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                         settings.notifyNeedsAction,
                         stringResource(R.string.settings_notifications_action_hint),
                     ) { viewModel.set { it.copy(notifyNeedsAction = !it.notifyNeedsAction) } }
-                    ToggleRow(
-                        stringResource(R.string.settings_background),
-                        settings.keepConnectedInBackground,
-                        stringResource(R.string.settings_background_hint),
-                    ) { viewModel.set { it.copy(keepConnectedInBackground = !it.keepConnectedInBackground) } }
+                    if (viewModel.supportsBackgroundService) {
+                        ToggleRow(
+                            stringResource(R.string.settings_background),
+                            settings.keepConnectedInBackground,
+                            stringResource(R.string.settings_background_hint),
+                        ) { viewModel.set { it.copy(keepConnectedInBackground = !it.keepConnectedInBackground) } }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .cardOptionRow {
+                                heightIn(min = DsSpacing.touchTarget)
+                                    .clickable(onClick = viewModel::sendTestNotification)
+                            }
+                            .padding(vertical = DsSpacing.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_notifications_test),
+                                style = DsType.rowTitle,
+                                color = colors.labelPrimary,
+                            )
+                            Text(
+                                stringResource(R.string.settings_notifications_test_hint),
+                                style = DsType.small13,
+                                color = colors.labelTertiary,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.labelTertiary,
+                        )
+                    }
                 }
 
                 SettingsCard(stringResource(R.string.settings_harness)) {
@@ -475,8 +468,10 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                 // subject managed through the pluginManager capability.
                 if (pluginManagementAvailable != false) {
                     SettingsCard(stringResource(R.string.settings_plugins)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = DsSpacing.touchTarget)
-                            .clickable { pluginsOpen = true }, verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.cardOptionRow { heightIn(min = DsSpacing.touchTarget).clickable { pluginsOpen = true } },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(stringResource(R.string.ux_a_manage_plugins), Modifier.weight(1f), style = DsType.std14, color = colors.labelSecondary)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.labelTertiary)
                         }
@@ -529,8 +524,12 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
     }
 
     if (pluginsOpen) {
-        if (pluginManagementAvailable == false) plugins?.let { PluginsSheet(it, onDismiss = { pluginsOpen = false }) }
-        else com.labteto.dshmobile.ui.screens.main.PluginManagerScreen(onClose = { pluginsOpen = false }, onDraftOpened = { pluginsOpen = false; onClose() })
+        PluginManagementDestination(
+            pluginManagementAvailable = pluginManagementAvailable,
+            plugins = plugins,
+            onClose = { pluginsOpen = false },
+            onDraftOpened = { pluginsOpen = false; onClose() },
+        )
     }
 
     if (harnessSettingsOpen) {
@@ -542,33 +541,14 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
     }
 
     if (showDisconnectDialog) {
-        DsDialog(
-            title = stringResource(R.string.settings_connection_disconnect_confirm),
+        DisconnectConfirmDialog(
+            onConfirm = {
+                viewModel.disconnect()
+                showDisconnectDialog = false
+                onClose()
+            },
             onDismiss = { showDisconnectDialog = false },
-        ) {
-            Text(
-                stringResource(R.string.settings_connection_disconnect_message),
-                style = DsType.std14,
-                color = colors.labelSecondary,
-                modifier = Modifier.padding(bottom = DsSpacing.medium),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
-                DsButton(
-                    text = stringResource(R.string.settings_connection_disconnect),
-                    onClick = {
-                        viewModel.disconnect()
-                        showDisconnectDialog = false
-                        onClose()
-                    },
-                    variant = DsButtonVariant.Danger,
-                )
-                DsButton(
-                    text = stringResource(R.string.common_cancel),
-                    onClick = { showDisconnectDialog = false },
-                    variant = DsButtonVariant.Ghost,
-                )
-            }
-        }
+        )
     }
 }
 
@@ -588,7 +568,9 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
                 .padding(horizontal = DsSpacing.comfortable, vertical = DsSpacing.small),
             verticalArrangement = Arrangement.spacedBy(DsSpacing.xsmall),
         ) {
-            content()
+            CompositionLocalProvider(LocalCardHorizontalInset provides DsSpacing.comfortable) {
+                content()
+            }
         }
     }
 }
@@ -619,9 +601,7 @@ private fun PluginsCard(inventory: PluginInventorySnapshot, onOpen: () -> Unit) 
         }
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(DsShapes.row)
-                .clickable(onClick = onOpen)
+                .cardOptionRow { clickable(onClick = onOpen) }
                 .padding(vertical = DsSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -770,6 +750,7 @@ private fun TermuxCard(
     control: HarnessControl,
     loopback: LoopbackStatus,
     port: Int,
+    hasPermission: () -> Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onOpenTermux: () -> Unit,
@@ -779,50 +760,19 @@ private fun TermuxCard(
     val colors = DsTheme.colors
     SettingsCard(title) {
         LabelledValue(stringResource(R.string.settings_termux_status), loopbackStatusText(loopback, control, port))
-        (control as? HarnessControl.Failed)?.let { failed ->
-            Text(harnessFailureMessage(failed.reason), style = DsType.caption11, color = colors.warnLabel)
-            harnessFailureCommand(failed.reason)?.let { command ->
-                Text(command, style = DsType.mdCode, color = colors.warnLabel)
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.compact)) {
-            val busy = control.busy
-            when (loopback) {
-                is LoopbackStatus.Down -> DsButton(
-                    text = stringResource(R.string.connect_loopback_start),
-                    onClick = onStart,
-                    enabled = !busy,
-                    variant = DsButtonVariant.Outline,
-                    size = DsButtonSize.Small,
-                )
-                LoopbackStatus.Unknown -> Unit
-                else -> DsButton(
-                    text = stringResource(R.string.connect_loopback_stop),
-                    onClick = onStop,
-                    enabled = !busy,
-                    variant = DsButtonVariant.Outline,
-                    size = DsButtonSize.Small,
-                )
-            }
-            DsButton(
-                text = stringResource(R.string.connect_loopback_open_termux),
-                onClick = onOpenTermux,
-                variant = DsButtonVariant.Ghost,
-                size = DsButtonSize.Small,
-            )
-            if (control is HarnessControl.Failed) {
-                DsButton(
-                    text = stringResource(R.string.common_ok),
-                    onClick = onAcknowledge,
-                    variant = DsButtonVariant.Ghost,
-                    size = DsButtonSize.Small,
-                )
-            }
-        }
+        TermuxHarnessControls(
+            control = control,
+            loopback = loopback,
+            hasPermission = hasPermission,
+            onStart = onStart,
+            onStop = onStop,
+            onOpenTermux = onOpenTermux,
+            onAcknowledge = onAcknowledge,
+        )
         ToggleRow(
-            stringResource(R.string.connect_auto_start_loopback),
+            remoteAutoStartLoopbackLabel(),
             settings.autoStartLoopbackHarness,
-            stringResource(R.string.connect_auto_start_loopback_hint),
+            remoteAutoStartLoopbackHint(),
         ) { onToggleAutoStart() }
         Text(
             stringResource(R.string.settings_termux_hint),
@@ -894,87 +844,13 @@ private fun ConnectionSection(
             stringResource(R.string.settings_connection_host),
             connectedHost.authority,
         )
-        val disconnectLabel = stringResource(R.string.settings_connection_disconnect)
-        val reconnectLabel = stringResource(R.string.remote_reconnect)
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = DsSpacing.xsmall)) {
-            val layout = remember(maxWidth, disconnectLabel, reconnectLabel, density.density, density.fontScale, measurer) {
-                val chrome = 62.dp
-                fun widthOf(text: String): Dp = with(density) {
-                    measurer.measure(text, DsType.button, softWrap = false, maxLines = 1).size.width.toDp()
-                } + chrome
-                com.labteto.dshmobile.ui.screens.main.chooseRemoteActionRowLayout(
-                    rowWidth = maxWidth,
-                    disconnectWidth = widthOf(disconnectLabel),
-                    reconnectWidth = widthOf(reconnectLabel),
-                    hasReconnect = true,
-                    hasCopy = false,
-                )
-            }
-            when (layout) {
-                com.labteto.dshmobile.ui.screens.main.RemoteActionRowLayout.Full -> Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                ) {
-                    DsButton(
-                        text = disconnectLabel,
-                        onClick = onDisconnect,
-                        variant = DsButtonVariant.Danger,
-                        icon = FeatherIcons.Power,
-                        modifier = Modifier.weight(1f),
-                    )
-                    DsButton(
-                        text = reconnectLabel,
-                        onClick = onReconnect,
-                        variant = DsButtonVariant.Outline,
-                        icon = FeatherIcons.RefreshCw,
-                    )
-                }
-                com.labteto.dshmobile.ui.screens.main.RemoteActionRowLayout.IconReconnect -> Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DsButton(
-                        text = disconnectLabel,
-                        onClick = onDisconnect,
-                        variant = DsButtonVariant.Danger,
-                        icon = FeatherIcons.Power,
-                        modifier = Modifier.weight(1f),
-                    )
-                    DsIconButton(
-                        icon = FeatherIcons.RefreshCw,
-                        contentDescription = reconnectLabel,
-                        onClick = onReconnect,
-                        tint = colors.labelSecondary,
-                        iconSize = 18.dp,
-                        bordered = true,
-                    )
-                }
-                com.labteto.dshmobile.ui.screens.main.RemoteActionRowLayout.Stacked -> Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(DsSpacing.small),
-                ) {
-                    DsButton(
-                        text = disconnectLabel,
-                        onClick = onDisconnect,
-                        variant = DsButtonVariant.Danger,
-                        icon = FeatherIcons.Power,
-                        allowWrap = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DsButton(
-                        text = reconnectLabel,
-                        onClick = onReconnect,
-                        variant = DsButtonVariant.Outline,
-                        icon = FeatherIcons.RefreshCw,
-                        allowWrap = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
+        RemoteConnectionActionRow(
+            disconnectEnabled = true,
+            reconnectEnabled = true,
+            onDisconnect = onDisconnect,
+            onReconnect = onReconnect,
+            modifier = Modifier.padding(top = DsSpacing.xsmall),
+        )
     }
 }
 

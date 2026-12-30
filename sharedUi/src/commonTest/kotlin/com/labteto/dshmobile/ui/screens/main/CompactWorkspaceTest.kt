@@ -14,6 +14,19 @@ class CompactWorkspaceTest {
         assertEquals(rows.take(9), compactWorkspaceWindow(rows, 0, emptySet()).rows)
     }
 
+    @Test fun `unread completed attention extends the ordered prefix and retains parent for children`() {
+        val rows = rows(12).map { if (it.sessionId == "s9") it.copy(unreadCompleted = true) else it }
+        assertEquals(rows.take(9), compactWorkspaceWindow(rows, 0, emptySet()).rows)
+
+        val child = rows(1).single().copy(
+            sessionId = "child-done",
+            parentSessionId = "s10",
+            origin = "subagent",
+            unreadCompleted = true,
+        )
+        assertEquals(rows(12).take(10), compactWorkspaceWindow(rows(12), 0, emptySet(), mapOf("s10" to listOf(child))).rows)
+    }
+
     @Test fun `pending approval question and plan review extend the prefix`() {
         for (kind in listOf("approval", "question", "plan-review")) {
             val rows = rows(12).map { if (it.sessionId == "s8") it.copy(pendingInteraction = kind) else it }

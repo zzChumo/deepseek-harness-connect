@@ -4,7 +4,7 @@
     <string name="ua_title">Дополнения</string>
     <string name="ua_entry">Выберите, где показывать каждое дополнение</string>
     <string name="ua_switch">Показывать дополнения плагинов</string>
-    <string name="ua_switch_hint">Показывает поверх чата элементы из плагинов harness, например питомца или дополнительные кнопки. Пока открыт чат, занимает около 250 МБ памяти.</string>
+    <string name="ua_switch_hint">Показывает поверх чата элементы из плагинов Harness, например питомца или дополнительные кнопки. Пока открыт чат, занимает около 250 МБ памяти.</string>
     <string name="ua_switch_low_memory">По умолчанию выключено на этом телефоне: у него меньше 6 ГБ памяти.</string>
     <string name="ua_intro">Выберите, где показывать каждый элемент. Harness сохраняет ваш выбор, поэтому компьютер тоже его учитывает.</string>
     <string name="ua_target_both">Везде</string>
@@ -21,16 +21,16 @@
     <string name="ua_slot_session_header">Кнопка в шапке сессии</string>
     <string name="ua_slot_plugin_row">Строка в списке плагинов</string>
     <string name="ua_slot_sidebar_footer">Кнопка внизу боковой панели</string>
-    <string name="ua_slot_other">В другом месте harness</string>
+    <string name="ua_slot_other">В другом месте Harness</string>
     <string name="ua_place_none">Для этого элемента место есть только на компьютере.</string>
-    <string name="ua_empty">Питомцы, дополнительные кнопки и другие элементы из плагинов harness появятся здесь, когда страница harness их перечислит.</string>
+    <string name="ua_empty">Питомцы, дополнительные кнопки и другие элементы из плагинов Harness появятся здесь, когда страница Harness их перечислит.</string>
     <string name="ua_off_notice">Дополнения скрыты на этом телефоне. Ваш выбор здесь по-прежнему действует на компьютере.</string>
     <string name="ua_read_only">Harness хранит эти настройки только для чтения, поэтому отсюда их изменить нельзя.</string>
-    <string name="ua_missing">В harness больше нет плагина dsh-ui-sync.</string>
+    <string name="ua_missing">В Harness больше нет плагина dsh-ui-sync.</string>
     <string name="ua_refresh_failed">Не удалось обновить. Показано то, что загрузилось раньше.</string>
     <string name="ua_err_conflict">Кто-то другой изменил эти настройки в тот же момент. Попробуйте ещё раз.</string>
     <string name="ua_err_rejected">Harness не принял это изменение.</string>
-    <string name="ua_err_unreachable">Не удалось связаться с harness. Ничего не сохранено.</string>
+    <string name="ua_err_unreachable">Не удалось связаться с Harness. Ничего не сохранено.</string>
     <string name="ua_err_unavailable">Через это подключение нельзя менять дополнения.</string>
     <!-- Finding add-ons when the harness has not listed them yet. -->
     <string name="ua_empty_title">Пока дополнений нет</string>
@@ -38,12 +38,12 @@
     <string name="ua_find">Найти дополнения</string>
     <string name="ua_find_more">Поискать новые дополнения</string>
     <string name="ua_find_again">Поискать ещё раз</string>
-    <string name="ua_find_hint">Страница harness незаметно откроется на несколько секунд, чтобы плагины сообщили, что они добавляют. Потом она закроется сама.</string>
+    <string name="ua_find_hint">Страница Harness незаметно откроется на несколько секунд, чтобы плагины сообщили, что они добавляют. Потом она закроется сама.</string>
     <string name="ua_finding">Ищем дополнения</string>
     <string name="ua_found">Дополнения найдены. Выберите, где показывать каждое.</string>
     <string name="ua_nothing_title">Ничего не найдено</string>
-    <string name="ua_nothing">Плагины этого harness не добавляют ни питомца, ни кнопок, ничего, что могут показать телефон или компьютер.</string>
-    <string name="ua_find_failed">Не удалось открыть страницу harness для поиска. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="ua_nothing">Плагины этого Harness не добавляют ни питомца, ни кнопок, ничего, что могут показать телефон или компьютер.</string>
+    <string name="ua_find_failed">Не удалось открыть страницу Harness для поиска. Проверьте подключение и попробуйте ещё раз.</string>
     <!-- An add-on over the chat: the hold menu on one, and the switch in the chat's Details. -->
     <string name="ua_hold_hide">Скрыть дополнения в этом чате</string>
     <string name="ua_hold_hide_detail">Вернуть их можно в сведениях этого чата.</string>

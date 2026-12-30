@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Harness settings: the area in Settings and its pages. -->
-    <string name="hs_title">harness-এর সেটিংস</string>
+    <string name="hs_title">Harness-এর সেটিংস</string>
     <string name="hs_entry_summary">ওয়েব সার্চ, শেলের সীমা, সাবএজেন্ট এবং আরও কিছু</string>
-    <string name="hs_intro">harness নিজের কাছে যে সেটিংস রাখে। এগুলো আপনি যে harness-এ যুক্ত আছেন তার ওপর কাজ করে।</string>
+    <string name="hs_intro">Harness নিজের কাছে যে সেটিংস রাখে। এগুলো আপনি যে Harness-এ যুক্ত আছেন তার ওপর কাজ করে।</string>
     <string name="hs_section_more">আরও সেটিংস</string>
-    <string name="hs_empty">এই harness-এ এখানে বদলানোর মতো কোনো সেটিংস নেই।</string>
-    <string name="hs_unsupported">এই harness অ্যাপকে তার সেটিংস বদলাতে দেয় না। harness-এই সেগুলো বদলান, অথবা তাকে আপডেট করুন।</string>
-    <string name="hs_read_only">harness এই সেটিংস শুধু পড়ার জন্য রাখে, তাই এখান থেকে বদলানো যাবে না।</string>
+    <string name="hs_empty">এই Harness-এ এখানে বদলানোর মতো কোনো সেটিংস নেই।</string>
+    <string name="hs_unsupported">এই Harness অ্যাপকে তার সেটিংস বদলাতে দেয় না। Harness-এই সেগুলো বদলান, অথবা তাকে আপডেট করুন।</string>
+    <string name="hs_read_only">Harness এই সেটিংস শুধু পড়ার জন্য রাখে, তাই এখান থেকে বদলানো যাবে না।</string>
     <string name="hs_refresh_failed">রিফ্রেশ করা যায়নি। আগে যা লোড হয়েছিল তা-ই দেখানো হচ্ছে।</string>
-    <string name="hs_note_restart">এই পেজের বদল কার্যকর হতে harness রিস্টার্ট করুন।</string>
+    <string name="hs_note_restart">এই পেজের বদল কার্যকর হতে Harness রিস্টার্ট করুন।</string>
 
     <!-- Page names and one-line descriptions. -->
     <string name="hs_page_web_search">ওয়েব সার্চ</string>
@@ -75,16 +75,16 @@
     <string name="hs_f_count">প্রতি সার্চে ফলাফল</string>
     <string name="hs_f_count_hint">প্রতিটি কোয়েরি কতগুলো ফলাফল ফেরত দেয়, 1 থেকে 50। এতে সার্চের সংখ্যা সীমিত হয় না।</string>
     <string name="hs_key_unset">কোনো কী সেট করা নেই। শুধু DeepSeek অ্যাকাউন্টের মডেল ব্যবহার করা চ্যাটই ডিফল্ট ঠিকানা দিয়ে সার্চ করতে পারে।</string>
-    <string name="hs_key_hint">harness-এ সেভ থাকে, তার সেটিংস ফাইলে কখনো নয়। বর্তমান কী রাখতে ফাঁকা রাখুন।</string>
+    <string name="hs_key_hint">Harness-এ সেভ থাকে, তার সেটিংস ফাইলে কখনো নয়। বর্তমান কী রাখতে ফাঁকা রাখুন।</string>
     <string name="hs_key_remove_title">ওয়েব সার্চের কী সরাবেন?</string>
-    <string name="hs_key_remove_body">harness এই কী ভুলে যাবে। যে ওয়েব সার্চের এটি দরকার, নতুন কী যোগ করা পর্যন্ত তা কাজ করবে না।</string>
+    <string name="hs_key_remove_body">Harness এই কী ভুলে যাবে। যে ওয়েব সার্চের এটি দরকার, নতুন কী যোগ করা পর্যন্ত তা কাজ করবে না।</string>
     <string name="hs_key_shared">এই কী শেয়ার করা। এই সেটিংসও এটি ব্যবহার করে: %1$s। এখানে এটি বদলালে বা সরালে সেগুলোও বদলে যাবে।</string>
 
     <!-- A secret field the app has no words for. -->
-    <string name="hs_secret_set">harness-এ একটি মান সেভ করা আছে।</string>
+    <string name="hs_secret_set">Harness-এ একটি মান সেভ করা আছে।</string>
     <string name="hs_secret_unset">এখনো কিছু সেভ করা নেই।</string>
     <string name="hs_secret_remove_title">সেভ করা মান সরাবেন?</string>
-    <string name="hs_secret_remove_body">harness সেটি ভুলে যাবে। পরে নতুন একটি যোগ করতে পারবেন।</string>
+    <string name="hs_secret_remove_body">Harness সেটি ভুলে যাবে। পরে নতুন একটি যোগ করতে পারবেন।</string>
 
     <!-- What is wrong with what was typed. -->
     <string name="hs_err_required">এটি ফাঁকা রাখা যাবে না।</string>
@@ -102,9 +102,9 @@
     <string name="hs_err_max_items">সর্বোচ্চ আইটেম সংখ্যা: %1$s।</string>
 
     <!-- A change that did not go through. -->
-    <string name="hs_fail_rejected">harness এটি মানেনি। আপনার আগের মান ফিরে এসেছে।</string>
+    <string name="hs_fail_rejected">Harness এটি মানেনি। আপনার আগের মান ফিরে এসেছে।</string>
     <string name="hs_fail_conflict">এটি অন্য কোথাও বদলানো হয়েছে। সর্বশেষ মান দেখানো হচ্ছে।</string>
-    <string name="hs_fail_unreachable">harness-এ পৌঁছানো যায়নি। কিছু বদলায়নি।</string>
+    <string name="hs_fail_unreachable">Harness-এ পৌঁছানো যায়নি। কিছু বদলায়নি।</string>
     <string name="hs_page_permissions">অনুমতি</string>
     <string name="hs_page_permissions_desc">নতুন সেশনের জন্য ডিফল্ট অনুমতি প্রিসেট।</string>
     <string name="hs_page_agent_presets">এজেন্ট প্রিসেট</string>

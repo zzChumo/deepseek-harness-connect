@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · เครื่องมือ %2$s</string>
     <string name="chat_stats_tokens">เข้า %1$s · ออก %2$s</string>
+    <string name="chat_status_completed">เสร็จแล้ว</string>
     <string name="chat_status_idle">ว่าง</string>
     <string name="chat_status_running">กำลังทำงาน</string>
     <string name="chat_stopped">หยุดแล้ว</string>
@@ -286,12 +287,12 @@
     <string name="common_retry">ลองอีกครั้ง</string>
     <string name="common_save">บันทึก</string>
     <string name="common_search">ค้นหา</string>
-    <string name="connect_auto_lan">เชื่อมต่ออัตโนมัติกับ harness ที่พบผ่าน Wi-Fi</string>
-    <string name="connect_auto_last">เชื่อมต่อใหม่กับ harness ที่ใช้ล่าสุด</string>
-    <string name="connect_auto_loopback">เชื่อมต่ออัตโนมัติกับ harness บนอุปกรณ์นี้</string>
+    <string name="connect_auto_lan">เชื่อมต่ออัตโนมัติกับ Harness ที่พบผ่าน Wi-Fi</string>
+    <string name="connect_auto_last">เชื่อมต่อใหม่กับ Harness ที่ใช้ล่าสุด</string>
+    <string name="connect_auto_loopback">เชื่อมต่ออัตโนมัติกับ Harness บนอุปกรณ์นี้</string>
     <string name="connect_auto_relay">เชื่อมต่อรีเลย์ที่จับคู่ไว้อัตโนมัติเมื่ออยู่บน Wi-Fi</string>
-    <string name="connect_auto_start_loopback">เริ่ม harness ใน Termux เมื่อเปิดแอป</string>
-    <string name="connect_auto_start_loopback_hint">จะเริ่มเฉพาะเมื่อ harness ยังไม่ทำงาน และหลังจากอนุญาตคำสั่ง Termux แล้วเท่านั้น</string>
+    <string name="connect_auto_start_loopback">เริ่ม Harness ใน Termux เมื่อเปิดแอป</string>
+    <string name="connect_auto_start_loopback_hint">จะเริ่มเฉพาะเมื่อ Harness ยังไม่ทำงาน และหลังจากอนุญาตคำสั่ง Termux แล้วเท่านั้น</string>
     <string name="connect_auto_title">เชื่อมต่ออัตโนมัติ</string>
     <string name="connect_button">เชื่อมต่อ</string>
     <string name="connect_checking">กำลังตรวจสอบ…</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s ปฏิเสธการเชื่อมต่อ ถ้าไม่เปิดโหมด LAN harness จะรับการเชื่อมต่อจากคอมพิวเตอร์เครื่องนั้นเองเท่านั้น ให้เปิดโหมด LAN แล้วรีสตาร์ท harness ถ้าเคยเปลี่ยนพอร์ต ให้ตรวจว่าตรงกัน</string>
     <string name="connect_fail_relay_session">รีเลย์ที่ %1$s ยอมรับอุปกรณ์นี้แล้ว แต่ harness ที่อยู่หลังรีเลย์ไม่ยอมให้รีเลย์ลงชื่อเข้าใช้ การจับคู่ใหม่ไม่ช่วยอะไร ให้อัปเดต dsh-relay บนคอมพิวเตอร์เครื่องนั้นแล้วรีสตาร์ท dsh web</string>
     <string name="connect_fail_relay_session_title">harness ปฏิเสธรีเลย์</string>
-    <string name="connect_fail_streams">%1$s ตอบกลับ แต่เปิดสตรีมเหตุการณ์ไม่ได้ VPN หรือพร็อกซี DNS ส่วนตัวบนโทรศัพท์อาจบล็อกการเชื่อมต่อ WebSocket ให้ปิดแล้วลองใหม่ นอกจากนี้ Android อาจระงับการทำงานของแอปทันทีหลังเปิด ให้บังคับหยุดแอปแล้วลองใหม่</string>
+    <string name="connect_fail_streams">%1$s ตอบกลับ แต่เปิดสตรีมเหตุการณ์ไม่ได้ VPN หรือพร็อกซี DNS ส่วนตัวบนโทรศัพท์อาจบล็อกการเชื่อมต่อ WebSocket ให้ปิดแล้วลองใหม่ นอกจากนี้ระบบอาจระงับการทำงานของแอปทันทีหลังเปิด ให้บังคับหยุดแอปแล้วลองใหม่</string>
     <string name="connect_fail_subnet">%1$s ไม่ได้อยู่ในเครือข่ายเดียวกับโทรศัพท์เครื่องนี้ ตอนนี้โทรศัพท์อยู่บน %2$s ให้เชื่อมอุปกรณ์ทั้งสองเครื่องเข้ากับเครือข่ายเราเตอร์เดียวกัน Wi-Fi สำหรับแขกหรืออุปกรณ์ IoT มักถูกแยกไว้ต่างหาก และการสแกนเครือข่ายจะค้นเฉพาะ %2$s</string>
     <string name="connect_fail_timeout">ไม่มีการตอบกลับจาก %1$s ส่วนใหญ่เกิดจากไฟร์วอลล์ของคอมพิวเตอร์บล็อกการเชื่อมต่อขาเข้าที่พอร์ต %2$d ให้อนุญาตแล้วลองใหม่ นอกจากนี้ เราเตอร์บางรุ่นยังกั้นไม่ให้อุปกรณ์ Wi-Fi เข้าถึงอุปกรณ์แบบมีสาย</string>
     <string name="connect_fail_tls">%1$s ตอบกลับ แต่เชื่อมต่อแบบปลอดภัย (HTTPS) ไม่สำเร็จ ถ้าพร็อกซีของคุณใช้ certificate authority (CA) ของตัวเอง ให้ติดตั้งใบรับรอง CA นั้นบนโทรศัพท์เครื่องนี้ แต่ถ้าที่อยู่นี้ไม่ได้ใช้ HTTPS จริง ให้เชื่อมต่อโดยไม่ใส่ https://</string>
@@ -614,7 +615,7 @@
     <string name="scan_hint">หันกล้องไปที่รหัสบนหน้าจับคู่ของรีเลย์</string>
     <string name="scan_type_instead">พิมพ์รหัสแทน</string>
     <string name="settings_connection_disconnect">ตัดการเชื่อมต่อ</string>
-    <string name="settings_connection_disconnect_confirm">ตัดการเชื่อมต่อจาก harness หรือไม่</string>
+    <string name="settings_connection_disconnect_confirm">ตัดการเชื่อมต่อจาก Harness หรือไม่</string>
     <string name="settings_connection_disconnect_message">คุณจะกลับไปที่หน้าเชื่อมต่อ</string>
     <string name="settings_title">การตั้งค่า</string>
     <string name="subagent_command_denied">เอเจนต์ผู้ช่วยถามคุณไม่ได้ คำสั่งนี้จึงไม่ได้รัน</string>

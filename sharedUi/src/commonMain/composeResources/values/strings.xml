@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · tools %2$s</string>
     <string name="chat_stats_tokens">%1$s in · %2$s out</string>
+    <string name="chat_status_completed">Completed</string>
     <string name="chat_status_idle">Idle</string>
     <string name="chat_status_running">Working</string>
     <string name="chat_stopped">Stopped</string>
@@ -286,11 +287,11 @@
     <string name="common_retry">Retry</string>
     <string name="common_save">Save</string>
     <string name="common_search">Search</string>
-    <string name="connect_auto_lan">Auto-connect to a harness found on Wi-Fi</string>
-    <string name="connect_auto_last">Reconnect to the last harness you used</string>
-    <string name="connect_auto_loopback">Auto-connect to the harness on this device</string>
+    <string name="connect_auto_lan">Auto-connect to a Harness found on Wi-Fi</string>
+    <string name="connect_auto_last">Reconnect to the last Harness you used</string>
+    <string name="connect_auto_loopback">Auto-connect to the Harness on this device</string>
     <string name="connect_auto_relay">Auto-connect to a paired relay on Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Start the harness in Termux when the app opens</string>
+    <string name="connect_auto_start_loopback">Start the Harness in Termux when the app opens</string>
     <string name="connect_auto_start_loopback_hint">Only if it isn't already running, and only after you've allowed Termux commands.</string>
     <string name="connect_auto_title">Auto-connect</string>
     <string name="connect_button">Connect</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s refused the connection. The harness only listens on the computer itself unless LAN mode is on. Turn it on and restart the harness. If you changed the port, check that it matches.</string>
     <string name="connect_fail_relay_session">The relay at %1$s accepted this device, but the harness behind it refused the relay's sign-in. Pairing again won't help. Update dsh-relay on that computer and restart dsh web.</string>
     <string name="connect_fail_relay_session_title">The harness refused the relay</string>
-    <string name="connect_fail_streams">%1$s answered, but its event stream wouldn't open. A VPN or private-DNS proxy on this phone can block WebSocket connections. Turn it off and try again. Android can also freeze the app right after launch. If so, force-stop the app and try again.</string>
+    <string name="connect_fail_streams">%1$s answered, but its event stream wouldn't open. A VPN or private-DNS proxy on this phone can block WebSocket connections. Turn it off and try again. The system can also freeze the app right after launch. If so, force-stop the app and try again.</string>
     <string name="connect_fail_subnet">%1$s isn't on this phone's network. This phone is on %2$s. Connect both devices to the same router network. Guest and IoT Wi-Fi are usually kept separate, and Scan network only searches %2$s.</string>
     <string name="connect_fail_timeout">Nothing answered at %1$s. The computer's firewall is probably blocking incoming connections on port %2$d. Allow it and try again. Some routers also stop Wi-Fi devices from reaching wired ones.</string>
     <string name="connect_fail_tls">%1$s answered, but the secure (HTTPS) connection failed. If your proxy uses a local certificate authority, install its CA certificate on this phone. If the address doesn't serve HTTPS, connect without https://.</string>
@@ -614,7 +615,7 @@
     <string name="scan_hint">Point the camera at the code on the relay's pairing page</string>
     <string name="scan_type_instead">Type the code instead</string>
     <string name="settings_connection_disconnect">Disconnect</string>
-    <string name="settings_connection_disconnect_confirm">Disconnect from the harness?</string>
+    <string name="settings_connection_disconnect_confirm">Disconnect from the Harness?</string>
     <string name="settings_connection_disconnect_message">You will return to the connection screen.</string>
     <string name="settings_title">Settings</string>
     <string name="subagent_command_denied">A helper agent can't ask you, so this command didn't run.</string>

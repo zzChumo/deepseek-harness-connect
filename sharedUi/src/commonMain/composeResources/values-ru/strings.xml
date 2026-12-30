@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · инструменты %2$s</string>
     <string name="chat_stats_tokens">Вход %1$s · выход %2$s</string>
+    <string name="chat_status_completed">Завершён</string>
     <string name="chat_status_idle">Ожидает</string>
     <string name="chat_status_running">Работает</string>
     <string name="chat_stopped">Остановлено</string>
@@ -286,11 +287,11 @@
     <string name="common_retry">Повторить</string>
     <string name="common_save">Сохранить</string>
     <string name="common_search">Поиск</string>
-    <string name="connect_auto_lan">Автоподключение к обнаруженному harness по Wi-Fi</string>
-    <string name="connect_auto_last">Переподключаться к последнему использованному harness</string>
-    <string name="connect_auto_loopback">Автоподключение к harness на этом устройстве</string>
+    <string name="connect_auto_lan">Автоподключение к обнаруженному Harness по Wi-Fi</string>
+    <string name="connect_auto_last">Переподключаться к последнему использованному Harness</string>
+    <string name="connect_auto_loopback">Автоподключение к Harness на этом устройстве</string>
     <string name="connect_auto_relay">Автоподключение к сопряжённому реле по Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Запускать harness в Termux при открытии приложения</string>
+    <string name="connect_auto_start_loopback">Запускать Harness в Termux при открытии приложения</string>
     <string name="connect_auto_start_loopback_hint">Только если он ещё не запущен и только после того, как команды Termux разрешены.</string>
     <string name="connect_auto_title">Автоподключение</string>
     <string name="connect_button">Подключиться</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s отклонил подключение. Пока не включён режим LAN, harness принимает подключения только на самом компьютере. Включите этот режим и перезапустите harness. Если вы меняли порт, проверьте, что он совпадает.</string>
     <string name="connect_fail_relay_session">Реле на %1$s приняло это устройство, но стоящий за ним harness не принял само реле. Повторное сопряжение не поможет. Обновите dsh-relay на том компьютере и перезапустите dsh web.</string>
     <string name="connect_fail_relay_session_title">Harness отклонил реле</string>
-    <string name="connect_fail_streams">%1$s ответил, но поток событий не открылся. VPN или частный DNS на этом телефоне может блокировать WebSocket. Отключите его и повторите попытку. Ещё Android мог заморозить само приложение сразу после запуска: остановите его принудительно и попробуйте снова.</string>
+    <string name="connect_fail_streams">%1$s ответил, но поток событий не открылся. VPN или частный DNS на этом телефоне может блокировать WebSocket. Отключите его и повторите попытку. Ещё система могла заморозить само приложение сразу после запуска: остановите его принудительно и попробуйте снова.</string>
     <string name="connect_fail_subnet">%1$s не в сети этого телефона. Телефон находится в сети %2$s. Подключите оба устройства к одной сети роутера. Гостевая сеть Wi-Fi обычно изолирована, а поиск проверяет только %2$s.</string>
     <string name="connect_fail_timeout">Нет ответа от %1$s. Чаще всего брандмауэр компьютера блокирует входящие подключения к порту %2$d. Разрешите их и повторите попытку. Некоторые роутеры также не пускают Wi-Fi-устройства к проводным.</string>
     <string name="connect_fail_tls">%1$s ответил, но защищённое соединение (HTTPS) не установилось. Если ваш прокси использует локальный центр сертификации, установите его сертификат на этот телефон. А если по этому адресу на самом деле нет HTTPS, подключайтесь без https://.</string>
@@ -614,7 +615,7 @@
     <string name="scan_hint">Наведите камеру на код на странице сопряжения реле</string>
     <string name="scan_type_instead">Ввести код вручную</string>
     <string name="settings_connection_disconnect">Отключиться</string>
-    <string name="settings_connection_disconnect_confirm">Отключиться от harness?</string>
+    <string name="settings_connection_disconnect_confirm">Отключиться от Harness?</string>
     <string name="settings_connection_disconnect_message">Вы вернётесь на экран подключения.</string>
     <string name="settings_title">Настройки</string>
     <string name="subagent_command_denied">Вспомогательный агент не может спросить вас, поэтому команда не выполнилась.</string>

@@ -232,6 +232,7 @@ fun ChatTranscript(
     fun atTail(): Boolean =
         listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
     var followTail by remember(sessionId) { mutableStateOf(true) }
+    var mouseDragSelecting by remember(sessionId) { mutableStateOf(false) }
 
     // A reply is one row, and a long one is taller than the screen. Scrolled up inside that row the
     // reader's anchor is still index 0, and the row keeps growing away from its fixed bottom edge:
@@ -274,15 +275,18 @@ fun ChatTranscript(
     }
     // Captured where the reader came to rest, not on every delta: the effect is keyed on the
     // following flag alone, so `rows` here is the page they left.
-    LaunchedEffect(followTail, policy) {
-        frozenRows = if (followTail) null else rows
+    // Also freeze while a primary-button mouse drag is active so streaming deltas or turn
+    // settlement do not shift text under the cursor or rebuild the streaming row mid-selection.
+    val shouldFreezeRows = !followTail || mouseDragSelecting
+    LaunchedEffect(shouldFreezeRows, policy) {
+        frozenRows = if (shouldFreezeRows) (frozenRows ?: rows) else null
     }
-    LaunchedEffect(itemCount, followTail, followStreaming) {
+    LaunchedEffect(itemCount, followTail, followStreaming, mouseDragSelecting) {
         // itemCount rather than the rows themselves: a delta changes the text of a row, not how
         // many rows there are, and only the arrival of a row can land the tail out of view.
         // followStreaming is the user's choice: off leaves the arrival below the viewport and lets
         // the jump pill report it instead.
-        if (followStreaming && followTail && itemCount > 0 && !listState.isScrollInProgress) {
+        if (followStreaming && followTail && !mouseDragSelecting && itemCount > 0 && !listState.isScrollInProgress) {
             listState.requestScrollToItem(0)
         }
     }
@@ -432,7 +436,11 @@ fun ChatTranscript(
     val readingAnchor = remember(listState, sessionId) { TranscriptReadingAnchor() }
     val readingScope = rememberCoroutineScope()
     // A tap anywhere on the transcript ends a text selection made in it (issue #90); see the modifier.
-    SideScrollWheelHost(modifier.fillMaxSize().clearSelectionOnTap().onGloballyPositioned { viewport ->
+    SideScrollWheelHost(
+        modifier
+            .fillMaxSize()
+            .clearSelectionOnTap(onMouseDragChange = { mouseDragSelecting = it })
+            .onGloballyPositioned { viewport ->
         readingAnchor.schedule(readingScope, viewport, listState) { followTail }
     }) {
     LazyColumn(

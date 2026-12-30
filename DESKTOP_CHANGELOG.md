@@ -3,6 +3,66 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Pre_Release] - 2026-12-30
+
+### Bug Fixes
+
+- **desktop**: Add gdbus Linux notification fallback and deduplicate racing idle/turn alerts ([`08284516`](https://github.com/zzChumo/deepseek-harness-connect/commit/082845161199721f181f5aeab2cee1866a654137))
+
+### Testing
+
+- **sharedUi,desktop**: Fix coroutine teardown and settings race flakiness in CI ([`60f81728`](https://github.com/zzChumo/deepseek-harness-connect/commit/60f81728291bc5c83692793da3fdd2a2a3dc827c))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`dad9144a`](https://github.com/zzChumo/deepseek-harness-connect/commit/dad9144a1be067c06acb08f8af06e468d737ab0d))
+
+## [0.27.3-Beta-1] - 2026-12-29
+
+### Features
+
+- **desktop**: Enable native desktop notifications and wire SessionStore notificationSink ([`e99a6196`](https://github.com/zzChumo/deepseek-harness-connect/commit/e99a619600cc720f92839cdec0a963079fe6e520))
+
+### Bug Fixes
+
+- **i18n**: Replace Android wording with platform-neutral system/device copy ([`97b2e0c3`](https://github.com/zzChumo/deepseek-harness-connect/commit/97b2e0c3d7dcae5d2236b95d1c12691d88801abf))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`86fa7272`](https://github.com/zzChumo/deepseek-harness-connect/commit/86fa7272ac860672d5ec871e53fe6b962652622b))
+
+## [0.27.3-Beta] - 2026-12-29
+
+### Bug Fixes
+
+- **ui**: Extend card option row hover and hit area across horizontal margins ([`51a62f30`](https://github.com/zzChumo/deepseek-harness-connect/commit/51a62f30bd7eb9f49d9b68b4e38960a64ab2b6be))
+- **desktop**: Prevent miss-crossed selection crash in MultiSelectionLayout ([`2e00128f`](https://github.com/zzChumo/deepseek-harness-connect/commit/2e00128fc917745e58f8767e1e805c3bd99ef92e))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5719fe76`](https://github.com/zzChumo/deepseek-harness-connect/commit/5719fe76550b49e8063b3b8fde79b0ff0a432150))
+
+## [0.27.3-Alpha] - 2026-12-29
+
+### Bug Fixes
+
+- **ui,desktop**: Narrow sidebar resize handle to 10dp and disable pane body drag ([`ef08618b`](https://github.com/zzChumo/deepseek-harness-connect/commit/ef08618b8a6d31476a78e36ec3d1057c5d0408a1))
+- **session**: Emit updated session rows before rebuilding conversation on follow snapshot ([`0f1d4541`](https://github.com/zzChumo/deepseek-harness-connect/commit/0f1d4541deea44a628c252fa40743f6f1d311116))
+
+### Refactoring
+
+- **BREAKING** **ui**: Unify remote/settings UI, deduplicate strings, and add plugin shortcut ([`6381ff4e`](https://github.com/zzChumo/deepseek-harness-connect/commit/6381ff4eae9c28e0482fd33410558aaaed6c513f))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`f094114c`](https://github.com/zzChumo/deepseek-harness-connect/commit/f094114cfcefb88e420111183ac460c54ad9e265))
+
+## [0.27.2-Release-Fix] - 2026-12-28
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`1e4b86cb`](https://github.com/zzChumo/deepseek-harness-connect/commit/1e4b86cb5a0dbca5699fd0eed39f925d26d5f121))
+
 ## [0.27.2-Fix-Alpha] - 2026-12-28
 
 ### Bug Fixes

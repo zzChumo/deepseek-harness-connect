@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,11 +32,17 @@ import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.connection.ConnectionPhase
 import com.labteto.dshmobile.connection.HostConfig
 import com.labteto.dshmobile.shared.resources.Res
+import com.labteto.dshmobile.shared.resources.common_cancel
 import com.labteto.dshmobile.shared.resources.common_connected
 import com.labteto.dshmobile.shared.resources.common_loading
 import com.labteto.dshmobile.shared.resources.common_offline
 import com.labteto.dshmobile.shared.resources.common_reconnecting
+import com.labteto.dshmobile.shared.resources.connect_auto_lan
+import com.labteto.dshmobile.shared.resources.connect_auto_last
+import com.labteto.dshmobile.shared.resources.connect_auto_loopback
 import com.labteto.dshmobile.shared.resources.connect_auto_relay
+import com.labteto.dshmobile.shared.resources.connect_auto_start_loopback
+import com.labteto.dshmobile.shared.resources.connect_auto_start_loopback_hint
 import com.labteto.dshmobile.shared.resources.connect_mode_lan
 import com.labteto.dshmobile.shared.resources.connect_mode_loopback
 import com.labteto.dshmobile.shared.resources.connect_mode_relay
@@ -45,14 +52,18 @@ import com.labteto.dshmobile.shared.resources.remote_copy_address
 import com.labteto.dshmobile.shared.resources.remote_open_controls
 import com.labteto.dshmobile.shared.resources.remote_reconnect
 import com.labteto.dshmobile.shared.resources.settings_connection_disconnect
+import com.labteto.dshmobile.shared.resources.settings_connection_disconnect_confirm
+import com.labteto.dshmobile.shared.resources.settings_connection_disconnect_message
 import com.labteto.dshmobile.ui.components.DsButton
 import com.labteto.dshmobile.ui.components.DsButtonSize
 import com.labteto.dshmobile.ui.components.DsButtonVariant
+import com.labteto.dshmobile.ui.components.DsDialog
 import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsIcons
 import com.labteto.dshmobile.ui.components.FeatherIcons
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
+import com.labteto.dshmobile.ui.components.ToggleRow
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.rememberCopier
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
@@ -196,6 +207,201 @@ fun remotePlaintextLabel(): String = stringResource(Res.string.connect_relay_pla
 /** Shared localized label for the paired-relay Wi-Fi auto-connect switch. */
 @Composable
 fun remoteAutoRelayLabel(): String = stringResource(Res.string.connect_auto_relay)
+
+/** Shared localized label for copying the host address. */
+@Composable
+fun remoteCopyAddressLabel(): String = stringResource(Res.string.remote_copy_address)
+
+/** Shared localized label for auto-starting the Termux harness when the app opens. */
+@Composable
+fun remoteAutoStartLoopbackLabel(): String = stringResource(Res.string.connect_auto_start_loopback)
+
+/** Shared localized hint for auto-starting the Termux harness when the app opens. */
+@Composable
+fun remoteAutoStartLoopbackHint(): String = stringResource(Res.string.connect_auto_start_loopback_hint)
+
+/** Shared confirmation dialog before disconnecting from the current harness. */
+@Composable
+fun DisconnectConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = DsTheme.colors
+    DsDialog(
+        title = stringResource(Res.string.settings_connection_disconnect_confirm),
+        onDismiss = onDismiss,
+    ) {
+        Text(
+            stringResource(Res.string.settings_connection_disconnect_message),
+            style = DsType.std14,
+            color = colors.labelSecondary,
+            modifier = Modifier.padding(bottom = DsSpacing.medium),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
+            DsButton(
+                text = stringResource(Res.string.settings_connection_disconnect),
+                onClick = onConfirm,
+                variant = DsButtonVariant.Danger,
+            )
+            DsButton(
+                text = stringResource(Res.string.common_cancel),
+                onClick = onDismiss,
+                variant = DsButtonVariant.Ghost,
+            )
+        }
+    }
+}
+
+/** Horizontal chrome of a Normal [DsButton] with an icon: 16dp padding * 2 + 18dp icon + 8dp gap + 4dp slack. */
+private val NormalIconButtonChrome = 62.dp
+
+/**
+ * Adaptive Disconnect + Reconnect action bar shared by the Remote Control sheet and Settings.
+ *
+ * Measures both localized labels against the available width and steps cleanly through
+ * [RemoteActionRowLayout.Full], [RemoteActionRowLayout.IconReconnect], and
+ * [RemoteActionRowLayout.Stacked].
+ */
+@Composable
+fun RemoteConnectionActionRow(
+    disconnectEnabled: Boolean,
+    reconnectEnabled: Boolean,
+    onDisconnect: () -> Unit,
+    onReconnect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = DsTheme.colors
+    val disconnectLabel = stringResource(Res.string.settings_connection_disconnect)
+    val reconnectLabel = stringResource(Res.string.remote_reconnect)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val actionLayout = remember(
+            maxWidth,
+            disconnectLabel,
+            reconnectLabel,
+            density.density,
+            density.fontScale,
+            measurer,
+        ) {
+            fun widthOf(text: String): Dp = with(density) {
+                measurer.measure(text, DsType.button, softWrap = false, maxLines = 1).size.width.toDp()
+            } + NormalIconButtonChrome
+            chooseRemoteActionRowLayout(
+                rowWidth = maxWidth,
+                disconnectWidth = widthOf(disconnectLabel),
+                reconnectWidth = widthOf(reconnectLabel),
+                hasReconnect = true,
+                hasCopy = false,
+            )
+        }
+        when (actionLayout) {
+            RemoteActionRowLayout.Full -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
+            ) {
+                DsButton(
+                    text = disconnectLabel,
+                    onClick = onDisconnect,
+                    enabled = disconnectEnabled,
+                    variant = DsButtonVariant.Danger,
+                    size = DsButtonSize.Normal,
+                    icon = FeatherIcons.Power,
+                    modifier = Modifier.weight(1f),
+                )
+                DsButton(
+                    text = reconnectLabel,
+                    onClick = onReconnect,
+                    enabled = reconnectEnabled,
+                    variant = DsButtonVariant.Outline,
+                    size = DsButtonSize.Normal,
+                    icon = FeatherIcons.RefreshCw,
+                )
+            }
+            RemoteActionRowLayout.IconReconnect -> Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DsSpacing.small),
+            ) {
+                DsButton(
+                    text = disconnectLabel,
+                    onClick = onDisconnect,
+                    enabled = disconnectEnabled,
+                    variant = DsButtonVariant.Danger,
+                    size = DsButtonSize.Normal,
+                    icon = FeatherIcons.Power,
+                    modifier = Modifier.weight(1f),
+                )
+                DsIconButton(
+                    icon = FeatherIcons.RefreshCw,
+                    contentDescription = reconnectLabel,
+                    onClick = onReconnect,
+                    enabled = reconnectEnabled,
+                    tint = colors.labelSecondary,
+                    iconSize = 18.dp,
+                    bordered = true,
+                )
+            }
+            RemoteActionRowLayout.Stacked -> Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(DsSpacing.small),
+            ) {
+                DsButton(
+                    text = disconnectLabel,
+                    onClick = onDisconnect,
+                    enabled = disconnectEnabled,
+                    variant = DsButtonVariant.Danger,
+                    size = DsButtonSize.Normal,
+                    icon = FeatherIcons.Power,
+                    allowWrap = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DsButton(
+                    text = reconnectLabel,
+                    onClick = onReconnect,
+                    enabled = reconnectEnabled,
+                    variant = DsButtonVariant.Outline,
+                    size = DsButtonSize.Normal,
+                    icon = FeatherIcons.RefreshCw,
+                    allowWrap = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/** Core auto-connect switches shared by the Remote Control sheet and App Settings. */
+@Composable
+fun AutoConnectSwitches(
+    autoConnectLast: Boolean,
+    autoConnectLan: Boolean,
+    autoConnectLoopback: Boolean,
+    onToggleLast: () -> Unit,
+    onToggleLan: () -> Unit,
+    onToggleLoopback: () -> Unit,
+    showDividers: Boolean = false,
+) {
+    val colors = DsTheme.colors
+    ToggleRow(
+        label = stringResource(Res.string.connect_auto_last),
+        checked = autoConnectLast,
+        onChange = onToggleLast,
+    )
+    if (showDividers) HorizontalDivider(color = colors.borderL1)
+    ToggleRow(
+        label = stringResource(Res.string.connect_auto_lan),
+        checked = autoConnectLan,
+        onChange = onToggleLan,
+    )
+    if (showDividers) HorizontalDivider(color = colors.borderL1)
+    ToggleRow(
+        label = stringResource(Res.string.connect_auto_loopback),
+        checked = autoConnectLoopback,
+        onChange = onToggleLoopback,
+    )
+}
 
 /** Localized live connection status label for [phase]. */
 @Composable

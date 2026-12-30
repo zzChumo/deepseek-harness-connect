@@ -122,8 +122,10 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -188,6 +190,11 @@ data class SessionRow(
      * ordinary session. See [subagentIdentityOf].
      */
     val subagent: SubagentIdentity? = null,
+    /**
+     * True when this session transitioned from running to idle while not currently open, until
+     * the user opens it (or it starts running again).
+     */
+    val unreadCompleted: Boolean = false,
 )
 
 /** One renderable workspace row. */
@@ -812,6 +819,8 @@ class SessionStore(
     private val runningBySession = HashMap<String, Boolean>()
     private var runningRevision = 0L
     private val runningRevisionBySession = HashMap<String, Long>()
+    /** Background sessions that finished running while not open; cleared once opened or re-started. */
+    private val completedUnreadSessions = HashSet<String>()
     private val titleBySession = HashMap<String, String>()
 
     /**
@@ -1012,6 +1021,7 @@ class SessionStore(
             uiAddonsSettings.reset()
             uiAddonsDiscovery.cancel()
             _uiAddonsInventory.value = null
+            synchronized(lock) { completedUnreadSessions.clear() }
         }
         else if (prev.phase == ConnectionPhase.CONNECTED && state.phase != ConnectionPhase.CONNECTED) questionSessions.disconnect()
         // A switch in flight when the socket drops can no longer be confirmed by a frame
@@ -1477,6 +1487,7 @@ class SessionStore(
                 workspaceOrder.addAll(frame.workspaceIds.ifEmpty { frame.workspaces.map { it.workspaceId } })
                 archived = frame.archivedSessionIds.toSet()
                 _archivedSessionIds.value = archived
+                if (completedUnreadSessions.removeAll(archived)) emitSessionsLocked()
                 _pinnedSessionIds.value = frame.pinnedSessionIds
                 emitWorkspacesLocked()
             }
@@ -1669,6 +1680,7 @@ class SessionStore(
             pendingKinds.remove(sessionId)
             runningBySession.remove(sessionId)
             runningRevisionBySession.remove(sessionId)
+            completedUnreadSessions.remove(sessionId)
             engagedSessions.remove(sessionId)
             presetBySession.remove(sessionId)
             questionEvents.discard(sessionId)
@@ -1680,6 +1692,11 @@ class SessionStore(
         val prev = runningBySession.put(sessionId, running)
         runningRevisionBySession[sessionId] = ++runningRevision
         var rowChanged = false
+        if (running) {
+            if (completedUnreadSessions.remove(sessionId)) rowChanged = true
+        } else if (prev == true && sessionId != currentId && sessionId !in archived) {
+            if (completedUnreadSessions.add(sessionId)) rowChanged = true
+        }
         sessionRows[sessionId]?.let {
             if (it.running != running) {
                 sessionRows[sessionId] = it.copy(running = running)
@@ -1760,6 +1777,7 @@ class SessionStore(
         synchronized(lock) {
             archived = ids.toSet()
             _archivedSessionIds.value = archived
+            if (completedUnreadSessions.removeAll(archived)) emitSessionsLocked()
         }
     }
 
@@ -1917,9 +1935,16 @@ class SessionStore(
 
     private fun emitSessionsLocked() {
         val rows = sessionRows.values.map { row ->
-            row.copy(pendingInteraction = pendingInteractionOf(
+            val pending = pendingInteractionOf(
                 pendingKinds[row.sessionId].orEmpty() + modernQuestionKinds[row.sessionId].orEmpty(),
-            ))
+            )
+            row.copy(
+                pendingInteraction = pending,
+                unreadCompleted = row.sessionId in completedUnreadSessions &&
+                    !row.running &&
+                    pending == null &&
+                    row.sessionId !in archived,
+            )
         }
         _sessions.value = rows
     }
@@ -2015,12 +2040,18 @@ class SessionStore(
                             listed = extractTitle(item.projections),
                             listedIsCurrent = item.projections?.kind != "cached",
                         )?.also { titleBySession[item.sessionId] = it }
+                        val prevRunning = runningBySession[item.sessionId]
                         val liveRev = runningRevisionBySession[item.sessionId] ?: 0L
                         val running = if (liveRev > startedAtRevision) {
                             runningBySession[item.sessionId] ?: item.running
                         } else {
                             runningBySession[item.sessionId] = item.running
                             item.running
+                        }
+                        if (running) {
+                            completedUnreadSessions.remove(item.sessionId)
+                        } else if (prevRunning == true && item.sessionId != currentId && item.sessionId !in archived) {
+                            completedUnreadSessions.add(item.sessionId)
                         }
                         sessionRows[item.sessionId] = SessionRow(
                             sessionId = item.sessionId,
@@ -2043,6 +2074,7 @@ class SessionStore(
                     }
                     // A session the host no longer lists has nothing left to remember.
                     engagedSessions.retainAll(sessionRows.keys)
+                    completedUnreadSessions.retainAll(sessionRows.keys)
                     runningBySession.keys.retainAll { id ->
                         id in sessionRows || (runningRevisionBySession[id] ?: 0L) > startedAtRevision
                     }
@@ -2124,6 +2156,7 @@ class SessionStore(
             val same = currentId == sessionId
             currentId = sessionId
             _currentSessionId.value = sessionId
+            if (completedUnreadSessions.remove(sessionId)) emitSessionsLocked()
             currentEvents.clear()
             currentHasMore = false
             currentBlank = sessionRows[sessionId]?.blank ?: true
@@ -2349,8 +2382,8 @@ class SessionStore(
             // Reconcile cached running state with the snapshot so a missed `api-session/status`
             // while away cannot leave the sidebar row or stop button stuck on "Streaming".
             val runningChanged = snapshotRunning != null && applyRunningLocked(sessionId, snapshotRunning)
-            rebuildCurrentLocked()
             if (runningChanged) emitSessionsLocked()
+            rebuildCurrentLocked()
         }
     }
 
@@ -3628,6 +3661,18 @@ class SessionStore(
 
     /** True while [sessionId] is the session currently open in the foreground. */
     fun isSessionOpen(sessionId: String): Boolean = currentSessionId.value == sessionId
+
+    /**
+     * Cancel every background collector owned by this store and wait for completion before a unit
+     * test calls `Dispatchers.resetMain()`. Without joining first, the `Dispatchers.Main.immediate`
+     * quota-binding collector can still run cancellation handlers after `resetMain()` and fail the
+     * next test with `UncaughtExceptionsBeforeTest` (`MissingMainCoroutineDispatcher`).
+     */
+    internal suspend fun closeForTest() {
+        withContext(NonCancellable) {
+            scope.coroutineContext[Job]?.cancelAndJoin()
+        }
+    }
 
     // ------------------------------------------------------------------ internal helpers
     private fun goalRefFromProjectionLocked(): GoalRef? {

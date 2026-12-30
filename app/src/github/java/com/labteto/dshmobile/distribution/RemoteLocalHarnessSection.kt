@@ -12,9 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +20,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.connection.AppSettings
-import com.labteto.dshmobile.connection.ConnectStage
 import com.labteto.dshmobile.models.AccountRequest
 import com.labteto.dshmobile.models.AccountStatus
 import com.labteto.dshmobile.models.canSignIn
@@ -36,12 +32,12 @@ import com.labteto.dshmobile.ui.components.DsButtonSize
 import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.DsCard
 import com.labteto.dshmobile.ui.components.StateDot
-import com.labteto.dshmobile.ui.components.StateDotState
 import com.labteto.dshmobile.ui.screens.harnesssettings.AccountHostViewModel
 import com.labteto.dshmobile.ui.screens.runtime.BuiltInControlsViewModel
-import com.labteto.dshmobile.ui.screens.runtime.RuntimeControlPage
-import com.labteto.dshmobile.ui.screens.runtime.RuntimeSetupPage
-import com.labteto.dshmobile.ui.screens.runtime.RuntimeSystem
+import com.labteto.dshmobile.ui.screens.runtime.BuiltInRuntimePages
+import com.labteto.dshmobile.ui.screens.runtime.rememberBuiltInRuntimePages
+import com.labteto.dshmobile.ui.screens.runtime.runtimeStateDot
+import com.labteto.dshmobile.ui.screens.runtime.runtimeStatusText
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -71,9 +67,7 @@ fun remoteLocalHarnessSection(
     val runningPort = (runtime as? RuntimeState.Running)?.takeIf { it.signIn == StartSignIn.SIGNED_IN }?.port
     LaunchedEffect(runningPort) { if (runningPort != null) accountMonitor.probeBuiltIn(runningPort) }
     val accountStatus = if (runningPort != null) builtInAccounts[runningPort] ?: AccountStatus.Unknown else AccountStatus.Unknown
-    var controlsOpen by rememberSaveable { mutableStateOf(false) }
-    var controlsAtLog by rememberSaveable { mutableStateOf(false) }
-    var setupOpen by rememberSaveable { mutableStateOf(false) }
+    val pages = rememberBuiltInRuntimePages()
 
     val start = { host.start(port) }
     val stop = {
@@ -87,27 +81,6 @@ fun remoteLocalHarnessSection(
         host.uninstall(keepUserData)
     }
 
-    fun action(action: RuntimeAction) {
-        when (action) {
-            RuntimeAction.SetUp, RuntimeAction.ShowProgress -> setupOpen = true
-            RuntimeAction.Start, RuntimeAction.RetryStart -> start()
-            RuntimeAction.Stop -> stop()
-            RuntimeAction.Restart -> restart()
-            RuntimeAction.RetryInstall -> {
-                if (!host.isMetered()) setUp()
-                setupOpen = true
-            }
-            RuntimeAction.FreeSpace -> RuntimeSystem.openStorageSettings(context)
-            RuntimeAction.UpdateApp -> host.updateApp { RuntimeSystem.openAppUpdate(context) }
-            RuntimeAction.OpenControls -> controlsOpen = true
-            RuntimeAction.ShowLog -> {
-                controlsAtLog = true
-                controlsOpen = true
-            }
-            RuntimeAction.Connect, RuntimeAction.UseOtherPort -> controlsOpen = true
-        }
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
         com.labteto.dshmobile.ui.components.SectionHeader(stringResource(R.string.connect_loopback_title))
         DsCard(verticalArrangement = Arrangement.spacedBy(DsSpacing.small)) {
@@ -115,14 +88,7 @@ fun remoteLocalHarnessSection(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StateDot(
-                when (runtime) {
-                    is RuntimeState.Running -> StateDotState.Done
-                    is RuntimeState.Failed -> StateDotState.Error
-                    is RuntimeState.Stopped, RuntimeState.NotInstalled, is RuntimeState.NotSupported -> StateDotState.Idle
-                    else -> StateDotState.Running
-                },
-            )
+            StateDot(runtimeStateDot(runtime))
             Spacer(Modifier.width(DsSpacing.small))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -131,16 +97,7 @@ fun remoteLocalHarnessSection(
                     color = colors.labelPrimary,
                 )
                 Text(
-                    when (runtime) {
-                        RuntimeState.NotInstalled -> stringResource(R.string.runtime_status_not_set_up)
-                        is RuntimeState.Running -> stringResource(R.string.runtime_card_running, port.toString())
-                        is RuntimeState.Stopped -> stringResource(R.string.runtime_status_stopped)
-                        is RuntimeState.Starting -> stringResource(R.string.runtime_card_starting)
-                        is RuntimeState.Stopping -> stringResource(R.string.runtime_card_stopping)
-                        is RuntimeState.Updating -> stringResource(R.string.runtime_card_updating)
-                        is RuntimeState.Failed -> stringResource(R.string.runtime_status_needs_attention)
-                        else -> stringResource(R.string.runtime_card_setting_up)
-                    },
+                    runtimeStatusText(runtime, port),
                     style = DsType.small13,
                     color = colors.labelTertiary,
                 )
@@ -155,7 +112,7 @@ fun remoteLocalHarnessSection(
                 RuntimeState.NotInstalled -> {
                     DsButton(
                         text = runtimeActionLabel(RuntimeAction.SetUp),
-                        onClick = { setupOpen = true },
+                        onClick = pages::openSetup,
                         variant = DsButtonVariant.Outline,
                         size = DsButtonSize.Small,
                     )
@@ -193,7 +150,7 @@ fun remoteLocalHarnessSection(
                     )
                     DsButton(
                         text = runtimeActionLabel(RuntimeAction.OpenControls),
-                        onClick = { controlsOpen = true },
+                        onClick = { pages.openControls() },
                         variant = DsButtonVariant.Ghost,
                         size = DsButtonSize.Small,
                     )
@@ -208,7 +165,7 @@ fun remoteLocalHarnessSection(
                     )
                     DsButton(
                         text = runtimeActionLabel(RuntimeAction.OpenControls),
-                        onClick = { controlsOpen = true },
+                        onClick = { pages.openControls() },
                         variant = DsButtonVariant.Ghost,
                         size = DsButtonSize.Small,
                     )
@@ -216,7 +173,7 @@ fun remoteLocalHarnessSection(
                 else -> {
                     DsButton(
                         text = runtimeActionLabel(RuntimeAction.OpenControls),
-                        onClick = { controlsOpen = true },
+                        onClick = { pages.openControls() },
                         variant = DsButtonVariant.Ghost,
                         size = DsButtonSize.Small,
                     )
@@ -226,41 +183,20 @@ fun remoteLocalHarnessSection(
     }
     }
 
-    if (setupOpen) {
-        RuntimeSetupPage(
-            host = host,
-            state = state,
-            connectStage = ConnectStage.Idle,
-            onSetUp = setUp,
-            onConnect = { setupOpen = false },
-            canConnect = false,
-            onAction = ::action,
-            onClose = { setupOpen = false },
-        )
-    }
-
-    if (controlsOpen) {
-        RuntimeControlPage(
-            host = host,
-            port = port,
-            autoStart = settings.autoStartBuiltInHarness,
-            onAutoStartChange = onSetAutoStart,
-            onStart = start,
-            onStop = stop,
-            onRestart = restart,
-            onSetUp = {
-                controlsOpen = false
-                setupOpen = true
-            },
-            onAction = ::action,
-            onClose = {
-                controlsOpen = false
-                controlsAtLog = false
-            },
-            onUninstall = uninstall,
-            scrollToLog = controlsAtLog,
-        )
-    }
+    BuiltInRuntimePages(
+        pages = pages,
+        host = host,
+        state = state,
+        context = context,
+        port = port,
+        autoStart = settings.autoStartBuiltInHarness,
+        onAutoStartChange = onSetAutoStart,
+        onStart = start,
+        onStop = stop,
+        onRestart = restart,
+        onSetUp = setUp,
+        onUninstall = uninstall,
+    )
 
     return true
 }

@@ -9,9 +9,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.connection.HostsStore
 import com.labteto.dshmobile.distribution.rememberDrawerProjects
+import com.labteto.dshmobile.ui.LocalSessionStore
 import com.labteto.dshmobile.ui.rememberHostsStore
 import com.labteto.dshmobile.ui.screens.harnesssettings.HarnessSettingsScreen
 import java.time.Instant
@@ -42,9 +44,13 @@ fun ChatListDrawer(
     val hostsStore = rememberHostsStore()
     val prefs = remember(hostsStore) { HostsStoreDrawerPrefs(hostsStore) }
     val remoteVm: RemoteControlViewModel = hiltViewModel()
+    val store = LocalSessionStore.current
+    val plugins by store.plugins.collectAsStateWithLifecycle()
+    val pluginManagementAvailable by store.pluginManagementAvailable.collectAsStateWithLifecycle()
     val dialogs = remember { SessionDrawerDialogs() }
     var remoteSheetOpen by rememberSaveable { mutableStateOf(false) }
     var harnessSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    var pluginsOpen by rememberSaveable { mutableStateOf(false) }
     // The built-in harness's projects (the GitHub distribution only; null on Google Play).
     val projects = rememberDrawerProjects(dialogs, onClose)
     // Where a moved row landed, said to TalkBack through the view.
@@ -74,11 +80,24 @@ fun ChatListDrawer(
             onDismiss = { remoteSheetOpen = false },
             onOpenSettings = onOpenSettings,
             onOpenHarnessSettings = { harnessSettingsOpen = true },
+            onOpenPlugins = { pluginsOpen = true },
         )
     }
 
     if (harnessSettingsOpen) {
         HarnessSettingsScreen(onClose = { harnessSettingsOpen = false })
+    }
+
+    if (pluginsOpen) {
+        PluginManagementDestination(
+            pluginManagementAvailable = pluginManagementAvailable,
+            plugins = plugins,
+            onClose = { pluginsOpen = false },
+            onDraftOpened = {
+                pluginsOpen = false
+                onClose()
+            },
+        )
     }
 }
 

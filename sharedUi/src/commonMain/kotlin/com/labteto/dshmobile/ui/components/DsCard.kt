@@ -11,20 +11,91 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.ui.theme.DsAnimations
 import com.labteto.dshmobile.ui.theme.DsShapes
 import com.labteto.dshmobile.ui.theme.DsSpacing
 import com.labteto.dshmobile.ui.theme.DsTheme
+
+/**
+ * Horizontal padding applied by an enclosing grouped card (`DsCard`, `SettingsCard`, `Section`,
+ * `RemoteCardGroup`). Option rows inside the card bleed horizontally by this inset via
+ * [cardOptionRow] so hover/press fills and pointer hit targets cover the card's left and right
+ * outer margins while keeping inner content aligned with non-interactive card children.
+ */
+val LocalCardHorizontalInset = compositionLocalOf { 0.dp }
+
+/**
+ * Expands a row horizontally by [inset] on both sides so it spans edge-to-edge across the
+ * enclosing card's horizontal padding. Pair with `Modifier.padding(horizontal = inset)` after
+ * the interactive modifier (`clickable`/`toggleable`/`selectable`) so content stays aligned.
+ */
+fun Modifier.bleedHorizontal(inset: Dp): Modifier {
+    if (inset <= 0.dp) return this
+    return layout { measurable, constraints ->
+        val extra = inset.roundToPx()
+        val extraTotal = extra * 2
+        val childConstraints = constraints.copy(
+            minWidth = if (constraints.minWidth > 0) {
+                val expanded = constraints.minWidth + extraTotal
+                if (constraints.hasBoundedWidth) expanded.coerceAtMost(constraints.maxWidth + extraTotal) else expanded
+            } else {
+                0
+            },
+            maxWidth = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth + extraTotal
+            } else {
+                Constraints.Infinity
+            },
+        )
+        val placeable = measurable.measure(childConstraints)
+        val reportedWidth = (placeable.width - extraTotal)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        layout(reportedWidth, placeable.height) {
+            placeable.place(-extra, 0)
+        }
+    }
+}
+
+/**
+ * Standard interactive option-row surface modifier. Inside a grouped card
+ * ([LocalCardHorizontalInset] > 0), expands horizontally across the card's left/right padding so
+ * hover/press indication and hit testing cover the outer margins (clipped cleanly by the card's
+ * `DsShapes.block`), then restores matching inner horizontal padding. Outside a card, clips to
+ * [fallbackShape] and applies [interaction] directly.
+ */
+@Composable
+fun Modifier.cardOptionRow(
+    fallbackShape: Shape = DsShapes.row,
+    interaction: Modifier.() -> Modifier,
+): Modifier {
+    val inset = LocalCardHorizontalInset.current
+    return this
+        .bleedHorizontal(inset)
+        .fillMaxWidth()
+        .clip(if (inset > 0.dp) RectangleShape else fallbackShape)
+        .interaction()
+        .padding(horizontal = inset)
+}
 
 /**
  * A grouped surface: 18dp radius, `bgLayer1` fill, hairline border — the design kit's `.card`.
@@ -57,6 +128,10 @@ fun DsCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = DsTheme.colors
+    val layoutDirection = LocalLayoutDirection.current
+    val startPad = contentPadding.calculateStartPadding(layoutDirection)
+    val endPad = contentPadding.calculateEndPadding(layoutDirection)
+    val horizontalInset = if (startPad == endPad) startPad else 0.dp
     val haptics = rememberDsHaptics()
     val interaction = remember { MutableInteractionSource() }
     val watched = pressSource ?: interaction
@@ -86,6 +161,9 @@ fun DsCard(
             )
             .padding(contentPadding),
         verticalArrangement = verticalArrangement,
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalCardHorizontalInset provides horizontalInset) {
+            content()
+        }
+    }
 }

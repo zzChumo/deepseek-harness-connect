@@ -112,41 +112,48 @@ class SessionRunningStateTest {
     fun `switching back to a completed work session clears stale streaming status and stop button`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
-            rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
-            rig.transport.setItems(
-                SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
-                SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
-            )
+            try {
+                rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
+                rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
 
-            rig.link.up()
-            withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                rig.link.up()
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                }
+                assertTrue(
+                    "work session row must initially show streaming",
+                    rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
+                )
+
+                // Switch away while the work session is running.
+                rig.store.openSession(OTHER_ID)
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == OTHER_ID }
+                }
+
+                // Work session finishes while away, and no `api-session/status` emit reaches the client.
+                rig.mux.setSnapshot(WORK_ID, COMPLETED_SNAPSHOT)
+
+                // Switch back: opening snapshot carries `turn/end` and must clear both UI surfaces.
+                rig.store.openSession(WORK_ID)
+                val reopened = withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID }
+                }
+                assertFalse("conversation.running must be false so the red stop button disappears", reopened!!.running)
+                val workRow = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+                }
+                assertFalse(
+                    "sidebar session row must no longer show streaming",
+                    workRow.first { it.sessionId == WORK_ID }.running,
+                )
+            } finally {
+                rig.close()
             }
-            assertTrue(
-                "work session row must initially show streaming",
-                rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
-            )
-
-            // Switch away while the work session is running.
-            rig.store.openSession(OTHER_ID)
-            withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == OTHER_ID }
-            }
-
-            // Work session finishes while away, and no `api-session/status` emit reaches the client.
-            rig.mux.setSnapshot(WORK_ID, COMPLETED_SNAPSHOT)
-
-            // Switch back: opening snapshot carries `turn/end` and must clear both UI surfaces.
-            rig.store.openSession(WORK_ID)
-            val reopened = withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == WORK_ID }
-            }
-            assertFalse("conversation.running must be false so the red stop button disappears", reopened!!.running)
-            assertFalse(
-                "sidebar session row must no longer show streaming",
-                rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
-            )
         }
     }
 
@@ -154,51 +161,55 @@ class SessionRunningStateTest {
     fun `refreshSessions clears stale cached running flag but keeps newer live push during in-flight list`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
-            rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
-            rig.transport.setItems(
-                SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
-                SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
-            )
+            try {
+                rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
+                rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
 
-            rig.link.up()
-            withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                rig.link.up()
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                }
+
+                // Host now reports WORK_ID idle, even though no `api-session/status(false)` arrived.
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
+                assertEquals(SessionListRefresh.Done, rig.store.refreshSessions())
+                assertFalse(
+                    "refreshSessions must overwrite stale running=true from session/list",
+                    rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
+                )
+                assertFalse(
+                    "active conversation running state must update when refreshSessions flips it",
+                    rig.store.currentConversation.value!!.running,
+                )
+
+                // Now pause a list RPC returning running=false while a live `api-session/status(true)` lands.
+                val entered = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                rig.transport.gateNextList(entered, release)
+                val refreshJob = async { rig.store.refreshSessions() }
+                withTimeout(WAIT_MS) { entered.await() }
+
+                rig.link.emitStatus(WORK_ID, running = true)
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == true }
+                }
+
+                release.complete(Unit)
+                assertEquals(SessionListRefresh.Done, refreshJob.await())
+                assertTrue(
+                    "in-flight session/list must not clobber a newer live api-session/status update",
+                    rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
+                )
+            } finally {
+                rig.close()
             }
-
-            // Host now reports WORK_ID idle, even though no `api-session/status(false)` arrived.
-            rig.transport.setItems(
-                SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
-                SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
-            )
-            assertEquals(SessionListRefresh.Done, rig.store.refreshSessions())
-            assertFalse(
-                "refreshSessions must overwrite stale running=true from session/list",
-                rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
-            )
-            assertFalse(
-                "active conversation running state must update when refreshSessions flips it",
-                rig.store.currentConversation.value!!.running,
-            )
-
-            // Now pause a list RPC returning running=false while a live `api-session/status(true)` lands.
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            rig.transport.gateNextList(entered, release)
-            val refreshJob = async { rig.store.refreshSessions() }
-            withTimeout(WAIT_MS) { entered.await() }
-
-            rig.link.emitStatus(WORK_ID, running = true)
-            withTimeout(WAIT_MS) {
-                rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == true }
-            }
-
-            release.complete(Unit)
-            assertEquals(SessionListRefresh.Done, refreshJob.await())
-            assertTrue(
-                "in-flight session/list must not clobber a newer live api-session/status update",
-                rig.store.sessions.value.first { it.sessionId == WORK_ID }.running,
-            )
         }
     }
 
@@ -206,34 +217,116 @@ class SessionRunningStateTest {
     fun `reconnecting clears stale running state from previous generation`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
-            rig.transport.setItems(
-                SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
-            )
-            rig.link.up(generationId = 1)
-            withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
-                // Wait for generation 1's baseline() auxiliary RPCs to finish releasing baselineMutex
-                // before reconnecting, otherwise generation 2's triggerBaseline() tryLock() is skipped.
-                rig.lastSessions.rememberedCount.first { it >= 1 }
-                rig.transport.awaitIdle()
-            }
+            try {
+                rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
+                )
+                rig.link.up(generationId = 1)
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                    // Wait for generation 1's baseline() auxiliary RPCs to finish releasing baselineMutex
+                    // before reconnecting, otherwise generation 2's triggerBaseline() tryLock() is skipped.
+                    rig.lastSessions.rememberedCount.first { it >= 1 }
+                    rig.transport.awaitIdle()
+                }
 
-            // Disconnect; session completes while disconnected; reconnect on generation 2.
-            rig.link.down()
-            rig.mux.setSnapshot(WORK_ID, TRUNCATED_NO_BOUNDARY_SNAPSHOT)
-            rig.transport.setItems(
-                SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
-            )
-            rig.link.up(generationId = 2)
+                // Disconnect; session completes while disconnected; reconnect on generation 2.
+                rig.link.down()
+                rig.mux.setSnapshot(WORK_ID, TRUNCATED_NO_BOUNDARY_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
+                )
+                rig.link.up(generationId = 2)
 
-            withTimeout(WAIT_MS) {
-                rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+                }
+                val conv = withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && !it.running }
+                }
+                assertFalse(conv!!.running)
+            } finally {
+                rig.close()
             }
-            val conv = withTimeout(WAIT_MS) {
-                rig.store.currentConversation.first { it?.sessionId == WORK_ID && !it.running }
+        }
+    }
+
+    @Test
+    fun `background session finishing marks unreadCompleted and opening clears it back to quiet`() = runTest {
+        val rig = Rig()
+        withContext(Dispatchers.Default) {
+            try {
+                rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
+                rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
+                rig.link.up()
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                }
+                assertFalse(rig.store.sessions.value.first { it.sessionId == OTHER_ID }.unreadCompleted)
+
+                // Switch to OTHER_ID while WORK_ID is still running in the background.
+                rig.store.openSession(OTHER_ID)
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == OTHER_ID }
+                }
+
+                // WORK_ID finishes in the background -> unreadCompleted lights up.
+                rig.link.emitStatus(WORK_ID, running = false)
+                val marked = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows ->
+                        rows.firstOrNull { it.sessionId == WORK_ID }?.unreadCompleted == true
+                    }
+                }
+                assertFalse(marked.first { it.sessionId == WORK_ID }.running)
+                assertTrue(marked.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // Opening WORK_ID immediately clears unreadCompleted back to Quiet.
+                rig.mux.setSnapshot(WORK_ID, COMPLETED_SNAPSHOT)
+                rig.store.openSession(WORK_ID)
+                val cleared = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows ->
+                        rows.firstOrNull { it.sessionId == WORK_ID }?.unreadCompleted == false
+                    }
+                }
+                assertFalse(cleared.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // When the currently open session finishes, it must NOT mark unreadCompleted.
+                rig.link.emitStatus(WORK_ID, running = true)
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == true }
+                }
+                rig.link.emitStatus(WORK_ID, running = false)
+                val openFinished = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+                }
+                assertFalse(openFinished.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // Refreshing the session list when a background running session turns idle also marks unreadCompleted.
+                rig.link.emitStatus(OTHER_ID, running = true)
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == OTHER_ID }?.running == true }
+                }
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
+                assertEquals(SessionListRefresh.Done, rig.store.refreshSessions())
+                assertTrue(rig.store.sessions.value.first { it.sessionId == OTHER_ID }.unreadCompleted)
+
+                // Starting to run again clears unreadCompleted.
+                rig.link.emitStatus(OTHER_ID, running = true)
+                val restarted = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == OTHER_ID }?.running == true }
+                }
+                assertFalse(restarted.first { it.sessionId == OTHER_ID }.unreadCompleted)
+            } finally {
+                rig.close()
             }
-            assertFalse(conv!!.running)
         }
     }
 
@@ -250,6 +343,11 @@ class SessionRunningStateTest {
         val link = Link(DshApiClient(transport), mux.mux)
         val lastSessions = FixedLastSessions(WORK_ID)
         val store = SessionStore(Platform(), link, lastSessions)
+
+        suspend fun close() {
+            store.closeForTest()
+            mux.mux.close()
+        }
     }
 
     private class MemoryStore : KeyValueStore {

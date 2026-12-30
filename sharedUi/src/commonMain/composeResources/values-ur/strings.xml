@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · ٹولز %2$s</string>
     <string name="chat_stats_tokens">%1$s ان پٹ · %2$s آؤٹ پٹ</string>
+    <string name="chat_status_completed">مکمل</string>
     <string name="chat_status_idle">غیر فعال</string>
     <string name="chat_status_running">کام جاری ہے</string>
     <string name="chat_stopped">روک دیا گیا</string>
@@ -286,11 +287,11 @@
     <string name="common_retry">دوبارہ کوشش کریں</string>
     <string name="common_save">محفوظ کریں</string>
     <string name="common_search">تلاش کریں</string>
-    <string name="connect_auto_lan">Wi-Fi پر دریافت شدہ harness سے خودکار طور پر منسلک ہوں</string>
-    <string name="connect_auto_last">آخری استعمال شدہ harness سے دوبارہ منسلک ہوں</string>
-    <string name="connect_auto_loopback">اس ڈیوائس پر موجود harness سے خودکار طور پر منسلک ہوں</string>
+    <string name="connect_auto_lan">Wi-Fi پر دریافت شدہ Harness سے خودکار طور پر منسلک ہوں</string>
+    <string name="connect_auto_last">آخری استعمال شدہ Harness سے دوبارہ منسلک ہوں</string>
+    <string name="connect_auto_loopback">اس ڈیوائس پر موجود Harness سے خودکار طور پر منسلک ہوں</string>
     <string name="connect_auto_relay">Wi-Fi پر پیئر کیے ہوئے ریلے سے خودکار طور پر جڑیں</string>
-    <string name="connect_auto_start_loopback">ایپ کھلنے پر Termux میں harness شروع کریں</string>
+    <string name="connect_auto_start_loopback">ایپ کھلنے پر Termux میں Harness شروع کریں</string>
     <string name="connect_auto_start_loopback_hint">صرف اس وقت جب یہ پہلے سے نہ چل رہا ہو، اور صرف Termux کمانڈز کی اجازت ملنے کے بعد۔</string>
     <string name="connect_auto_title">خودکار کنکشن</string>
     <string name="connect_button">منسلک ہوں</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s نے کنکشن مسترد کر دیا۔ LAN موڈ فعال کیے بغیر harness صرف کمپیوٹر کے اندر سے آنے والے کنکشن لیتا ہے۔ اسے فعال کر کے harness دوبارہ چلائیں۔ اگر پورٹ بدلا ہے تو وہ بھی دیکھ لیں۔</string>
     <string name="connect_fail_relay_session">%1$s پر موجود ریلے نے اس ڈیوائس کو قبول کر لیا، لیکن اس کے پیچھے موجود harness نے ریلے کو سائن ان نہیں ہونے دیا۔ دوبارہ پیئر کرنے سے کچھ نہیں بدلے گا۔ اُس کمپیوٹر پر dsh-relay اپ ڈیٹ کریں اور dsh web دوبارہ شروع کریں۔</string>
     <string name="connect_fail_relay_session_title">Harness نے ریلے کو مسترد کر دیا</string>
-    <string name="connect_fail_streams">%1$s نے جواب دیا، مگر اس کی ایونٹ اسٹریم نہیں کھلی۔ اس فون پر VPN یا پرائیویٹ DNS پراکسی WebSocket کو روک سکتا ہے۔ اسے بند کر کے دوبارہ کوشش کریں۔ Android شروع ہوتے ہی خود ایپ کو بھی منجمد کر سکتا ہے۔ ایپ کو فورس اسٹاپ کر کے دوبارہ کوشش کریں۔</string>
+    <string name="connect_fail_streams">%1$s نے جواب دیا، مگر اس کی ایونٹ اسٹریم نہیں کھلی۔ اس فون پر VPN یا پرائیویٹ DNS پراکسی WebSocket کو روک سکتا ہے۔ اسے بند کر کے دوبارہ کوشش کریں۔ سسٹم شروع ہوتے ہی خود ایپ کو بھی منجمد کر سکتا ہے۔ ایپ کو فورس اسٹاپ کر کے دوبارہ کوشش کریں۔</string>
     <string name="connect_fail_subnet">%1$s اس فون کے نیٹ ورک پر نہیں ہے، کیونکہ فون %2$s پر ہے۔ دونوں کو ایک ہی راؤٹر نیٹ ورک سے جوڑیں۔ مہمان وائی فائی عام طور پر الگ ہوتا ہے، اور نیٹ ورک اسکین صرف %2$s دیکھتا ہے۔</string>
     <string name="connect_fail_timeout">%1$s سے کوئی جواب نہیں آیا۔ عام طور پر کمپیوٹر کا فائر وال پورٹ %2$d پر آنے والے کنکشن روک دیتا ہے۔ اسے اجازت دے کر دوبارہ کوشش کریں۔ کچھ راؤٹر وائی فائی آلات کو تار والے آلات تک پہنچنے سے بھی روکتے ہیں۔</string>
     <string name="connect_fail_tls">%1$s نے جواب دیا، مگر محفوظ (HTTPS) کنکشن قائم نہ ہو سکا۔ اگر آپ کا پراکسی مقامی سرٹیفکیٹ اتھارٹی استعمال کرتا ہے تو اس کا CA سرٹیفکیٹ اس فون پر انسٹال کریں۔ اور اگر وہ پتہ اصل میں HTTPS نہیں دیتا تو https:// کے بغیر جڑیں۔</string>

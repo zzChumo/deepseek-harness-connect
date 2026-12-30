@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · outils %2$s</string>
     <string name="chat_stats_tokens">%1$s entrée · %2$s sortie</string>
+    <string name="chat_status_completed">Terminé</string>
     <string name="chat_status_idle">Inactif</string>
     <string name="chat_status_running">En cours</string>
     <string name="chat_stopped">Arrêté</string>
@@ -286,11 +287,11 @@
     <string name="common_retry">Réessayer</string>
     <string name="common_save">Enregistrer</string>
     <string name="common_search">Rechercher</string>
-    <string name="connect_auto_lan">Connexion automatique au harness découvert sur le Wi-Fi</string>
-    <string name="connect_auto_last">Se reconnecter au dernier harness utilisé</string>
-    <string name="connect_auto_loopback">Connexion automatique au harness de cet appareil</string>
+    <string name="connect_auto_lan">Connexion automatique au Harness découvert sur le Wi-Fi</string>
+    <string name="connect_auto_last">Se reconnecter au dernier Harness utilisé</string>
+    <string name="connect_auto_loopback">Connexion automatique au Harness de cet appareil</string>
     <string name="connect_auto_relay">Se connecter automatiquement à un relais appairé en Wi-Fi</string>
-    <string name="connect_auto_start_loopback">Démarrer le harness dans Termux à l’ouverture de l’app</string>
+    <string name="connect_auto_start_loopback">Démarrer le Harness dans Termux à l’ouverture de l’app</string>
     <string name="connect_auto_start_loopback_hint">Seulement s’il n’est pas déjà en cours, et seulement après avoir autorisé les commandes Termux.</string>
     <string name="connect_auto_title">Connexion automatique</string>
     <string name="connect_button">Se connecter</string>
@@ -309,7 +310,7 @@
     <string name="connect_fail_refused">%1$s a refusé la connexion. Tant que le mode LAN n'est pas activé, le harness n'écoute que sur l'ordinateur lui-même. Activez-le et redémarrez le harness. Si vous avez changé le port, vérifiez qu'il correspond.</string>
     <string name="connect_fail_relay_session">Le relais à %1$s a accepté cet appareil, mais le harness derrière lui a refusé le relais. Appairer de nouveau n'y changera rien. Mettez à jour dsh-relay sur cet ordinateur et redémarrez dsh web.</string>
     <string name="connect_fail_relay_session_title">Le harness a refusé le relais</string>
-    <string name="connect_fail_streams">%1$s a répondu, mais son flux d'événements ne s'est pas ouvert. Un VPN ou un proxy DNS privé sur ce téléphone peut bloquer les connexions WebSocket. Désactivez-le et réessayez. Android peut aussi figer l'application juste après son lancement : forcez son arrêt et réessayez.</string>
+    <string name="connect_fail_streams">%1$s a répondu, mais son flux d'événements ne s'est pas ouvert. Un VPN ou un proxy DNS privé sur ce téléphone peut bloquer les connexions WebSocket. Désactivez-le et réessayez. Le système peut aussi figer l'application juste après son lancement : forcez son arrêt et réessayez.</string>
     <string name="connect_fail_subnet">%1$s n'est pas sur le réseau de ce téléphone. Le téléphone est sur %2$s. Connectez les deux appareils au même réseau du routeur. Un Wi-Fi invité est généralement isolé, et « Analyser le réseau » ne parcourt que %2$s.</string>
     <string name="connect_fail_timeout">Aucune réponse de %1$s. Le pare-feu de l'ordinateur bloque souvent les connexions entrantes sur le port %2$d. Autorisez-les, puis réessayez. Certains routeurs empêchent aussi les appareils Wi-Fi d'atteindre ceux en filaire.</string>
     <string name="connect_fail_tls">%1$s a répondu, mais la connexion sécurisée (HTTPS) a échoué. Si votre proxy utilise une autorité de certification locale, installez le certificat de cette autorité sur ce téléphone. Et si l'adresse ne propose pas réellement HTTPS, connectez-vous sans https://.</string>
@@ -614,7 +615,7 @@
     <string name="scan_hint">Pointez la caméra vers le code affiché sur la page d'appairage du relais</string>
     <string name="scan_type_instead">Saisir le code à la place</string>
     <string name="settings_connection_disconnect">Se déconnecter</string>
-    <string name="settings_connection_disconnect_confirm">Se déconnecter du harness ?</string>
+    <string name="settings_connection_disconnect_confirm">Se déconnecter du Harness ?</string>
     <string name="settings_connection_disconnect_message">Vous reviendrez à l’écran de connexion.</string>
     <string name="settings_title">Paramètres</string>
     <string name="subagent_command_denied">Un agent auxiliaire ne peut pas vous demander, donc cette commande n'a pas été lancée.</string>

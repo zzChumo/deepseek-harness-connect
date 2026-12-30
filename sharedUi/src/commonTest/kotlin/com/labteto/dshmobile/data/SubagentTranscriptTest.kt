@@ -63,25 +63,29 @@ class SubagentTranscriptTest {
     fun `closing an opened subagent transcript cancels its stream and clears conversation state`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == PARENT_ID } }
-            withTimeout(WAIT_MS) { rig.store.subagents.first { it.isNotEmpty() } }
+            try {
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == PARENT_ID } }
+                withTimeout(WAIT_MS) { rig.store.subagents.first { it.isNotEmpty() } }
 
-            rig.store.openSubagentTranscript(CHILD_ID)
-            val opened = withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
-            assertEquals(CHILD_ID, opened?.sessionId)
-            assertEquals("continuable", rig.store.subagentMode.value)
-            assertEquals(listOf(CHILD_ID), rig.mux.awaitActiveChildStreams(listOf(CHILD_ID)))
+                rig.store.openSubagentTranscript(CHILD_ID)
+                val opened = withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
+                assertEquals(CHILD_ID, opened?.sessionId)
+                assertEquals("continuable", rig.store.subagentMode.value)
+                assertEquals(listOf(CHILD_ID), rig.mux.awaitActiveChildStreams(listOf(CHILD_ID)))
 
-            rig.store.closeSubagentTranscript()
-            assertNull("closing must clear subagentConversation so the card collapses", rig.store.subagentConversation.value)
-            assertNull("closing must clear subagentMode", rig.store.subagentMode.value)
-            assertEquals(emptyList<String>(), rig.mux.awaitActiveChildStreams(emptyList()))
+                rig.store.closeSubagentTranscript()
+                assertNull("closing must clear subagentConversation so the card collapses", rig.store.subagentConversation.value)
+                assertNull("closing must clear subagentMode", rig.store.subagentMode.value)
+                assertEquals(emptyList<String>(), rig.mux.awaitActiveChildStreams(emptyList()))
 
-            rig.store.openSubagentTranscript(CHILD_ID)
-            val reopened = withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
-            assertNotNull(reopened)
-            assertEquals(CHILD_ID, reopened?.sessionId)
+                rig.store.openSubagentTranscript(CHILD_ID)
+                val reopened = withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
+                assertNotNull(reopened)
+                assertEquals(CHILD_ID, reopened?.sessionId)
+            } finally {
+                rig.close()
+            }
         }
     }
 
@@ -89,48 +93,52 @@ class SubagentTranscriptTest {
     fun `burst assistant stream deltas are coalesced without dropping final text`() = runTest {
         val rig = Rig()
         withContext(Dispatchers.Default) {
-            rig.link.up()
-            withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == PARENT_ID } }
-            withTimeout(WAIT_MS) { rig.store.subagents.first { it.isNotEmpty() } }
-
-            rig.store.openSubagentTranscript(CHILD_ID)
-            withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
-
-            var emissions = 0
-            val collector = launch {
-                rig.store.subagentConversation.collect { snap ->
-                    if (snap != null) emissions++
-                }
-            }
             try {
-                rig.mux.emitToChild(
-                    CHILD_ID,
-                    """{"type":"assistant-stream","frame":{"type":"start","revision":1,"attemptId":"att-1","startedAfterSeq":1,"turn":1,"step":1}}""",
-                )
-                val burstCount = 40
-                repeat(burstCount) { i ->
-                    rig.mux.emitToChild(
-                        CHILD_ID,
-                        """{"type":"assistant-stream","frame":{"type":"chunk","revision":${i + 2},"attemptId":"att-1","index":$i,"time":${100 + i},"chunk":{"type":"text-delta","text":"x"}}}""",
-                    )
-                }
-                val expected = "x".repeat(burstCount)
-                val settled = withTimeout(WAIT_MS) {
-                    rig.store.subagentConversation.first { snap ->
-                        snap?.nodes?.filterIsInstance<AssistantMessageNode>()
-                            ?.any { it.plainText == expected } == true
+                rig.link.up()
+                withTimeout(WAIT_MS) { rig.store.currentSessionId.first { it == PARENT_ID } }
+                withTimeout(WAIT_MS) { rig.store.subagents.first { it.isNotEmpty() } }
+
+                rig.store.openSubagentTranscript(CHILD_ID)
+                withTimeout(WAIT_MS) { rig.store.subagentConversation.first { it != null } }
+
+                var emissions = 0
+                val collector = launch {
+                    rig.store.subagentConversation.collect { snap ->
+                        if (snap != null) emissions++
                     }
                 }
-                assertNotNull(settled)
-                assertTrue(
-                    "expected burst deltas to coalesce rather than fold once per token (emissions=$emissions)",
-                    emissions < burstCount,
-                )
+                try {
+                    rig.mux.emitToChild(
+                        CHILD_ID,
+                        """{"type":"assistant-stream","frame":{"type":"start","revision":1,"attemptId":"att-1","startedAfterSeq":1,"turn":1,"step":1}}""",
+                    )
+                    val burstCount = 40
+                    repeat(burstCount) { i ->
+                        rig.mux.emitToChild(
+                            CHILD_ID,
+                            """{"type":"assistant-stream","frame":{"type":"chunk","revision":${i + 2},"attemptId":"att-1","index":$i,"time":${100 + i},"chunk":{"type":"text-delta","text":"x"}}}""",
+                        )
+                    }
+                    val expected = "x".repeat(burstCount)
+                    val settled = withTimeout(WAIT_MS) {
+                        rig.store.subagentConversation.first { snap ->
+                            snap?.nodes?.filterIsInstance<AssistantMessageNode>()
+                                ?.any { it.plainText == expected } == true
+                        }
+                    }
+                    assertNotNull(settled)
+                    assertTrue(
+                        "expected burst deltas to coalesce rather than fold once per token (emissions=$emissions)",
+                        emissions < burstCount,
+                    )
+                } finally {
+                    collector.cancel()
+                    rig.store.closeSubagentTranscript()
+                }
+                assertNull(rig.store.subagentConversation.value)
             } finally {
-                collector.cancel()
-                rig.store.closeSubagentTranscript()
+                rig.close()
             }
-            assertNull(rig.store.subagentConversation.value)
         }
     }
 
@@ -139,6 +147,11 @@ class SubagentTranscriptTest {
         val mux = SubagentMux()
         val link = Link(DshApiClient(ListTransport()), mux.mux)
         val store = SessionStore(Platform(), link, lastSessions)
+
+        suspend fun close() {
+            store.closeForTest()
+            mux.mux.close()
+        }
     }
 
     private class MemoryStore : KeyValueStore {

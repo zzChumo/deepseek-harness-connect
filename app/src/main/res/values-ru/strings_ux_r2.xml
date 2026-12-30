@@ -15,7 +15,7 @@
     <string name="details_copy_session_id">Скопировать ID сеанса</string>
     <string name="details_open_output">Открыть вывод</string>
     <string name="models_switch_failed">Не удалось сменить модель.</string>
-    <string name="settings_forget_hosts_confirm_title">Забыть все harness?</string>
+    <string name="settings_forget_hosts_confirm_title">Забыть все Harness?</string>
     <string name="settings_forget_hosts_confirm_action">Забыть все</string>
     <string name="settings_clear_last_sessions_confirm_title">Забыть, какой сеанс открывать?</string>
     <string name="settings_clear_last_sessions_confirm_body">В следующий раз приложение откроет самый свежий сеанс на каждом harness вместо того, которым вы пользовались последним. Ни один сеанс не удаляется.</string>
@@ -24,9 +24,9 @@
     <string name="feedback_error_generic">Не удалось сохранить отзыв. Попробуйте ещё раз чуть позже.</string>
     <string name="toolcard_section_in">Ввод</string>
     <plurals name="settings_forget_hosts_confirm_body">
-        <item quantity="one">С этого телефона будет удалён %d сохранённый harness и его сопряжение с реле. Чтобы снова им пользоваться, подключите или сопрягите его заново.</item>
-        <item quantity="few">С этого телефона будут удалены %d сохранённых harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
-        <item quantity="many">С этого телефона будут удалены %d сохранённых harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
-        <item quantity="other">С этого телефона будут удалены %d сохранённых harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
+        <item quantity="one">С этого телефона будет удалён %d сохранённый Harness и его сопряжение с реле. Чтобы снова им пользоваться, подключите или сопрягите его заново.</item>
+        <item quantity="few">С этого телефона будут удалены %d сохранённых Harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
+        <item quantity="many">С этого телефона будут удалены %d сохранённых Harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
+        <item quantity="other">С этого телефона будут удалены %d сохранённых Harness и их сопряжения с реле. Чтобы снова ими пользоваться, подключите или сопрягите их заново.</item>
     </plurals>
 </resources>

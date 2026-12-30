@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Harness settings: the area in Settings and its pages. -->
-    <string name="hs_title">Настройки harness</string>
+    <string name="hs_title">Настройки Harness</string>
     <string name="hs_entry_summary">Веб-поиск, лимиты оболочки, субагенты и другое</string>
-    <string name="hs_intro">Настройки, которые harness хранит у себя. Они действуют для harness, к которому вы подключены.</string>
+    <string name="hs_intro">Настройки, которые Harness хранит у себя. Они действуют для Harness, к которому вы подключены.</string>
     <string name="hs_section_more">Другие настройки</string>
-    <string name="hs_empty">В этом harness здесь нечего менять.</string>
-    <string name="hs_unsupported">Этот harness не даёт приложению менять свои настройки. Измените их на самом harness или обновите его.</string>
+    <string name="hs_empty">В этом Harness здесь нечего менять.</string>
+    <string name="hs_unsupported">Этот Harness не даёт приложению менять свои настройки. Измените их на самом Harness или обновите его.</string>
     <string name="hs_read_only">Harness хранит эти настройки только для чтения, поэтому отсюда их изменить нельзя.</string>
     <string name="hs_refresh_failed">Не удалось обновить. Показано то, что загрузилось раньше.</string>
-    <string name="hs_note_restart">Перезапустите harness, чтобы изменения на этой странице вступили в силу.</string>
+    <string name="hs_note_restart">Перезапустите Harness, чтобы изменения на этой странице вступили в силу.</string>
 
     <!-- Page names and one-line descriptions. -->
     <string name="hs_page_web_search">Веб-поиск</string>
@@ -75,13 +75,13 @@
     <string name="hs_f_count">Результатов на поиск</string>
     <string name="hs_f_count_hint">Сколько результатов возвращает каждый запрос, от 1 до 50. Число самих поисков это не ограничивает.</string>
     <string name="hs_key_unset">Ключ не задан. Искать могут только чаты с моделью аккаунта DeepSeek, через адрес по умолчанию.</string>
-    <string name="hs_key_hint">Хранится на harness, а не в его файле настроек. Оставьте пустым, чтобы сохранить текущий ключ.</string>
+    <string name="hs_key_hint">Хранится на Harness, а не в его файле настроек. Оставьте пустым, чтобы сохранить текущий ключ.</string>
     <string name="hs_key_remove_title">Удалить ключ веб-поиска?</string>
     <string name="hs_key_remove_body">Harness забудет этот ключ. Веб-поиск, которому он нужен, перестанет работать, пока вы не добавите другой.</string>
     <string name="hs_key_shared">Этот ключ общий. Его используют и эти настройки: %1$s. Если заменить или удалить его здесь, изменятся и они.</string>
 
     <!-- A secret field the app has no words for. -->
-    <string name="hs_secret_set">На harness сохранено значение.</string>
+    <string name="hs_secret_set">На Harness сохранено значение.</string>
     <string name="hs_secret_unset">Пока ничего не сохранено.</string>
     <string name="hs_secret_remove_title">Удалить сохранённое значение?</string>
     <string name="hs_secret_remove_body">Harness его забудет. Позже можно добавить новое.</string>
@@ -104,7 +104,7 @@
     <!-- A change that did not go through. -->
     <string name="hs_fail_rejected">Harness не принял это значение. Прежнее значение возвращено.</string>
     <string name="hs_fail_conflict">Значение изменили в другом месте. Показано последнее.</string>
-    <string name="hs_fail_unreachable">Не удалось связаться с harness. Ничего не изменилось.</string>
+    <string name="hs_fail_unreachable">Не удалось связаться с Harness. Ничего не изменилось.</string>
     <string name="hs_page_permissions">Разрешения</string>
     <string name="hs_page_permissions_desc">Пресет разрешений по умолчанию для новых сеансов.</string>
     <string name="hs_page_agent_presets">Пресеты агента</string>
