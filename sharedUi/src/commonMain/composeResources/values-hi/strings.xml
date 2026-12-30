@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · टूल %2$s</string>
     <string name="chat_stats_tokens">%1$s इनपुट · %2$s आउटपुट</string>
+    <string name="chat_status_completed">पूरा हुआ</string>
     <string name="chat_status_idle">निष्क्रिय</string>
     <string name="chat_status_running">काम चल रहा है</string>
     <string name="chat_stopped">रोका गया</string>

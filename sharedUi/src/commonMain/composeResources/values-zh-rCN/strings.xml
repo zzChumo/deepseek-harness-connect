@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">首字 %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">模型 %1$s · 工具 %2$s</string>
     <string name="chat_stats_tokens">输入 %1$s · 输出 %2$s</string>
+    <string name="chat_status_completed">已完成</string>
     <string name="chat_status_idle">空闲</string>
     <string name="chat_status_running">工作中</string>
     <string name="chat_stopped">已停止</string>

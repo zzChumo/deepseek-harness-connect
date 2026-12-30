@@ -7,8 +7,8 @@ data class WorkspaceWindow(val rows: List<SessionRow>, val remaining: Int, val c
 
 /**
  * Desktop's nonblank prefix, without overriding the caller's selected order. Automatic attention
- * scans only the first 50 roots. An explicit current/search target is never subject to that cap.
- * SessionRow has no unread-completion projection: do not guess one from status or timestamps.
+ * scans only the first 50 roots (running, pending interaction, or unread-completed sessions). An
+ * explicit current/search target is never subject to that cap.
  */
 fun compactWorkspaceWindow(
     roots: List<SessionRow>,
@@ -27,7 +27,7 @@ fun compactWorkspaceWindow(
 
 internal fun workspaceAttentionBaseline(roots: List<SessionRow>, children: Map<String, List<SessionRow>> = emptyMap()): Int =
     maxOf(WORKSPACE_PREVIEW_LIMIT, roots.filterNot { it.blank }.take(50).indexOfLast { root ->
-        sessionTreeMatches(root, children) { it.running || it.pendingInteraction != null }
+        sessionTreeMatches(root, children) { it.running || it.pendingInteraction != null || it.unreadCompleted }
     } + 1).coerceAtMost(roots.count { !it.blank })
 
 internal fun usesCompactWorkspace(byProject: Boolean, all: Boolean, other: Boolean): Boolean = byProject && all && !other

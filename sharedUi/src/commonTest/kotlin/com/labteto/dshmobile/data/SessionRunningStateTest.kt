@@ -252,6 +252,84 @@ class SessionRunningStateTest {
         }
     }
 
+    @Test
+    fun `background session finishing marks unreadCompleted and opening clears it back to quiet`() = runTest {
+        val rig = Rig()
+        withContext(Dispatchers.Default) {
+            try {
+                rig.mux.setSnapshot(WORK_ID, RUNNING_SNAPSHOT)
+                rig.mux.setSnapshot(OTHER_ID, IDLE_SNAPSHOT)
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = true, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
+                rig.link.up()
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == WORK_ID && it.running }
+                }
+                assertFalse(rig.store.sessions.value.first { it.sessionId == OTHER_ID }.unreadCompleted)
+
+                // Switch to OTHER_ID while WORK_ID is still running in the background.
+                rig.store.openSession(OTHER_ID)
+                withTimeout(WAIT_MS) {
+                    rig.store.currentConversation.first { it?.sessionId == OTHER_ID }
+                }
+
+                // WORK_ID finishes in the background -> unreadCompleted lights up.
+                rig.link.emitStatus(WORK_ID, running = false)
+                val marked = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows ->
+                        rows.firstOrNull { it.sessionId == WORK_ID }?.unreadCompleted == true
+                    }
+                }
+                assertFalse(marked.first { it.sessionId == WORK_ID }.running)
+                assertTrue(marked.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // Opening WORK_ID immediately clears unreadCompleted back to Quiet.
+                rig.mux.setSnapshot(WORK_ID, COMPLETED_SNAPSHOT)
+                rig.store.openSession(WORK_ID)
+                val cleared = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows ->
+                        rows.firstOrNull { it.sessionId == WORK_ID }?.unreadCompleted == false
+                    }
+                }
+                assertFalse(cleared.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // When the currently open session finishes, it must NOT mark unreadCompleted.
+                rig.link.emitStatus(WORK_ID, running = true)
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == true }
+                }
+                rig.link.emitStatus(WORK_ID, running = false)
+                val openFinished = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == WORK_ID }?.running == false }
+                }
+                assertFalse(openFinished.first { it.sessionId == WORK_ID }.unreadCompleted)
+
+                // Refreshing the session list when a background running session turns idle also marks unreadCompleted.
+                rig.link.emitStatus(OTHER_ID, running = true)
+                withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == OTHER_ID }?.running == true }
+                }
+                rig.transport.setItems(
+                    SessionSummary(sessionId = WORK_ID, updatedAt = 2_000, running = false, blank = false),
+                    SessionSummary(sessionId = OTHER_ID, updatedAt = 1_000, running = false, blank = false),
+                )
+                assertEquals(SessionListRefresh.Done, rig.store.refreshSessions())
+                assertTrue(rig.store.sessions.value.first { it.sessionId == OTHER_ID }.unreadCompleted)
+
+                // Starting to run again clears unreadCompleted.
+                rig.link.emitStatus(OTHER_ID, running = true)
+                val restarted = withTimeout(WAIT_MS) {
+                    rig.store.sessions.first { rows -> rows.firstOrNull { it.sessionId == OTHER_ID }?.running == true }
+                }
+                assertFalse(restarted.first { it.sessionId == OTHER_ID }.unreadCompleted)
+            } finally {
+                rig.close()
+            }
+        }
+    }
+
     private fun envelope(type: String, seq: Long) = SessionEventEnvelope(
         type = type,
         seq = seq,

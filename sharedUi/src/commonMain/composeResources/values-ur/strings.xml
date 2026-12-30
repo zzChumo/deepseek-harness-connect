@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · ٹولز %2$s</string>
     <string name="chat_stats_tokens">%1$s ان پٹ · %2$s آؤٹ پٹ</string>
+    <string name="chat_status_completed">مکمل</string>
     <string name="chat_status_idle">غیر فعال</string>
     <string name="chat_status_running">کام جاری ہے</string>
     <string name="chat_stopped">روک دیا گیا</string>

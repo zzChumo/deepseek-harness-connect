@@ -77,6 +77,7 @@
     <string name="chat_stats_speed">TTFT %1$s · %2$s tok/s</string>
     <string name="chat_stats_timing">LLM %1$s · herramientas %2$s</string>
     <string name="chat_stats_tokens">%1$s entrada · %2$s salida</string>
+    <string name="chat_status_completed">Completado</string>
     <string name="chat_status_idle">Inactivo</string>
     <string name="chat_status_running">Trabajando</string>
     <string name="chat_stopped">Detenido</string>
