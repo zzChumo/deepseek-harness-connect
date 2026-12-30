@@ -128,6 +128,7 @@ fun MainScreen(onOpenSettings: () -> Unit) {
     // A subagent the Details panel asked to show. The transcript is the chat screen's sheet, so the
     // request travels from the panel to the chat through here and is cleared once the chat has it.
     var subagentRequest by remember { mutableStateOf<String?>(null) }
+    var chatFocusTick by remember { mutableStateOf(0) }
     val store = com.labteto.dshmobile.ui.LocalSessionStore.current
     val automationAvailable by store.automationAvailable.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -222,6 +223,19 @@ fun MainScreen(onOpenSettings: () -> Unit) {
         // A window that grew past the phone layout no longer has a drawer to leave open, and one that
         // grew into three panes no longer has an overlay: put each away rather than leave it stranded.
         LaunchedEffect(listDocked) { if (listDocked) drawerState.snapTo(DrawerValue.Closed) }
+        val notificationSession by com.labteto.dshmobile.ui.OpenNotificationSession.request.collectAsStateWithLifecycle()
+        LaunchedEffect(notificationSession) {
+            val req = notificationSession ?: return@LaunchedEffect
+            automationsOpen = false
+            automationSession = null
+            if (!listDocked && drawerState.isOpen) scope.launch { drawerState.close() }
+            if (!plan.detailsDockable && detailsOpen) settleDetails(false)
+            chatFocusTick++
+            if (store.currentSessionId.value != req.sessionId || store.currentConversation.value == null) {
+                scope.launch { runCatching { store.openSession(req.sessionId) } }
+            }
+            com.labteto.dshmobile.ui.OpenNotificationSession.clear(req.requestId)
+        }
         LaunchedEffect(plan.detailsDockable) {
             if (plan.detailsDockable) {
                 detailsOpen = false
@@ -382,6 +396,7 @@ fun MainScreen(onOpenSettings: () -> Unit) {
                             detailsOpen = if (detailsDocked) detailsShown else detailsOpen,
                             subagentRequest = subagentRequest,
                             onSubagentRequestHandled = { subagentRequest = null },
+                            chatFocusTick = chatFocusTick,
                             listControl = listControl,
                             readingWidth = plan.readingWidth,
                             tabletop = plan.tabletop,

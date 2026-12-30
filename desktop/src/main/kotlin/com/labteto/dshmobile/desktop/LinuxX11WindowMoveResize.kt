@@ -115,6 +115,23 @@ internal object LinuxX11WindowMoveResize {
     }
 
     /**
+     * Asks the EWMH window manager (GNOME/Mutter, KWin, XFWM) to raise and activate [window] via
+     * `_NET_ACTIVE_WINDOW`. Needed when clicking a system notification because plain `XRaiseWindow`
+     * (`Window.toFront()`) is often ignored by modern compositors.
+     */
+    fun activateWindow(window: Window): Boolean = withWindowDisplay(window) { lib, display, root, xid ->
+        val activeAtom = lib.XInternAtom(display, "_NET_ACTIVE_WINDOW", 0)
+        if (activeAtom.toLong() == 0L) return@withWindowDisplay false
+        sendClientMessage(
+            lib, display, root, xid, activeAtom,
+            1L, // Normal application source indication
+            0L, // CurrentTime
+            0L, // No currently active requestor window
+        )
+        true
+    }
+
+    /**
      * Initiates a native compositor interactive move or edge resize via `_NET_WM_MOVERESIZE`.
      * Returns true if the message was sent to the window manager.
      */

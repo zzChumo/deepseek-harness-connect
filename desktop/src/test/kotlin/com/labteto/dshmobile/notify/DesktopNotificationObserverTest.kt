@@ -18,6 +18,9 @@ import com.labteto.dshmobile.desktop.DesktopGraph
 import com.labteto.dshmobile.desktop.DesktopPreferencesStore
 import com.labteto.dshmobile.desktop.DesktopWindowFocus
 import com.labteto.dshmobile.di.AndroidStorePlatform
+import com.labteto.dshmobile.ui.OpenNotificationSession
+import com.labteto.dshmobile.ui.extractNotificationSessionId
+import com.sun.jna.Memory
 import java.awt.TrayIcon
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -904,5 +907,151 @@ class DesktopNotificationObserverTest {
         val h = createHarness()
         assertFalse(h.connectionManager.supportsBackgroundService)
         h.notifications.dispose()
+    }
+
+    @Test
+    fun notificationClickPublishesSessionJumpRequestAndExtractsDeepLinks() {
+        OpenNotificationSession.resetForTest()
+        try {
+            assertEquals(
+                "sess-extra",
+                extractNotificationSessionId("sess-extra", "dshmobile://host/current/session/sess-uri"),
+            )
+            assertEquals(
+                "sess-uri",
+                extractNotificationSessionId(null, "dshmobile://host/current/session/sess-uri"),
+            )
+            assertEquals(
+                "sess-q",
+                extractNotificationSessionId("  ", "dshmobile://host/current/session/sess-q?from=notif#top"),
+            )
+            assertNull(extractNotificationSessionId(null, "dshmobile://host/other/foo"))
+            assertNull(extractNotificationSessionId(" ", null))
+
+            var restored = 0
+            val h = createHarness()
+            h.observer.restoreWindow = { restored++ }
+            h.observer.handleNotificationClick("sess-target")
+            val first = OpenNotificationSession.request.value
+            assertNotNull(first)
+            assertEquals("sess-target", first!!.sessionId)
+            assertEquals(1, restored)
+
+            // Repeated click for the same session produces a new monotonic requestId.
+            h.observer.handleNotificationClick("sess-target")
+            val second = OpenNotificationSession.request.value!!
+            assertEquals("sess-target", second.sessionId)
+            assertTrue(second.requestId > first.requestId)
+            assertEquals(2, restored)
+
+            // Clearing an older requestId must not wipe a newer pending jump.
+            OpenNotificationSession.clear(first.requestId)
+            assertEquals(second, OpenNotificationSession.request.value)
+            OpenNotificationSession.clear(second.requestId)
+            assertNull(OpenNotificationSession.request.value)
+
+            // Clicking a test notification (null sessionId) restores the window without jumping sessions.
+            h.observer.handleNotificationClick(null)
+            assertEquals(3, restored)
+            assertNull(OpenNotificationSession.request.value)
+            h.notifications.dispose()
+        } finally {
+            OpenNotificationSession.resetForTest()
+        }
+    }
+
+    @Test
+    fun clickRegistryRoutesNormalAndOutOfOrderClosedActions() {
+        var now = 1_000L
+        val registry = NotificationClickRegistry(
+            maxActive = 2,
+            maxRecentlyClosed = 2,
+            closedGraceMs = 5_000L,
+            nowMs = { now },
+        )
+        val clicked = mutableListOf<String?>()
+        registry.register(10, "s1") { clicked.add(it) }
+        registry.register(11, "s2") { clicked.add(it) }
+        // Exceeding maxActive evicts the oldest entry (10).
+        registry.register(12, "s3") { clicked.add(it) }
+        assertNull(registry.consumeAction(10))
+
+        // Normal ActionInvoked consumes entry once.
+        val hit11 = registry.consumeAction(11)
+        assertNotNull(hit11)
+        hit11!!.onClick(hit11.sessionId)
+        assertEquals(listOf("s2"), clicked)
+        assertNull(registry.consumeAction(11))
+
+        // Out-of-order NotificationClosed followed by ActionInvoked within grace window still routes.
+        registry.markClosed(12)
+        now += 1_000L
+        val hit12 = registry.consumeAction(12)
+        assertNotNull(hit12)
+        hit12!!.onClick(hit12.sessionId)
+        assertEquals(listOf("s2", "s3"), clicked)
+
+        // Closed entry past grace window is dropped.
+        registry.register(13, "s4") { clicked.add(it) }
+        registry.markClosed(13)
+        now += 6_000L
+        assertNull(registry.consumeAction(13))
+    }
+
+    @Test
+    fun libdbusNotifyMarshalingAndSignalParsingMatchFreedesktopSpec() {
+        val lib = LinuxDbusNotificationClient.loadedLib ?: return
+        val payload = DesktopNotificationPayload(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            id = 1001,
+            title = "Turn complete",
+            text = "a < b & c > d",
+            sessionId = "sess-42",
+            actionLabel = "Open",
+        )
+        val notifyMsg = LinuxDbusNotificationClient.buildNotifyMessage(
+            lib = lib,
+            payload = payload,
+            iconPath = "/tmp/dsh-connect-icon.png",
+        )
+        assertNotNull("Expected Notify DBusMessage to build via libdbus-1", notifyMsg)
+        try {
+            assertEquals("susssasa{sv}i", lib.dbus_message_get_signature(notifyMsg!!))
+        } finally {
+            lib.dbus_message_unref(notifyMsg!!)
+        }
+
+        val actionSig = lib.dbus_message_new_signal(
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "ActionInvoked",
+        )!!
+        try {
+            val iter = Memory(256L)
+            lib.dbus_message_iter_init_append(actionSig, iter)
+            assertTrue(LinuxDbusNotificationClient.appendUint32(lib, iter, 77))
+            assertTrue(LinuxDbusNotificationClient.appendString(lib, iter, "default"))
+            val parsed = LinuxDbusNotificationClient.parseActionInvoked(lib, actionSig)
+            assertEquals(LinuxDbusNotificationClient.ActionInvokedSignal(77, "default"), parsed)
+            assertNull(LinuxDbusNotificationClient.parseNotificationClosed(lib, actionSig))
+        } finally {
+            lib.dbus_message_unref(actionSig)
+        }
+
+        val closedSig = lib.dbus_message_new_signal(
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+            "NotificationClosed",
+        )!!
+        try {
+            val iter = Memory(256L)
+            lib.dbus_message_iter_init_append(closedSig, iter)
+            assertTrue(LinuxDbusNotificationClient.appendUint32(lib, iter, 77))
+            assertTrue(LinuxDbusNotificationClient.appendUint32(lib, iter, 2))
+            assertEquals(77, LinuxDbusNotificationClient.parseNotificationClosed(lib, closedSig))
+            assertNull(LinuxDbusNotificationClient.parseActionInvoked(lib, closedSig))
+        } finally {
+            lib.dbus_message_unref(closedSig)
+        }
     }
 }

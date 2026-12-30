@@ -84,6 +84,8 @@ fun ChatScreen(
     subagentRequest: String? = null,
     /** Called once the request has been taken, so the same child can be asked for again later. */
     onSubagentRequestHandled: () -> Unit = {},
+    /** Incremented when a notification click asks to return straight to the chat transcript. */
+    chatFocusTick: Int = 0,
     /** What the top bar's leading button does: open the drawer, toggle a docked list, or nothing. */
     listControl: ListControl = ListControl.OpenDrawer,
     /**
@@ -200,6 +202,11 @@ fun ChatScreen(
         // tied to it would be cancelled the moment it began.
         scope.launch { store.openSubagentTranscript(childId) }
         onSubagentRequestHandled()
+    }
+    LaunchedEffect(chatFocusTick) {
+        if (chatFocusTick <= 0) return@LaunchedEffect
+        tab = ChatTab.Chat
+        sheet = null
     }
 
     // Hoisted above the tab swap so each view keeps its own scroll position across switches.

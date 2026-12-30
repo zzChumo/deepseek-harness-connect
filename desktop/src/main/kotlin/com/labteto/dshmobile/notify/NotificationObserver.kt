@@ -16,6 +16,7 @@ import com.labteto.dshmobile.data.SessionRow
 import com.labteto.dshmobile.data.SessionStore
 import com.labteto.dshmobile.desktop.DesktopRuntime
 import com.labteto.dshmobile.desktop.DesktopWindowFocus
+import com.labteto.dshmobile.ui.OpenNotificationSession
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -175,8 +176,11 @@ class NotificationObserver @Inject constructor(
     internal fun handleNotificationClick(sessionId: String?) {
         restoreWindow()
         if (!sessionId.isNullOrBlank()) {
-            scope.launch {
-                runCatching { store.openSession(sessionId) }
+            OpenNotificationSession.request(sessionId)
+            if (store.currentSessionId.value != sessionId || store.currentConversation.value == null) {
+                scope.launch {
+                    runCatching { store.openSession(sessionId) }
+                }
             }
         }
     }

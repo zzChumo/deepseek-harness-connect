@@ -60,6 +60,7 @@ internal object DesktopWindowFocus {
                 if (!target.isVisible) {
                     target.isVisible = true
                 }
+                LinuxX11WindowMoveResize.activateWindow(target)
                 ensureKeyboardFocus(target, bringToFront = true)
             }
         }

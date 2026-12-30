@@ -150,9 +150,10 @@ internal fun buildGdbusNotifyCommand(
 /**
  * Desktop counterpart of upstream's `DshNotifications`.
  *
- * - Linux: prefers `notify-send`, then falls back to `gdbus` (`org.freedesktop.Notifications.Notify`),
- *   both run on [Dispatchers.IO] with urgency and cached app icon; if neither
- *   succeeds, falls back gracefully to AWT [SystemTray].
+ * - Linux: prefers a persistent `libdbus-1` connection to `org.freedesktop.Notifications` (with a
+ *   `"default"` action and `ActionInvoked` signal listener so clicking a notification restores the
+ *   window and opens the target session); falls back to `notify-send` → `gdbus` → AWT [SystemTray]
+ *   if `libdbus-1` or the session bus is unavailable.
  * - Windows (and other desktops): uses AWT [SystemTray] + [TrayIcon.displayMessage] (zero external
  *   dependencies, no console flash), restoring and focusing the window and opening the notified
  *   session on click.
@@ -281,6 +282,8 @@ private class PlatformDesktopNotificationBackend(
     private val notifySendMissing = AtomicBoolean(false)
     private val gdbusMissing = AtomicBoolean(false)
     private val cachedIconPath: String? by lazy { cacheAppIconPng() }
+    private val linuxDbusClient: LinuxDbusNotificationClient? =
+        if (isLinux) LinuxDbusNotificationClient(ioScope) { cachedIconPath } else null
 
     @Volatile
     private var disposed = false
@@ -290,23 +293,29 @@ private class PlatformDesktopNotificationBackend(
         lastSessionId.set(payload.sessionId)
         lastClickHandler.set(onClick)
         if (isLinux) {
-            ioScope.launch {
-                if (disposed) return@launch
-                val notifySend = tryNotifySend(payload)
-                if (notifySend.succeeded) {
-                    logBackend("notify-send", payload)
-                    return@launch
-                }
-                val gdbus = tryGdbusNotify(payload)
-                if (gdbus.succeeded) {
-                    logBackend("gdbus", payload, gdbus.output)
-                    return@launch
-                }
-                trySystemTray(payload)
+            val fallback = { deliverLinuxCliFallback(payload) }
+            val handedToDbus = linuxDbusClient?.tryDeliver(payload, onClick, fallback) == true
+            if (!handedToDbus) {
+                ioScope.launch { fallback() }
             }
         } else {
             trySystemTray(payload)
         }
+    }
+
+    private fun deliverLinuxCliFallback(payload: DesktopNotificationPayload) {
+        if (disposed) return
+        val notifySend = tryNotifySend(payload)
+        if (notifySend.succeeded) {
+            logBackend("notify-send", payload)
+            return
+        }
+        val gdbus = tryGdbusNotify(payload)
+        if (gdbus.succeeded) {
+            logBackend("gdbus", payload, gdbus.output)
+            return
+        }
+        trySystemTray(payload)
     }
 
     private fun logBackend(
@@ -436,6 +445,7 @@ private class PlatformDesktopNotificationBackend(
 
     override fun dispose() {
         disposed = true
+        runCatching { linuxDbusClient?.dispose() }
         val iconToRemove = synchronized(trayLock) {
             val current = trayIcon
             trayIcon = null
