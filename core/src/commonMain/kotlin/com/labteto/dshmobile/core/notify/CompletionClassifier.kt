@@ -188,4 +188,9 @@ class CompletionClassifier {
     fun markSessionRunning(sessionId: String) {
         running.add(sessionId)
     }
+
+    /** Drop all recorded running state, for a notification observer reconnect/reset. */
+    fun resetRunning() {
+        running.clear()
+    }
 }

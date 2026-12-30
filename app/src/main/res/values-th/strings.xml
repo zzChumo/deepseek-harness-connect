@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">แจ้งเตือนเมื่อเทิร์นเสร็จ</string>
     <string name="settings_notifications_goal">แจ้งเตือนเมื่อเป้าหมายเสร็จหรือติดขัด</string>
     <string name="settings_notifications_action">แจ้งเตือนเมื่อมีเรื่องรอให้คุณจัดการ</string>
+    <string name="settings_notifications_test">ส่งการแจ้งเตือนทดสอบ</string>
     <string name="settings_background">คงการเชื่อมต่อในเบื้องหลัง</string>
     <string name="settings_about">เกี่ยวกับ</string>
     <string name="settings_about_version">เวอร์ชันแอป %1$s · โปรโตคอล %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">harness ถามว่า: %1$s</string>
     <string name="notif_session_idle">เซสชันจบแล้ว: %1$s</string>
     <string name="notif_open">เปิด</string>
+    <string name="notif_test_title">การแจ้งเตือนทดสอบ</string>
+    <string name="notif_test_text">หากคุณเห็นข้อความนี้ การแจ้งเตือนทำงานอยู่</string>
     <string name="trajectory_title">เส้นทาง</string>
     <string name="trajectory_empty">ยังไม่มีคำขอที่บันทึกไว้</string>
     <string name="trajectory_tab_raw">ข้อมูลดิบ</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">เทิร์นจบขณะที่แอปอยู่เบื้องหลัง</string>
     <string name="settings_notifications_goal_hint">เป้าหมายเสร็จหรือติดขัด</string>
     <string name="settings_notifications_action_hint">มีการอนุมัติ คำถาม หรือแผนรอคุณอยู่</string>
+    <string name="settings_notifications_test_hint">ตรวจสอบว่าการแจ้งเตือนมาถึงคุณ</string>
     <string name="settings_background_hint">ให้การอัปเดตเข้ามาต่อเนื่อง ระบบจะแสดงการแจ้งเตือน</string>
     <string name="trajectory_turn">เทิร์นที่ %1$d</string>
     <string name="plan_mode_title">โหมดวางแผน</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.connection.AppSettings
 import com.labteto.dshmobile.connection.ConnectionManager
+import com.labteto.dshmobile.connection.ConnectionUiState
 import com.labteto.dshmobile.connection.HostsStore
 import com.labteto.dshmobile.core.notify.CompletionClassifier
 import com.labteto.dshmobile.core.notify.CompletionEvent
@@ -11,11 +12,14 @@ import com.labteto.dshmobile.core.permission.ApprovalPrompt
 import com.labteto.dshmobile.core.permission.approvalPromptOf
 import com.labteto.dshmobile.core.session.SessionEventEnvelope
 import com.labteto.dshmobile.core.wire.dto.RemoteEventFrame
+import com.labteto.dshmobile.data.SessionRow
 import com.labteto.dshmobile.data.SessionStore
+import com.labteto.dshmobile.desktop.DesktopRuntime
 import com.labteto.dshmobile.desktop.DesktopWindowFocus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +56,9 @@ class NotificationObserver @Inject constructor(
     private val seen = LinkedHashSet<String>()
     private val pendingIdleJobs = HashMap<String, Job>()
     private val notifiedCompletionSessions = HashSet<String>()
+    private val syncedRunningSessions = HashSet<String>()
+    private val endedCompletionSessions = HashSet<String>()
+    private var lastConnectedGeneration = 0
 
     @Volatile
     internal var idleGraceMs: Long = DEFAULT_IDLE_GRACE_MS
@@ -79,13 +86,74 @@ class NotificationObserver @Inject constructor(
         notifications.ensureChannels()
         notifications.onNotificationClick = ::handleNotificationClick
         store.notificationSink = ::onSessionEvent
-        settingsJob = scope.launch {
+        settingsJob = launchCollector("settings") {
             hostsStore.settings.collect {
                 if (!settingsOverriddenForTest) settings = it
             }
         }
-        scope.launch {
+        launchCollector("eventFrames") {
             connectionManager.eventFrames.collect { handleEventFrame(it) }
+        }
+        launchCollector("sessions") {
+            store.sessions.collect { handleSessions(it) }
+        }
+        launchCollector("connectionState") {
+            connectionManager.state.collect { handleConnectionState(it) }
+        }
+    }
+
+    private fun launchCollector(name: String, block: suspend () -> Unit): Job =
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                DesktopRuntime.logEvent(
+                    "NotificationObserver $name collector failed: ${e.javaClass.simpleName}: ${e.message}",
+                )
+            }
+        }
+
+    private fun handleSessions(rows: List<SessionRow>) {
+        synchronized(classifierLock) {
+            syncRunningSessionsLocked(rows)
+        }
+    }
+
+    private fun syncRunningSessionsLocked(rows: List<SessionRow>) {
+        val runningIds = LinkedHashSet<String>()
+        for (row in rows) {
+            if (row.running) runningIds.add(row.sessionId)
+        }
+        endedCompletionSessions.retainAll(runningIds)
+        for (sessionId in runningIds) {
+            if (sessionId in syncedRunningSessions || sessionId in endedCompletionSessions) continue
+            classifier.markSessionRunning(sessionId)
+            DesktopRuntime.logEvent("notification running seeded session=$sessionId source=sessions")
+        }
+        syncedRunningSessions.clear()
+        syncedRunningSessions.addAll(runningIds)
+    }
+
+    private fun handleConnectionState(state: ConnectionUiState) {
+        val generation = state.connectedGeneration
+        synchronized(classifierLock) {
+            if (generation <= lastConnectedGeneration) return
+            lastConnectedGeneration = generation
+            classifier.resetRunning()
+            notifiedCompletionSessions.clear()
+            endedCompletionSessions.clear()
+            for (sessionId in pendingIdleJobs.keys.toList()) {
+                pendingIdleJobs.remove(sessionId)?.let { job ->
+                    job.cancel()
+                    DesktopRuntime.logEvent(
+                        "SessionIdle pending canceled session=$sessionId reason=reconnect",
+                    )
+                }
+            }
+            syncedRunningSessions.clear()
+            DesktopRuntime.logEvent("notification generation reset generation=$generation")
         }
     }
 
@@ -94,6 +162,15 @@ class NotificationObserver @Inject constructor(
         settingsJob?.cancel()
         settings = next
     }
+
+    internal fun isRunningSyncedForTest(sessionId: String): Boolean =
+        synchronized(classifierLock) { sessionId in syncedRunningSessions }
+
+    internal fun hasPendingIdleForTest(sessionId: String): Boolean =
+        synchronized(classifierLock) { pendingIdleJobs.containsKey(sessionId) }
+
+    internal fun connectedGenerationForTest(): Int =
+        synchronized(classifierLock) { lastConnectedGeneration }
 
     internal fun handleNotificationClick(sessionId: String?) {
         restoreWindow()
@@ -115,8 +192,15 @@ class NotificationObserver @Inject constructor(
                         val sessionId = frame.args.getOrNull(0)?.jsonPrimitive?.contentOrNull
                         val isRunning = frame.args.getOrNull(1)?.jsonPrimitive
                             ?.let { runCatching { it.content.toBoolean() }.getOrNull() } ?: false
-                        if (sessionId != null && isRunning) {
-                            resetCompletionStateLocked(sessionId)
+                        if (sessionId != null) {
+                            if (isRunning) {
+                                resetCompletionStateLocked(sessionId, "status-true")
+                            } else {
+                                endedCompletionSessions.add(sessionId)
+                            }
+                            DesktopRuntime.logEvent(
+                                "notification raw event api-session/status session=$sessionId running=$isRunning",
+                            )
                         }
                     }
                     classifier.classifyNotification(frame.event, frame.args)
@@ -136,17 +220,21 @@ class NotificationObserver @Inject constructor(
      * stream.
      */
     fun onSessionEvent(sessionId: String, envelope: SessionEventEnvelope) {
+        if (envelope.type == "turn/start" || envelope.type == "turn/end" || envelope.type == "goal/change") {
+            DesktopRuntime.logEvent("notification raw event ${envelope.type} session=$sessionId")
+        }
         val event = synchronized(classifierLock) {
             when (envelope.type) {
                 "turn/start" -> {
-                    resetCompletionStateLocked(sessionId)
+                    resetCompletionStateLocked(sessionId, "new-run")
                     classifier.markSessionRunning(sessionId)
                     null
                 }
                 "turn/end" -> {
                     val classified = classifier.classifyEvent(sessionId, envelope)
                     // Cancel any pending idle alert on turn/end (including aborted turns).
-                    pendingIdleJobs.remove(sessionId)?.cancel()
+                    endedCompletionSessions.add(sessionId)
+                    cancelPendingIdleLocked(sessionId, "turn/end")
                     classified
                 }
                 "goal/change" -> classifier.classifyEvent(sessionId, envelope)
@@ -156,24 +244,43 @@ class NotificationObserver @Inject constructor(
         if (event != null) maybeNotify(event)
     }
 
-    private fun resetCompletionStateLocked(sessionId: String) {
-        pendingIdleJobs.remove(sessionId)?.cancel()
+    private fun resetCompletionStateLocked(sessionId: String, reason: String) {
+        cancelPendingIdleLocked(sessionId, reason)
         notifiedCompletionSessions.remove(sessionId)
+        endedCompletionSessions.remove(sessionId)
+    }
+
+    private fun cancelPendingIdleLocked(sessionId: String, reason: String) {
+        pendingIdleJobs.remove(sessionId)?.let { job ->
+            job.cancel()
+            DesktopRuntime.logEvent("SessionIdle pending canceled session=$sessionId reason=$reason")
+        }
     }
 
     private fun maybeNotify(event: CompletionEvent) {
+        DesktopRuntime.logEvent("notification event ${eventType(event)} session=${event.sessionId}")
         when (event) {
             is CompletionEvent.TurnComplete -> {
                 val spec = resolveSpec(event) ?: return
                 val shouldDeliver = synchronized(classifierLock) {
-                    pendingIdleJobs.remove(event.sessionId)?.cancel()
-                    if (event.sessionId in notifiedCompletionSessions) {
-                        false
-                    } else if (isDuplicate(event.dedupKey)) {
-                        false
-                    } else {
-                        notifiedCompletionSessions.add(event.sessionId)
-                        true
+                    cancelPendingIdleLocked(event.sessionId, "turn-complete")
+                    when {
+                        event.sessionId in notifiedCompletionSessions -> {
+                            DesktopRuntime.logEvent(
+                                "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                            )
+                            false
+                        }
+                        isDuplicate(event.dedupKey) -> {
+                            DesktopRuntime.logEvent(
+                                "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                            )
+                            false
+                        }
+                        else -> {
+                            notifiedCompletionSessions.add(event.sessionId)
+                            true
+                        }
                     }
                 }
                 if (shouldDeliver) {
@@ -183,8 +290,13 @@ class NotificationObserver @Inject constructor(
             is CompletionEvent.SessionIdle -> {
                 val graceMs = idleGraceMs
                 synchronized(classifierLock) {
-                    if (event.sessionId in notifiedCompletionSessions) return
-                    pendingIdleJobs.remove(event.sessionId)?.cancel()
+                    if (event.sessionId in notifiedCompletionSessions) {
+                        DesktopRuntime.logEvent(
+                            "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                        )
+                        return
+                    }
+                    cancelPendingIdleLocked(event.sessionId, "new-idle")
                     lateinit var job: Job
                     job = scope.launch {
                         delay(graceMs)
@@ -194,9 +306,17 @@ class NotificationObserver @Inject constructor(
                                 false
                             } else {
                                 pendingIdleJobs.remove(event.sessionId)
-                                if (spec == null || event.sessionId in notifiedCompletionSessions) {
+                                if (spec == null) {
+                                    false
+                                } else if (event.sessionId in notifiedCompletionSessions) {
+                                    DesktopRuntime.logEvent(
+                                        "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                                    )
                                     false
                                 } else if (isDuplicate(event.dedupKey)) {
+                                    DesktopRuntime.logEvent(
+                                        "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                                    )
                                     false
                                 } else {
                                     notifiedCompletionSessions.add(event.sessionId)
@@ -209,45 +329,75 @@ class NotificationObserver @Inject constructor(
                         }
                     }
                     pendingIdleJobs[event.sessionId] = job
+                    DesktopRuntime.logEvent(
+                        "SessionIdle pending scheduled session=${event.sessionId} graceMs=$graceMs",
+                    )
                 }
             }
             else -> {
                 val spec = resolveSpec(event) ?: return
-                if (isDuplicate(event.dedupKey)) return
+                if (isDuplicate(event.dedupKey)) {
+                    DesktopRuntime.logEvent(
+                        "notification suppressed reason=duplicate event=${eventType(event)} session=${event.sessionId}",
+                    )
+                    return
+                }
                 postSpec(event.sessionId, spec)
             }
         }
     }
 
     private fun resolveSpec(event: CompletionEvent): Spec? {
-        if (!notifications.canPost()) return null
+        if (!notifications.canPost()) {
+            DesktopRuntime.logEvent(
+                "notification suppressed reason=canPost=false event=${eventType(event)} session=${event.sessionId}",
+            )
+            return null
+        }
         // Suppress only the completion the user can already see happening.
-        if (isWindowFocused() && store.isSessionOpen(event.sessionId)) return null
+        if (isWindowFocused() && store.isSessionOpen(event.sessionId)) {
+            DesktopRuntime.logEvent(
+                "notification suppressed reason=windowFocused+openSession event=${eventType(event)} session=${event.sessionId}",
+            )
+            return null
+        }
 
         return when (event) {
             is CompletionEvent.TurnComplete -> {
-                if (!settings.notifyTurnComplete) return null
+                if (!settings.notifyTurnComplete) {
+                    logSettingSuppressed(event, "notifyTurnComplete")
+                    return null
+                }
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_turn_complete, sessionTitle(event.sessionId).orEmpty()),
                 )
             }
             is CompletionEvent.GoalComplete -> {
-                if (!settings.notifyGoal) return null
+                if (!settings.notifyGoal) {
+                    logSettingSuppressed(event, "notifyGoal")
+                    return null
+                }
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_goal_complete, event.objective.orEmpty()),
                 )
             }
             is CompletionEvent.GoalBlocked -> {
-                if (!settings.notifyGoal) return null
+                if (!settings.notifyGoal) {
+                    logSettingSuppressed(event, "notifyGoal")
+                    return null
+                }
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_goal_blocked, event.reason.orEmpty()),
                 )
             }
             is CompletionEvent.ReviewRequested -> {
-                if (!settings.notifyNeedsAction) return null
+                if (!settings.notifyNeedsAction) {
+                    logSettingSuppressed(event, "notifyNeedsAction")
+                    return null
+                }
                 val prompt = approvalPromptOf(event.toolName, event.reason)
                 Spec(
                     channel = DshNotifications.CHANNEL_ACTION,
@@ -261,14 +411,20 @@ class NotificationObserver @Inject constructor(
                 )
             }
             is CompletionEvent.QuestionRequested -> {
-                if (!settings.notifyNeedsAction) return null
+                if (!settings.notifyNeedsAction) {
+                    logSettingSuppressed(event, "notifyNeedsAction")
+                    return null
+                }
                 Spec(
                     channel = DshNotifications.CHANNEL_ACTION,
                     title = context.getString(R.string.notif_question, event.firstQuestion.orEmpty()),
                 )
             }
             is CompletionEvent.SessionIdle -> {
-                if (!settings.notifyTurnComplete) return null
+                if (!settings.notifyTurnComplete) {
+                    logSettingSuppressed(event, "notifyTurnComplete")
+                    return null
+                }
                 Spec(
                     channel = DshNotifications.CHANNEL_COMPLETIONS,
                     title = context.getString(R.string.notif_session_idle, sessionTitle(event.sessionId).orEmpty()),
@@ -277,9 +433,19 @@ class NotificationObserver @Inject constructor(
         }
     }
 
+    private fun logSettingSuppressed(event: CompletionEvent, setting: String) {
+        DesktopRuntime.logEvent(
+            "notification suppressed reason=settingDisabled event=${eventType(event)} " +
+                "session=${event.sessionId} setting=$setting",
+        )
+    }
+
+    private fun eventType(event: CompletionEvent): String = event.javaClass.simpleName ?: "CompletionEvent"
+
     private fun postSpec(sessionId: String, spec: Spec) {
         val text = spec.text ?: context.getString(R.string.notif_open)
         val id = notificationId(sessionId, spec.channel)
+        DesktopRuntime.logEvent("notification dispatch channel=${spec.channel} id=$id session=$sessionId")
         notifications.postSession(spec.channel, id, spec.title, text, sessionId, spec.actionLabel)
     }
 

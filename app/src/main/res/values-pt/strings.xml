@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">Notificar quando um turno for concluído</string>
     <string name="settings_notifications_goal">Notificar quando um objetivo for concluído ou bloqueado</string>
     <string name="settings_notifications_action">Notificar quando sua ação for necessária</string>
+    <string name="settings_notifications_test">Enviar notificação de teste</string>
     <string name="settings_background">Manter conexão em segundo plano</string>
     <string name="settings_about">Sobre</string>
     <string name="settings_about_version">Versão do app %1$s · protocolo %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">O harness pergunta: %1$s</string>
     <string name="notif_session_idle">Sessão encerrada: %1$s</string>
     <string name="notif_open">Abrir</string>
+    <string name="notif_test_title">Notificação de teste</string>
+    <string name="notif_test_text">Se você consegue ver isto, as notificações estão funcionando.</string>
     <string name="trajectory_title">Trajetória</string>
     <string name="trajectory_empty">Nenhuma solicitação registrada ainda</string>
     <string name="trajectory_tab_raw">Sem formatação</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">Um turno que termina com o app em segundo plano</string>
     <string name="settings_notifications_goal_hint">Um objetivo concluído ou bloqueado</string>
     <string name="settings_notifications_action_hint">Uma aprovação, pergunta ou plano esperando por você</string>
+    <string name="settings_notifications_test_hint">Verifique se as notificações chegam até você</string>
     <string name="settings_background_hint">Continua recebendo atualizações. O sistema mostra uma notificação.</string>
     <string name="trajectory_turn">Turno %1$d</string>
     <string name="plan_mode_title">Modo de plano</string>

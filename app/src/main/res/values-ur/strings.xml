@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">ٹرن مکمل ہونے پر اطلاع دیں</string>
     <string name="settings_notifications_goal">ہدف مکمل یا مسدود ہونے پر اطلاع دیں</string>
     <string name="settings_notifications_action">آپ کی کارروائی درکار ہونے پر اطلاع دیں</string>
+    <string name="settings_notifications_test">آزمائشی اطلاع بھیجیں</string>
     <string name="settings_background">پس منظر میں منسلک رہیں</string>
     <string name="settings_about">ایپ کے بارے میں</string>
     <string name="settings_about_version">ایپ ورژن %1$s · پروٹوکول %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">Harness پوچھ رہا ہے: %1$s</string>
     <string name="notif_session_idle">سیشن ختم ہو گیا: %1$s</string>
     <string name="notif_open">کھولیں</string>
+    <string name="notif_test_title">آزمائشی اطلاع</string>
+    <string name="notif_test_text">اگر آپ اسے دیکھ سکتے ہیں تو اطلاعات کام کر رہی ہیں۔</string>
     <string name="trajectory_title">ٹریجیکٹری</string>
     <string name="trajectory_empty">ابھی کوئی ریکارڈ شدہ درخواست نہیں</string>
     <string name="trajectory_tab_raw">خام</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">ایپ کے پس منظر میں ہوتے ہوئے ٹرن مکمل ہونا</string>
     <string name="settings_notifications_goal_hint">ہدف مکمل ہونا یا رک جانا</string>
     <string name="settings_notifications_action_hint">کوئی منظوری، سوال یا منصوبہ آپ کا منتظر</string>
+    <string name="settings_notifications_test_hint">چیک کریں کہ اطلاعات آپ تک پہنچ رہی ہیں</string>
     <string name="settings_background_hint">اپ ڈیٹس آتی رہتی ہیں۔ سسٹم ایک نوٹیفکیشن دکھاتا ہے۔</string>
     <string name="trajectory_turn">ٹرن %1$d</string>
     <string name="plan_mode_title">پلان موڈ</string>

@@ -215,4 +215,28 @@ class CompletionClassifierTest {
             listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
         ))
     }
+
+    @Test
+    fun resetRunningDropsIdleFallbackUntilRunningStartsAgain() {
+        classifier.markSessionRunning("s1")
+        classifier.resetRunning()
+
+        assertNull(
+            classifier.classifyNotification(
+                "api-session/status",
+                listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
+            ),
+        )
+
+        classifier.classifyNotification(
+            "api-session/status",
+            listOf(JsonPrimitive("s1"), JsonPrimitive(true)),
+        )
+        assertTrue(
+            classifier.classifyNotification(
+                "api-session/status",
+                listOf(JsonPrimitive("s1"), JsonPrimitive(false)),
+            ) is CompletionEvent.SessionIdle,
+        )
+    }
 }

@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">Notifier à la fin d’un tour</string>
     <string name="settings_notifications_goal">Notifier quand un objectif se termine ou se bloque</string>
     <string name="settings_notifications_action">Notifier quand votre action est requise</string>
+    <string name="settings_notifications_test">Envoyer une notification de test</string>
     <string name="settings_background">Rester connecté en arrière-plan</string>
     <string name="settings_about">À propos</string>
     <string name="settings_about_version">Version de l’app %1$s · protocole %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">Le harness demande : %1$s</string>
     <string name="notif_session_idle">Session terminée : %1$s</string>
     <string name="notif_open">Ouvrir</string>
+    <string name="notif_test_title">Notification de test</string>
+    <string name="notif_test_text">Si vous voyez ceci, les notifications fonctionnent.</string>
     <string name="trajectory_title">Trajectoire</string>
     <string name="trajectory_empty">Aucune requête enregistrée pour le moment</string>
     <string name="trajectory_tab_raw">Brut</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">Un tour qui se termine pendant que l’app est en arrière-plan</string>
     <string name="settings_notifications_goal_hint">Un objectif terminé ou bloqué</string>
     <string name="settings_notifications_action_hint">Une approbation, une question ou un plan qui vous attend</string>
+    <string name="settings_notifications_test_hint">Vérifiez que les notifications vous parviennent</string>
     <string name="settings_background_hint">Continue de recevoir les mises à jour. Le système affiche une notification.</string>
     <string name="trajectory_turn">Tour %1$d</string>
     <string name="plan_mode_title">Mode plan</string>

@@ -61,6 +61,13 @@ internal fun trayMessageTypeForChannel(channel: String): TrayIcon.MessageType = 
 }
 
 /**
+ * Escapes plain notification text for GNOME's notification body, which is rendered as Pango markup.
+ * Windows system-tray text stays plain, so this is only applied in the Linux command builders.
+ */
+internal fun escapePangoMarkup(value: String): String =
+    value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+/**
  * Escapes an arbitrary string as a GLib GVariant single-quoted string literal.
  */
 internal fun formatGVariantString(value: String): String {
@@ -94,18 +101,16 @@ internal fun buildNotifySendCommand(
     text: String,
     iconPath: String? = null,
     appName: String = DshNotifications.APP_NAME,
-    desktopEntry: String = DshNotifications.DESKTOP_ENTRY,
 ): List<String> = buildList {
     add("notify-send")
     add("--app-name=$appName")
     add("--urgency=${notifySendUrgencyForChannel(channel)}")
-    add("--hint=string:desktop-entry:$desktopEntry")
     if (!iconPath.isNullOrBlank()) {
         add("--icon=$iconPath")
     }
     add("--")
     add(title)
-    add(text)
+    add(escapePangoMarkup(text))
 }
 
 /**
@@ -119,7 +124,6 @@ internal fun buildGdbusNotifyCommand(
     text: String,
     iconPath: String? = null,
     appName: String = DshNotifications.APP_NAME,
-    desktopEntry: String = DshNotifications.DESKTOP_ENTRY,
 ): List<String> = listOf(
     "gdbus",
     "call",
@@ -137,9 +141,9 @@ internal fun buildGdbusNotifyCommand(
     "uint32 0",
     formatGVariantString(iconPath.orEmpty()),
     formatGVariantString(title),
-    formatGVariantString(text),
+    formatGVariantString(escapePangoMarkup(text)),
     "@as []",
-    "@a{sv} {'urgency': <byte ${gdbusUrgencyByteForChannel(channel)}>, 'desktop-entry': <${formatGVariantString(desktopEntry)}>}",
+    "@a{sv} {'urgency': <byte ${gdbusUrgencyByteForChannel(channel)}>}",
     "int32 -1",
 )
 
@@ -147,7 +151,7 @@ internal fun buildGdbusNotifyCommand(
  * Desktop counterpart of upstream's `DshNotifications`.
  *
  * - Linux: prefers `notify-send`, then falls back to `gdbus` (`org.freedesktop.Notifications.Notify`),
- *   both run on [Dispatchers.IO] with urgency, desktop-entry hint, and cached app icon; if neither
+ *   both run on [Dispatchers.IO] with urgency and cached app icon; if neither
  *   succeeds, falls back gracefully to AWT [SystemTray].
  * - Windows (and other desktops): uses AWT [SystemTray] + [TrayIcon.displayMessage] (zero external
  *   dependencies, no console flash), restoring and focusing the window and opening the notified
@@ -219,6 +223,18 @@ class DshNotifications @Inject constructor(
         )
     }
 
+    /** Posts a visible test notification when the user taps the settings row. */
+    fun postTestNotification() {
+        ensureChannels()
+        postSession(
+            channel = CHANNEL_COMPLETIONS,
+            id = TEST_NOTIFICATION_ID,
+            title = context.getString(R.string.notif_test_title),
+            text = context.getString(R.string.notif_test_text),
+            sessionId = null,
+        )
+    }
+
     fun dispose() {
         runCatching { backend.dispose() }
             .onFailure { DesktopRuntime.logEvent("notification dispose failed: ${it.javaClass.simpleName}: ${it.message}") }
@@ -233,10 +249,9 @@ class DshNotifications @Inject constructor(
 
     companion object {
         const val APP_NAME: String = "DSH Connect"
-        const val DESKTOP_ENTRY: String = "dsh-connect"
-
         const val CHANNEL_UPDATES: String = "updates"
         private const val UPDATE_NOTIFICATION_ID: Int = 0x0D5_0001
+        const val TEST_NOTIFICATION_ID: Int = 0x0D5_0002
         const val CHANNEL_COMPLETIONS: String = "completions"
         const val CHANNEL_ACTION: String = "needs_action"
         const val CHANNEL_CONNECTION: String = "connection"
@@ -248,6 +263,11 @@ class DshNotifications @Inject constructor(
         const val OPEN_RUNTIME_CONTROLS: String = "runtime_controls"
     }
 }
+
+private data class LinuxCommandOutcome(
+    val succeeded: Boolean,
+    val output: String = "",
+)
 
 private class PlatformDesktopNotificationBackend(
     private val ioScope: CoroutineScope,
@@ -272,17 +292,37 @@ private class PlatformDesktopNotificationBackend(
         if (isLinux) {
             ioScope.launch {
                 if (disposed) return@launch
-                if (!tryNotifySend(payload) && !tryGdbusNotify(payload)) {
-                    trySystemTray(payload)
+                val notifySend = tryNotifySend(payload)
+                if (notifySend.succeeded) {
+                    logBackend("notify-send", payload)
+                    return@launch
                 }
+                val gdbus = tryGdbusNotify(payload)
+                if (gdbus.succeeded) {
+                    logBackend("gdbus", payload, gdbus.output)
+                    return@launch
+                }
+                trySystemTray(payload)
             }
         } else {
             trySystemTray(payload)
         }
     }
 
-    private fun tryNotifySend(payload: DesktopNotificationPayload): Boolean {
-        if (notifySendMissing.get()) return false
+    private fun logBackend(
+        tool: String,
+        payload: DesktopNotificationPayload,
+        gdbusOutput: String? = null,
+    ) {
+        val result = gdbusOutput?.trim()?.takeIf { it.isNotEmpty() }?.let { " result=$it" }.orEmpty()
+        DesktopRuntime.logEvent(
+            "notification backend=$tool channel=${payload.channel} id=${payload.id} " +
+                "session=${payload.sessionId.orEmpty()}$result",
+        )
+    }
+
+    private fun tryNotifySend(payload: DesktopNotificationPayload): LinuxCommandOutcome {
+        if (notifySendMissing.get()) return LinuxCommandOutcome(false)
         val cmd = buildNotifySendCommand(
             channel = payload.channel,
             title = payload.title,
@@ -292,8 +332,8 @@ private class PlatformDesktopNotificationBackend(
         return runLinuxCommand("notify-send", cmd, notifySendMissing)
     }
 
-    private fun tryGdbusNotify(payload: DesktopNotificationPayload): Boolean {
-        if (gdbusMissing.get()) return false
+    private fun tryGdbusNotify(payload: DesktopNotificationPayload): LinuxCommandOutcome {
+        if (gdbusMissing.get()) return LinuxCommandOutcome(false)
         val cmd = buildGdbusNotifyCommand(
             channel = payload.channel,
             title = payload.title,
@@ -307,7 +347,7 @@ private class PlatformDesktopNotificationBackend(
         toolName: String,
         cmd: List<String>,
         missingFlag: AtomicBoolean,
-    ): Boolean {
+    ): LinuxCommandOutcome {
         val process = try {
             ProcessBuilder(cmd)
                 .redirectErrorStream(true)
@@ -316,28 +356,30 @@ private class PlatformDesktopNotificationBackend(
             if (missingFlag.compareAndSet(false, true)) {
                 DesktopRuntime.logEvent("$toolName unavailable: ${e.javaClass.simpleName}: ${e.message}")
             }
-            return false
+            return LinuxCommandOutcome(false)
         } catch (e: Exception) {
             DesktopRuntime.logEvent("$toolName failed to start: ${e.javaClass.simpleName}: ${e.message}")
-            return false
+            return LinuxCommandOutcome(false)
         }
         return runCatching {
             val finished = process.waitFor(LINUX_NOTIFY_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 DesktopRuntime.logEvent("$toolName timed out after ${LINUX_NOTIFY_TIMEOUT_SECONDS}s")
-                return@runCatching false
+                return@runCatching LinuxCommandOutcome(false)
             }
             val exitCode = process.exitValue()
+            val output = runCatching { process.inputStream.bufferedReader().readText().trim() }.getOrDefault("")
             if (exitCode != 0) {
-                val output = runCatching { process.inputStream.bufferedReader().readText().trim() }.getOrDefault("")
-                DesktopRuntime.logEvent("$toolName exited with $exitCode${if (output.isNotEmpty()) ": $output" else ""}")
-                return@runCatching false
+                DesktopRuntime.logEvent(
+                    "$toolName exited with $exitCode${if (output.isNotEmpty()) " (output ${output.length} chars)" else ""}",
+                )
+                return@runCatching LinuxCommandOutcome(false)
             }
-            true
+            LinuxCommandOutcome(true, output)
         }.onFailure {
             DesktopRuntime.logEvent("$toolName failed: ${it.javaClass.simpleName}: ${it.message}")
-        }.getOrDefault(false)
+        }.getOrDefault(LinuxCommandOutcome(false))
     }
 
     private fun trySystemTray(payload: DesktopNotificationPayload) {
@@ -354,6 +396,7 @@ private class PlatformDesktopNotificationBackend(
                 if (disposed) return@runCatching
                 val icon = ensureTrayIcon() ?: return@runCatching
                 icon.displayMessage(payload.title, payload.text, trayMessageTypeForChannel(payload.channel))
+                logBackend("SystemTray", payload)
             }.onFailure {
                 DesktopRuntime.logEvent("SystemTray notification failed: ${it.javaClass.simpleName}: ${it.message}")
             }

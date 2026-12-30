@@ -356,6 +356,9 @@ class ConnectionManager @Inject constructor(
         syncBackgroundService(settings.keepConnectedInBackground)
     }
 
+    /** Android runs the connection in a foreground keep-alive service when the user enables it. */
+    val supportsBackgroundService: Boolean = true
+
     /**
      * Align the foreground keep-alive service with [enabled] right away while connected, so
      * flipping "Keep connected in background" in the Remote panel or Settings takes effect without

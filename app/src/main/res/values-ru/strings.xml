@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">Уведомлять о завершении хода</string>
     <string name="settings_notifications_goal">Уведомлять о завершении или блокировке цели</string>
     <string name="settings_notifications_action">Уведомлять, когда требуется ваше действие</string>
+    <string name="settings_notifications_test">Отправить тестовое уведомление</string>
     <string name="settings_background">Оставаться на связи в фоне</string>
     <string name="settings_about">О приложении</string>
     <string name="settings_about_version">Версия приложения %1$s · протокол %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">Harness спрашивает: %1$s</string>
     <string name="notif_session_idle">Сеанс завершён: %1$s</string>
     <string name="notif_open">Открыть</string>
+    <string name="notif_test_title">Тестовое уведомление</string>
+    <string name="notif_test_text">Если вы видите это, уведомления работают.</string>
     <string name="trajectory_title">Траектория</string>
     <string name="trajectory_empty">Записанных запросов пока нет</string>
     <string name="trajectory_tab_raw">Сырые данные</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">Ход завершается, пока приложение в фоне</string>
     <string name="settings_notifications_goal_hint">Цель выполнена или заблокирована</string>
     <string name="settings_notifications_action_hint">Подтверждение, вопрос или план ждут вас</string>
+    <string name="settings_notifications_test_hint">Проверьте, что уведомления доходят до вас</string>
     <string name="settings_background_hint">Обновления продолжают приходить. Система показывает уведомление.</string>
     <string name="trajectory_turn">Ход %1$d</string>
     <string name="plan_mode_title">Режим плана</string>

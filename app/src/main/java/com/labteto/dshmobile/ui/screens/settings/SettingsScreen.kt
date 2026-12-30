@@ -398,11 +398,40 @@ fun SettingsScreen(onClose: () -> Unit, viewModel: SettingsViewModel = hiltViewM
                         settings.notifyNeedsAction,
                         stringResource(R.string.settings_notifications_action_hint),
                     ) { viewModel.set { it.copy(notifyNeedsAction = !it.notifyNeedsAction) } }
-                    ToggleRow(
-                        stringResource(R.string.settings_background),
-                        settings.keepConnectedInBackground,
-                        stringResource(R.string.settings_background_hint),
-                    ) { viewModel.set { it.copy(keepConnectedInBackground = !it.keepConnectedInBackground) } }
+                    if (viewModel.supportsBackgroundService) {
+                        ToggleRow(
+                            stringResource(R.string.settings_background),
+                            settings.keepConnectedInBackground,
+                            stringResource(R.string.settings_background_hint),
+                        ) { viewModel.set { it.copy(keepConnectedInBackground = !it.keepConnectedInBackground) } }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .cardOptionRow {
+                                heightIn(min = DsSpacing.touchTarget)
+                                    .clickable(onClick = viewModel::sendTestNotification)
+                            }
+                            .padding(vertical = DsSpacing.medium),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_notifications_test),
+                                style = DsType.rowTitle,
+                                color = colors.labelPrimary,
+                            )
+                            Text(
+                                stringResource(R.string.settings_notifications_test_hint),
+                                style = DsType.small13,
+                                color = colors.labelTertiary,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.labelTertiary,
+                        )
+                    }
                 }
 
                 SettingsCard(stringResource(R.string.settings_harness)) {

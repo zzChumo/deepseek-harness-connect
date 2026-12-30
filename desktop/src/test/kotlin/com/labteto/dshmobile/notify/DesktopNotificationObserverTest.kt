@@ -4,6 +4,8 @@ import android.content.Context
 import com.labteto.dshmobile.R
 import com.labteto.dshmobile.connection.AppSettings
 import com.labteto.dshmobile.connection.ConnectionManager
+import com.labteto.dshmobile.connection.ConnectionPhase
+import com.labteto.dshmobile.connection.ConnectionUiState
 import com.labteto.dshmobile.connection.HarnessClientFactory
 import com.labteto.dshmobile.connection.HarnessSessionStore
 import com.labteto.dshmobile.connection.HostsStore
@@ -28,6 +30,7 @@ import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,6 +62,7 @@ class DesktopNotificationObserverTest {
         val notifications: DshNotifications,
         val backend: RecordingBackend,
         val observer: NotificationObserver,
+        val connectionManager: ConnectionManager,
     ) {
         @Suppress("UNCHECKED_CAST")
         fun seedSessions(rows: List<SessionRow>) {
@@ -70,6 +74,43 @@ class DesktopNotificationObserverTest {
         fun setOpenSession(sessionId: String?) {
             val field = SessionStore::class.java.getDeclaredField("_currentSessionId").apply { isAccessible = true }
             (field.get(store) as MutableStateFlow<String?>).value = sessionId
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        fun setConnectedGeneration(generation: Int) {
+            val field = ConnectionManager::class.java.getDeclaredField("_state").apply { isAccessible = true }
+            val state = field.get(connectionManager) as MutableStateFlow<ConnectionUiState>
+            state.value = ConnectionUiState(
+                phase = ConnectionPhase.CONNECTED,
+                connectedGeneration = generation,
+            )
+        }
+
+        fun awaitRunningSynced(sessionId: String, timeoutMs: Long = 1500L) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                if (observer.isRunningSyncedForTest(sessionId)) return
+                Thread.sleep(10L)
+            }
+            throw AssertionError("session $sessionId was not synced from store.sessions")
+        }
+
+        fun awaitPendingIdle(sessionId: String, timeoutMs: Long = 1500L) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                if (observer.hasPendingIdleForTest(sessionId)) return
+                Thread.sleep(10L)
+            }
+            throw AssertionError("SessionIdle for $sessionId was not scheduled")
+        }
+
+        fun awaitConnectedGeneration(generation: Int, timeoutMs: Long = 1500L) {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                if (observer.connectedGenerationForTest() >= generation) return
+                Thread.sleep(10L)
+            }
+            throw AssertionError("notification observer did not observe generation $generation")
         }
     }
 
@@ -89,7 +130,7 @@ class DesktopNotificationObserverTest {
             isWindowFocused = windowFocused
             start()
         }
-        return TestHarness(context, store, notifications, backend, observer)
+        return TestHarness(context, store, notifications, backend, observer, connectionManager)
     }
 
     private fun awaitDelivered(backend: RecordingBackend, expected: Int, timeoutMs: Long = 1500L) {
@@ -582,7 +623,6 @@ class DesktopNotificationObserverTest {
                 "notify-send",
                 "--app-name=DSH Connect",
                 "--urgency=critical",
-                "--hint=string:desktop-entry:dsh-connect",
                 "--icon=/tmp/dsh-connect-icon.png",
                 "--",
                 "Run this command?",
@@ -602,7 +642,6 @@ class DesktopNotificationObserverTest {
                 "notify-send",
                 "--app-name=DSH Connect",
                 "--urgency=normal",
-                "--hint=string:desktop-entry:dsh-connect",
                 "--",
                 "Turn complete",
                 "Open",
@@ -610,6 +649,14 @@ class DesktopNotificationObserverTest {
             completionCmd,
         )
 
+        assertEquals("DSH Connect", DshNotifications.APP_NAME)
+        assertTrue(actionCmd.none { it.contains("desktop-entry") })
+        val markupCmd = buildNotifySendCommand(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            title = "Build complete",
+            text = "a < b & c > d",
+        )
+        assertEquals("a &lt; b &amp; c &gt; d", markupCmd.last())
         assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_CONNECTION))
         assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_UPDATES))
         assertEquals("low", notifySendUrgencyForChannel(DshNotifications.CHANNEL_RUNTIME_UPDATES))
@@ -652,7 +699,7 @@ class DesktopNotificationObserverTest {
                 "'执行命令？'",
                 "'-flag \\'single\\' \"double\" \\\\slash\\nline\\rret\\ttab\\bback\\fff\\vvt 中文'",
                 "@as []",
-                "@a{sv} {'urgency': <byte 2>, 'desktop-entry': <'dsh-connect'>}",
+                "@a{sv} {'urgency': <byte 2>}",
                 "int32 -1",
             ),
             actionCmd,
@@ -669,9 +716,18 @@ class DesktopNotificationObserverTest {
         )
         assertEquals("''", completionCmd[sepIndex + 3])
         assertEquals(
-            "@a{sv} {'urgency': <byte 1>, 'desktop-entry': <'dsh-connect'>}",
+            "@a{sv} {'urgency': <byte 1>}",
             completionCmd[sepIndex + 7],
         )
+        assertEquals("'DSH Connect'", actionCmd[sepIndex + 1])
+        assertTrue(actionCmd.none { it.contains("desktop-entry") })
+        val markupCmd = buildGdbusNotifyCommand(
+            channel = DshNotifications.CHANNEL_COMPLETIONS,
+            title = "Build complete",
+            text = "a < b & c > d",
+        )
+        val markupSep = markupCmd.indexOf("--")
+        assertEquals("'a &lt; b &amp; c &gt; d'", markupCmd[markupSep + 5])
 
         assertEquals(2, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_ACTION))
         assertEquals(1, gdbusUrgencyByteForChannel(DshNotifications.CHANNEL_COMPLETIONS))
@@ -726,5 +782,128 @@ class DesktopNotificationObserverTest {
         val observer = DesktopGraph.get(NotificationObserver::class.java)
         assertNotNull(notifications)
         assertNotNull(observer)
+    }
+
+    @Test
+    fun sessionStoreRunningSeedsIdleFallbackWithoutStatusTrue() {
+        val h = createHarness()
+        h.observer.idleGraceMs = 60L
+        h.seedSessions(listOf(sessionRow("s-bg", "Background").copy(running = true)))
+        h.awaitRunningSynced("s-bg")
+
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(
+                event = "api-session/status",
+                args = listOf(JsonPrimitive("s-bg"), JsonPrimitive(false)),
+            ),
+        )
+        awaitDelivered(h.backend, 1)
+
+        val payload = h.backend.delivered.single()
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, payload.channel)
+        assertEquals(h.context.getString(R.string.notif_session_idle, "Background"), payload.title)
+        assertEquals("s-bg", payload.sessionId)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun generationChangeClearsRunningNotifiedAndPendingState() {
+        val h = createHarness()
+        h.observer.idleGraceMs = 300L
+        val sessionId = "s-reconnect"
+        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = true)))
+        h.awaitRunningSynced(sessionId)
+
+        // Schedule an idle alert, then reconnect before its grace expires.
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(
+                event = "api-session/status",
+                args = listOf(JsonPrimitive(sessionId), JsonPrimitive(false)),
+            ),
+        )
+        h.awaitPendingIdle(sessionId)
+        h.setConnectedGeneration(1)
+        h.awaitConnectedGeneration(1)
+        Thread.sleep(450L)
+        assertTrue("pending SessionIdle should be canceled on reconnect", h.backend.delivered.isEmpty())
+
+        // The old classifier running state is gone: a repeated status(false) does not fire.
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(
+                event = "api-session/status",
+                args = listOf(JsonPrimitive(sessionId), JsonPrimitive(false)),
+            ),
+        )
+        Thread.sleep(350L)
+        assertTrue(h.backend.delivered.isEmpty())
+
+        // The new generation can still notify normally after a fresh run starts and ends.
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(
+                event = "api-session/status",
+                args = listOf(JsonPrimitive(sessionId), JsonPrimitive(true)),
+            ),
+        )
+        h.observer.handleEventFrame(
+            RemoteEventFrame.Emit(
+                event = "api-session/status",
+                args = listOf(JsonPrimitive(sessionId), JsonPrimitive(false)),
+            ),
+        )
+        awaitDelivered(h.backend, 1)
+        assertEquals(
+            h.context.getString(R.string.notif_session_idle, "Reconnect"),
+            h.backend.delivered.single().title,
+        )
+
+        // A new generation clears notifiedCompletionSessions, so the next TurnComplete is not
+        // mistaken for a duplicate of the prior SessionIdle.
+        h.setConnectedGeneration(2)
+        h.awaitConnectedGeneration(2)
+        // Clearing endedCompletionSessions on generation change allows a fresh post-reconnect
+        // session/list snapshot to re-seed a session that started running while disconnected.
+        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = false)))
+        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = true)))
+        h.awaitRunningSynced(sessionId)
+        h.store.notificationSink!!.invoke(
+            sessionId,
+            SessionEventEnvelope(
+                type = "turn/end",
+                seq = 12L,
+                time = 12L,
+                data = buildJsonObject {
+                    put("turn", 1)
+                    putJsonObject("reason") { put("kind", "completed") }
+                },
+            ),
+        )
+        awaitDelivered(h.backend, 2)
+        assertEquals(
+            h.context.getString(R.string.notif_turn_complete, "Reconnect"),
+            h.backend.delivered[1].title,
+        )
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun testNotificationDeliversExpectedPayload() {
+        val h = createHarness()
+        h.notifications.postTestNotification()
+        awaitDelivered(h.backend, 1)
+
+        val payload = h.backend.delivered.single()
+        assertEquals(DshNotifications.CHANNEL_COMPLETIONS, payload.channel)
+        assertEquals(DshNotifications.TEST_NOTIFICATION_ID, payload.id)
+        assertEquals(h.context.getString(R.string.notif_test_title), payload.title)
+        assertEquals(h.context.getString(R.string.notif_test_text), payload.text)
+        assertNull(payload.sessionId)
+        h.notifications.dispose()
+    }
+
+    @Test
+    fun desktopConnectionManagerDoesNotSupportBackgroundService() {
+        val h = createHarness()
+        assertFalse(h.connectionManager.supportsBackgroundService)
+        h.notifications.dispose()
     }
 }

@@ -76,7 +76,9 @@ class ConnectionManager @Inject constructor(
 
         override fun onEventFrame(frame: RemoteEventFrame) {
             if (!isCurrent()) return
-            eventFrames.tryEmit(frame)
+            if (!eventFrames.tryEmit(frame)) {
+                DesktopRuntime.logEvent("eventFrames tryEmit returned false; frame dropped")
+            }
         }
 
         override fun onConnected(generation: HostGeneration) {
@@ -192,6 +194,9 @@ class ConnectionManager @Inject constructor(
         activeHost = null
         _state.value = ConnectionUiState()
     }
+
+    /** Desktop has no Android foreground keep-alive service. */
+    val supportsBackgroundService: Boolean = false
 
     /** Desktop has no Android foreground keep-alive service, so toggling this preference is a no-op. */
     fun syncBackgroundService(@Suppress("UNUSED_PARAMETER") enabled: Boolean) = Unit

@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">الإشعار عند اكتمال جولة</string>
     <string name="settings_notifications_goal">الإشعار عند اكتمال الهدف أو حظره</string>
     <string name="settings_notifications_action">الإشعار عند الحاجة إلى إجراء منك</string>
+    <string name="settings_notifications_test">إرسال إشعار تجريبي</string>
     <string name="settings_background">البقاء متصلًا في الخلفية</string>
     <string name="settings_about">حول</string>
     <string name="settings_about_version">إصدار التطبيق %1$s · البروتوكول %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">يسأل harness: %1$s</string>
     <string name="notif_session_idle">انتهت الجلسة: %1$s</string>
     <string name="notif_open">فتح</string>
+    <string name="notif_test_title">إشعار تجريبي</string>
+    <string name="notif_test_text">إذا كنت ترى هذا، فالإشعارات تعمل.</string>
     <string name="trajectory_title">المسار</string>
     <string name="trajectory_empty">لا توجد طلبات مسجلة بعد</string>
     <string name="trajectory_tab_raw">خام</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">انتهاء جولة والتطبيق في الخلفية</string>
     <string name="settings_notifications_goal_hint">اكتمال هدف أو تعطّله</string>
     <string name="settings_notifications_action_hint">موافقة أو سؤال أو خطة بانتظارك</string>
+    <string name="settings_notifications_test_hint">تحقق من وصول الإشعارات إليك</string>
     <string name="settings_background_hint">يُبقي التحديثات تصلك. يعرض النظام إشعارًا.</string>
     <string name="trajectory_turn">الجولة %1$d</string>
     <string name="plan_mode_title">وضع التخطيط</string>

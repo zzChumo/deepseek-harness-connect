@@ -11,6 +11,7 @@ import com.labteto.dshmobile.connection.HostsStore
 import com.labteto.dshmobile.connection.ProbeOutcome
 import com.labteto.dshmobile.connection.ProbeTimeouts
 import com.labteto.dshmobile.connection.RelayCredentialStore
+import com.labteto.dshmobile.notify.DshNotifications
 import com.labteto.dshmobile.termux.HarnessControl
 import com.labteto.dshmobile.termux.TermuxHarnessController
 import com.labteto.dshmobile.ui.screens.connect.LoopbackStatus
@@ -57,6 +58,7 @@ class SettingsViewModel @Inject constructor(
     private val connectionManager: ConnectionManager,
     private val termux: TermuxHarnessController,
     private val discoveryEngine: DiscoveryEngine,
+    private val notifications: DshNotifications,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AppSettings())
@@ -66,6 +68,8 @@ class SettingsViewModel @Inject constructor(
     val harnessControl: StateFlow<HarnessControl> = termux.state
 
     val termuxInstalled: Boolean get() = termux.termuxInstalled
+
+    val supportsBackgroundService: Boolean get() = connectionManager.supportsBackgroundService
 
     private val _loopback = MutableStateFlow<LoopbackStatus>(LoopbackStatus.Unknown)
 
@@ -135,6 +139,10 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun acknowledgeHarnessControl() = termux.acknowledge()
+
+    fun sendTestNotification() {
+        notifications.postTestNotification()
+    }
 
     /** Leave a connection to this phone's port first, for the same reason as [stopHarness]. */
     fun leaveLoopback() {

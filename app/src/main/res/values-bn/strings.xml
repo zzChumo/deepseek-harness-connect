@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">টার্ন শেষ হলে জানান</string>
     <string name="settings_notifications_goal">লক্ষ্য শেষ হলে বা আটকে গেলে জানান</string>
     <string name="settings_notifications_action">আপনার কিছু করার দরকার হলে জানান</string>
+    <string name="settings_notifications_test">পরীক্ষামূলক বিজ্ঞপ্তি পাঠান</string>
     <string name="settings_background">ব্যাকগ্রাউন্ডে সংযুক্ত থাকুন</string>
     <string name="settings_about">অ্যাপ সম্পর্কে</string>
     <string name="settings_about_version">অ্যাপ ভার্সন %1$s · প্রোটোকল %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">Harness জিজ্ঞেস করছে: %1$s</string>
     <string name="notif_session_idle">সেশন শেষ হয়েছে: %1$s</string>
     <string name="notif_open">খুলুন</string>
+    <string name="notif_test_title">পরীক্ষামূলক বিজ্ঞপ্তি</string>
+    <string name="notif_test_text">আপনি এটি দেখতে পেলে বিজ্ঞপ্তি কাজ করছে।</string>
     <string name="trajectory_title">ট্র্যাজেক্টরি</string>
     <string name="trajectory_empty">এখনও কোনো অনুরোধ রেকর্ড হয়নি</string>
     <string name="trajectory_tab_raw">মূল</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">অ্যাপ ব্যাকগ্রাউন্ডে থাকার সময় টার্ন শেষ হলে</string>
     <string name="settings_notifications_goal_hint">লক্ষ্য শেষ হলে বা আটকে গেলে</string>
     <string name="settings_notifications_action_hint">কোনো অনুমোদন, প্রশ্ন বা প্ল্যান আপনার জন্য অপেক্ষায় থাকলে</string>
+    <string name="settings_notifications_test_hint">বিজ্ঞপ্তি আপনার কাছে পৌঁছছে কি না দেখুন</string>
     <string name="settings_background_hint">আপডেট আসতে থাকে। সিস্টেম একটি নোটিফিকেশন দেখায়।</string>
     <string name="trajectory_turn">টার্ন %1$d</string>
     <string name="plan_mode_title">প্ল্যান মোড</string>

@@ -46,6 +46,7 @@ Terminal=false
 Categories=Development;Network;Utility;
 StartupNotify=true
 StartupWMClass=DSH-Connect
+X-GNOME-UsesNotifications=true
 DESKTOP
 cp "$REPO/desktop/src/main/resources/dsh-res/icon.png" \
    "$ROOT/usr/share/icons/hicolor/256x256/apps/dsh-connect.png" 2>/dev/null || true

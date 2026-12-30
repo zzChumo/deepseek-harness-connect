@@ -120,6 +120,7 @@
     <string name="settings_notifications_turn">टर्न पूरा होने पर बताएँ</string>
     <string name="settings_notifications_goal">लक्ष्य पूरा होने या अटकने पर बताएँ</string>
     <string name="settings_notifications_action">आपके कुछ करने की ज़रूरत हो तो बताएँ</string>
+    <string name="settings_notifications_test">परीक्षण सूचना भेजें</string>
     <string name="settings_background">बैकग्राउंड में कनेक्टेड रहें</string>
     <string name="settings_about">ऐप के बारे में</string>
     <string name="settings_about_version">ऐप वर्शन %1$s · प्रोटोकॉल %2$s</string>
@@ -136,6 +137,8 @@
     <string name="notif_question">harness पूछ रहा है: %1$s</string>
     <string name="notif_session_idle">सेशन खत्म हुआ: %1$s</string>
     <string name="notif_open">खोलें</string>
+    <string name="notif_test_title">परीक्षण सूचना</string>
+    <string name="notif_test_text">यदि आप इसे देख सकते हैं, तो सूचनाएं काम कर रही हैं।</string>
     <string name="trajectory_title">ट्रैजेक्टरी</string>
     <string name="trajectory_empty">अभी कोई अनुरोध रिकॉर्ड नहीं हुआ</string>
     <string name="trajectory_tab_raw">मूल</string>
@@ -186,6 +189,7 @@
     <string name="settings_notifications_turn_hint">ऐप बैकग्राउंड में हो और टर्न पूरा हो जाए</string>
     <string name="settings_notifications_goal_hint">लक्ष्य पूरा हो या अटक जाए</string>
     <string name="settings_notifications_action_hint">कोई मंज़ूरी, प्रश्न या प्लान आपका इंतज़ार कर रहा हो</string>
+    <string name="settings_notifications_test_hint">जाँचें कि सूचनाएं आप तक पहुँच रही हैं</string>
     <string name="settings_background_hint">अपडेट आते रहते हैं। सिस्टम एक नोटिफ़िकेशन दिखाता है।</string>
     <string name="trajectory_turn">टर्न %1$d</string>
     <string name="plan_mode_title">प्लान मोड</string>
