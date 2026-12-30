@@ -1,13 +1,10 @@
 package com.labteto.dshmobile.notify
 
 import com.labteto.dshmobile.desktop.DesktopRuntime
-import com.sun.jna.Library
+import com.labteto.dshmobile.desktop.LinuxDbus
 import com.sun.jna.Memory
-import com.sun.jna.Native
 import com.sun.jna.Pointer
-import com.sun.jna.ptr.ByteByReference
 import com.sun.jna.ptr.IntByReference
-import com.sun.jna.ptr.PointerByReference
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -110,53 +107,6 @@ internal class LinuxDbusNotificationClient(
     private val ioScope: CoroutineScope,
     private val cachedIconPath: () -> String?,
 ) {
-    internal interface LibDbus : Library {
-        fun dbus_error_init(error: Pointer)
-        fun dbus_error_free(error: Pointer)
-        fun dbus_error_is_set(error: Pointer): Int
-
-        fun dbus_bus_get_private(type: Int, error: Pointer): Pointer?
-        fun dbus_bus_add_match(connection: Pointer, rule: String, error: Pointer)
-
-        fun dbus_connection_set_exit_on_disconnect(connection: Pointer, exitOnDisconnect: Int)
-        fun dbus_connection_get_is_connected(connection: Pointer): Int
-        fun dbus_connection_read_write(connection: Pointer, timeoutMilliseconds: Int): Int
-        fun dbus_connection_pop_message(connection: Pointer): Pointer?
-        fun dbus_connection_send_with_reply_and_block(
-            connection: Pointer,
-            message: Pointer,
-            timeoutMilliseconds: Int,
-            error: Pointer,
-        ): Pointer?
-        fun dbus_connection_close(connection: Pointer)
-        fun dbus_connection_unref(connection: Pointer)
-
-        fun dbus_message_new_method_call(
-            busName: String?,
-            path: String,
-            iface: String?,
-            method: String,
-        ): Pointer?
-        fun dbus_message_new_signal(path: String, iface: String, name: String): Pointer?
-        fun dbus_message_is_signal(message: Pointer, iface: String, signalName: String): Int
-        fun dbus_message_get_signature(message: Pointer): String?
-        fun dbus_message_unref(message: Pointer)
-
-        fun dbus_message_iter_init(message: Pointer, iter: Pointer): Int
-        fun dbus_message_iter_init_append(message: Pointer, iter: Pointer)
-        fun dbus_message_iter_append_basic(iter: Pointer, type: Int, value: Pointer): Int
-        fun dbus_message_iter_open_container(
-            iter: Pointer,
-            type: Int,
-            containedSignature: String?,
-            sub: Pointer,
-        ): Int
-        fun dbus_message_iter_close_container(iter: Pointer, sub: Pointer): Int
-        fun dbus_message_iter_get_arg_type(iter: Pointer): Int
-        fun dbus_message_iter_get_basic(iter: Pointer, value: Pointer)
-        fun dbus_message_iter_next(iter: Pointer): Int
-    }
-
     internal data class ActionInvokedSignal(val id: Int, val actionKey: String)
 
     private data class PendingSend(
@@ -209,7 +159,7 @@ internal class LinuxDbusNotificationClient(
         }
     }
 
-    private fun ensureWorkerStarted(lib: LibDbus) {
+    private fun ensureWorkerStarted(lib: LinuxDbus.LibDbus) {
         if (!started.compareAndSet(false, true)) return
         val thread = Thread({ runEventLoop(lib) }, "dsh-dbus-notify").apply {
             isDaemon = true
@@ -218,12 +168,12 @@ internal class LinuxDbusNotificationClient(
         thread.start()
     }
 
-    private fun runEventLoop(lib: LibDbus) {
+    private fun runEventLoop(lib: LinuxDbus.LibDbus) {
         var conn: Pointer? = null
         try {
             while (!disposed) {
                 if (conn == null && queue.isNotEmpty()) {
-                    conn = openSessionBus(lib)
+                    conn = openNotificationBus(lib)
                     if (conn == null) {
                         unavailable.set(true)
                         drainQueueToFallback()
@@ -234,8 +184,8 @@ internal class LinuxDbusNotificationClient(
                     val req = queue.poll() ?: break
                     val activeConn = conn
                     if (activeConn == null || lib.dbus_connection_get_is_connected(activeConn) == 0) {
-                        closeConnection(lib, activeConn)
-                        conn = openSessionBus(lib)
+                        LinuxDbus.closeConnection(lib, activeConn)
+                        conn = openNotificationBus(lib)
                     }
                     val current = conn
                     if (current == null) {
@@ -253,7 +203,7 @@ internal class LinuxDbusNotificationClient(
                         )
                     } else {
                         if (lib.dbus_connection_get_is_connected(current) == 0) {
-                            closeConnection(lib, current)
+                            LinuxDbus.closeConnection(lib, current)
                             conn = null
                         }
                         invokeFallbackAsync(req)
@@ -266,7 +216,7 @@ internal class LinuxDbusNotificationClient(
                     drainIncomingSignals(lib, activeConn)
                     if (!ok || lib.dbus_connection_get_is_connected(activeConn) == 0) {
                         DesktopRuntime.logEvent("libdbus session connection disconnected")
-                        closeConnection(lib, activeConn)
+                        LinuxDbus.closeConnection(lib, activeConn)
                         conn = null
                     }
                 } else {
@@ -286,7 +236,7 @@ internal class LinuxDbusNotificationClient(
                 drainQueueToFallback()
             }
         } finally {
-            closeConnection(lib, conn)
+            LinuxDbus.closeConnection(lib, conn)
             started.set(false)
             if (!disposed && !unavailable.get() && queue.isNotEmpty()) {
                 ensureWorkerStarted(lib)
@@ -294,7 +244,7 @@ internal class LinuxDbusNotificationClient(
         }
     }
 
-    private fun drainIncomingSignals(lib: LibDbus, conn: Pointer) {
+    private fun drainIncomingSignals(lib: LinuxDbus.LibDbus, conn: Pointer) {
         while (!disposed) {
             val msg = lib.dbus_connection_pop_message(conn) ?: break
             try {
@@ -339,15 +289,6 @@ internal class LinuxDbusNotificationClient(
     }
 
     companion object {
-        private const val DBUS_BUS_SESSION = 0
-        private const val DBUS_TYPE_BYTE = 'y'.code
-        private const val DBUS_TYPE_INT32 = 'i'.code
-        private const val DBUS_TYPE_UINT32 = 'u'.code
-        private const val DBUS_TYPE_STRING = 's'.code
-        private const val DBUS_TYPE_ARRAY = 'a'.code
-        private const val DBUS_TYPE_VARIANT = 'v'.code
-        private const val DBUS_TYPE_DICT_ENTRY = 'e'.code
-
         private const val NOTIFICATIONS_BUS = "org.freedesktop.Notifications"
         private const val NOTIFICATIONS_PATH = "/org/freedesktop/Notifications"
         private const val NOTIFICATIONS_IFACE = "org.freedesktop.Notifications"
@@ -356,8 +297,6 @@ internal class LinuxDbusNotificationClient(
         private const val NOTIFICATION_CLOSED_MATCH =
             "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'"
 
-        private const val DBUS_ERROR_SIZE = 128L
-        private const val DBUS_ITER_SIZE = 256L
         private const val NOTIFY_REPLY_TIMEOUT_MS = 5_000
         private const val POLL_TIMEOUT_MS = 50
         private const val IDLE_SLEEP_MS = 100L
@@ -365,49 +304,18 @@ internal class LinuxDbusNotificationClient(
         private const val DEFAULT_ACTION_KEY = "default"
         private const val DEFAULT_ACTION_LABEL = "Open"
 
-        internal val loadedLib: LibDbus? by lazy {
-            runCatching { Native.load("dbus-1", LibDbus::class.java) }.getOrNull()
-                ?: runCatching { Native.load("libdbus-1.so.3", LibDbus::class.java) }.getOrNull()
-        }
+        internal val loadedLib: LinuxDbus.LibDbus?
+            get() = LinuxDbus.loadedLib
 
-        private fun openSessionBus(lib: LibDbus): Pointer? {
-            val err = Memory(DBUS_ERROR_SIZE)
-            lib.dbus_error_init(err)
-            try {
-                val conn = lib.dbus_bus_get_private(DBUS_BUS_SESSION, err)
-                if (conn == null || lib.dbus_error_is_set(err) != 0) {
-                    DesktopRuntime.logEvent("libdbus session bus connect failed: ${readErrorMessage(err)}")
-                    closeConnection(lib, conn)
-                    return null
-                }
-                // Critical: never let libdbus call _exit(1) if the session bus restarts.
-                lib.dbus_connection_set_exit_on_disconnect(conn, 0)
-                lib.dbus_bus_add_match(conn, ACTION_INVOKED_MATCH, err)
-                if (lib.dbus_error_is_set(err) != 0) {
-                    DesktopRuntime.logEvent("libdbus add_match ActionInvoked failed: ${readErrorMessage(err)}")
-                    lib.dbus_error_free(err)
-                    lib.dbus_error_init(err)
-                }
-                lib.dbus_bus_add_match(conn, NOTIFICATION_CLOSED_MATCH, err)
-                if (lib.dbus_error_is_set(err) != 0) {
-                    DesktopRuntime.logEvent("libdbus add_match NotificationClosed failed: ${readErrorMessage(err)}")
-                    lib.dbus_error_free(err)
-                    lib.dbus_error_init(err)
-                }
-                return conn
-            } finally {
-                lib.dbus_error_free(err)
-            }
-        }
-
-        private fun closeConnection(lib: LibDbus, conn: Pointer?) {
-            if (conn == null) return
-            runCatching { lib.dbus_connection_close(conn) }
-            runCatching { lib.dbus_connection_unref(conn) }
-        }
+        private fun openNotificationBus(lib: LinuxDbus.LibDbus): Pointer? =
+            LinuxDbus.openSessionBus(
+                lib = lib,
+                matchRules = listOf(ACTION_INVOKED_MATCH, NOTIFICATION_CLOSED_MATCH),
+                logTag = "libdbus",
+            )
 
         internal fun buildNotifyMessage(
-            lib: LibDbus,
+            lib: LinuxDbus.LibDbus,
             payload: DesktopNotificationPayload,
             iconPath: String?,
             appName: String = DshNotifications.APP_NAME,
@@ -418,7 +326,7 @@ internal class LinuxDbusNotificationClient(
                 NOTIFICATIONS_IFACE,
                 "Notify",
             ) ?: return null
-            val iter = Memory(DBUS_ITER_SIZE)
+            val iter = Memory(LinuxDbus.DBUS_ITER_SIZE)
             lib.dbus_message_iter_init_append(msg, iter)
 
             val ok = appendString(lib, iter, appName) &&
@@ -445,13 +353,13 @@ internal class LinuxDbusNotificationClient(
         }
 
         private fun sendNotify(
-            lib: LibDbus,
+            lib: LinuxDbus.LibDbus,
             conn: Pointer,
             payload: DesktopNotificationPayload,
             iconPath: String?,
         ): Int? {
             val msg = buildNotifyMessage(lib, payload, iconPath) ?: return null
-            val err = Memory(DBUS_ERROR_SIZE)
+            val err = Memory(LinuxDbus.DBUS_ERROR_SIZE)
             lib.dbus_error_init(err)
             var reply: Pointer? = null
             try {
@@ -462,12 +370,12 @@ internal class LinuxDbusNotificationClient(
                     err,
                 )
                 if (reply == null || lib.dbus_error_is_set(err) != 0) {
-                    DesktopRuntime.logEvent("libdbus Notify failed: ${readErrorMessage(err)}")
+                    DesktopRuntime.logEvent("libdbus Notify failed: ${LinuxDbus.readErrorMessage(err)}")
                     return null
                 }
-                val iter = Memory(DBUS_ITER_SIZE)
+                val iter = Memory(LinuxDbus.DBUS_ITER_SIZE)
                 if (lib.dbus_message_iter_init(reply, iter) == 0) return 0
-                if (lib.dbus_message_iter_get_arg_type(iter) != DBUS_TYPE_UINT32) return 0
+                if (lib.dbus_message_iter_get_arg_type(iter) != LinuxDbus.DBUS_TYPE_UINT32) return 0
                 val out = IntByReference()
                 lib.dbus_message_iter_get_basic(iter, out.pointer)
                 return out.value
@@ -478,58 +386,40 @@ internal class LinuxDbusNotificationClient(
             }
         }
 
-        internal fun parseActionInvoked(lib: LibDbus, msg: Pointer): ActionInvokedSignal? {
+        internal fun parseActionInvoked(lib: LinuxDbus.LibDbus, msg: Pointer): ActionInvokedSignal? {
             if (lib.dbus_message_is_signal(msg, NOTIFICATIONS_IFACE, "ActionInvoked") == 0) return null
-            val iter = Memory(DBUS_ITER_SIZE)
+            val iter = Memory(LinuxDbus.DBUS_ITER_SIZE)
             if (lib.dbus_message_iter_init(msg, iter) == 0) return null
-            if (lib.dbus_message_iter_get_arg_type(iter) != DBUS_TYPE_UINT32) return null
+            if (lib.dbus_message_iter_get_arg_type(iter) != LinuxDbus.DBUS_TYPE_UINT32) return null
             val idRef = IntByReference()
             lib.dbus_message_iter_get_basic(iter, idRef.pointer)
             if (lib.dbus_message_iter_next(iter) == 0) return null
-            if (lib.dbus_message_iter_get_arg_type(iter) != DBUS_TYPE_STRING) return null
-            val actionRef = PointerByReference()
-            lib.dbus_message_iter_get_basic(iter, actionRef.pointer)
-            val actionKey = actionRef.value?.getString(0, "UTF-8") ?: return null
+            val actionKey = LinuxDbus.readString(lib, iter) ?: return null
             return ActionInvokedSignal(idRef.value, actionKey)
         }
 
-        internal fun parseNotificationClosed(lib: LibDbus, msg: Pointer): Int? {
+        internal fun parseNotificationClosed(lib: LinuxDbus.LibDbus, msg: Pointer): Int? {
             if (lib.dbus_message_is_signal(msg, NOTIFICATIONS_IFACE, "NotificationClosed") == 0) return null
-            val iter = Memory(DBUS_ITER_SIZE)
+            val iter = Memory(LinuxDbus.DBUS_ITER_SIZE)
             if (lib.dbus_message_iter_init(msg, iter) == 0) return null
-            if (lib.dbus_message_iter_get_arg_type(iter) != DBUS_TYPE_UINT32) return null
+            if (lib.dbus_message_iter_get_arg_type(iter) != LinuxDbus.DBUS_TYPE_UINT32) return null
             val idRef = IntByReference()
             lib.dbus_message_iter_get_basic(iter, idRef.pointer)
             return idRef.value
         }
 
-        internal fun appendString(lib: LibDbus, iter: Pointer, value: String): Boolean {
-            val bytes = value.toByteArray(Charsets.UTF_8)
-            val buf = Memory((bytes.size + 1).toLong())
-            if (bytes.isNotEmpty()) buf.write(0, bytes, 0, bytes.size)
-            buf.setByte(bytes.size.toLong(), 0)
-            val ref = PointerByReference(buf)
-            return lib.dbus_message_iter_append_basic(iter, DBUS_TYPE_STRING, ref.pointer) != 0
-        }
+        internal fun appendString(lib: LinuxDbus.LibDbus, iter: Pointer, value: String): Boolean =
+            LinuxDbus.appendString(lib, iter, value)
 
-        internal fun appendUint32(lib: LibDbus, iter: Pointer, value: Int): Boolean {
-            val ref = IntByReference(value)
-            return lib.dbus_message_iter_append_basic(iter, DBUS_TYPE_UINT32, ref.pointer) != 0
-        }
+        internal fun appendUint32(lib: LinuxDbus.LibDbus, iter: Pointer, value: Int): Boolean =
+            LinuxDbus.appendUint32(lib, iter, value)
 
-        internal fun appendInt32(lib: LibDbus, iter: Pointer, value: Int): Boolean {
-            val ref = IntByReference(value)
-            return lib.dbus_message_iter_append_basic(iter, DBUS_TYPE_INT32, ref.pointer) != 0
-        }
+        internal fun appendInt32(lib: LinuxDbus.LibDbus, iter: Pointer, value: Int): Boolean =
+            LinuxDbus.appendInt32(lib, iter, value)
 
-        private fun appendByte(lib: LibDbus, iter: Pointer, value: Byte): Boolean {
-            val ref = ByteByReference(value)
-            return lib.dbus_message_iter_append_basic(iter, DBUS_TYPE_BYTE, ref.pointer) != 0
-        }
-
-        private fun appendStringArray(lib: LibDbus, iter: Pointer, values: List<String>): Boolean {
-            val arrayIter = Memory(DBUS_ITER_SIZE)
-            if (lib.dbus_message_iter_open_container(iter, DBUS_TYPE_ARRAY, "s", arrayIter) == 0) {
+        private fun appendStringArray(lib: LinuxDbus.LibDbus, iter: Pointer, values: List<String>): Boolean {
+            val arrayIter = Memory(LinuxDbus.DBUS_ITER_SIZE)
+            if (lib.dbus_message_iter_open_container(iter, LinuxDbus.DBUS_TYPE_ARRAY, "s", arrayIter) == 0) {
                 return false
             }
             for (v in values) {
@@ -541,21 +431,21 @@ internal class LinuxDbusNotificationClient(
             return lib.dbus_message_iter_close_container(iter, arrayIter) != 0
         }
 
-        private fun appendUrgencyHintDict(lib: LibDbus, iter: Pointer, urgency: Byte): Boolean {
-            val dictIter = Memory(DBUS_ITER_SIZE)
-            if (lib.dbus_message_iter_open_container(iter, DBUS_TYPE_ARRAY, "{sv}", dictIter) == 0) {
+        private fun appendUrgencyHintDict(lib: LinuxDbus.LibDbus, iter: Pointer, urgency: Byte): Boolean {
+            val dictIter = Memory(LinuxDbus.DBUS_ITER_SIZE)
+            if (lib.dbus_message_iter_open_container(iter, LinuxDbus.DBUS_TYPE_ARRAY, "{sv}", dictIter) == 0) {
                 return false
             }
-            val entryIter = Memory(DBUS_ITER_SIZE)
-            if (lib.dbus_message_iter_open_container(dictIter, DBUS_TYPE_DICT_ENTRY, null, entryIter) == 0) {
+            val entryIter = Memory(LinuxDbus.DBUS_ITER_SIZE)
+            if (lib.dbus_message_iter_open_container(dictIter, LinuxDbus.DBUS_TYPE_DICT_ENTRY, null, entryIter) == 0) {
                 lib.dbus_message_iter_close_container(iter, dictIter)
                 return false
             }
             var ok = appendString(lib, entryIter, "urgency")
             if (ok) {
-                val variantIter = Memory(DBUS_ITER_SIZE)
-                if (lib.dbus_message_iter_open_container(entryIter, DBUS_TYPE_VARIANT, "y", variantIter) != 0) {
-                    ok = appendByte(lib, variantIter, urgency)
+                val variantIter = Memory(LinuxDbus.DBUS_ITER_SIZE)
+                if (lib.dbus_message_iter_open_container(entryIter, LinuxDbus.DBUS_TYPE_VARIANT, "y", variantIter) != 0) {
+                    ok = LinuxDbus.appendByte(lib, variantIter, urgency)
                     ok = (lib.dbus_message_iter_close_container(entryIter, variantIter) != 0) && ok
                 } else {
                     ok = false
@@ -564,13 +454,6 @@ internal class LinuxDbusNotificationClient(
             ok = (lib.dbus_message_iter_close_container(dictIter, entryIter) != 0) && ok
             ok = (lib.dbus_message_iter_close_container(iter, dictIter) != 0) && ok
             return ok
-        }
-
-        private fun readErrorMessage(err: Pointer): String {
-            // DBusError begins with `const char *name; const char *message;`.
-            val name = err.getPointer(0)?.getString(0, "UTF-8").orEmpty()
-            val msg = err.getPointer(Native.POINTER_SIZE.toLong())?.getString(0, "UTF-8").orEmpty()
-            return listOf(name, msg).filter { it.isNotBlank() }.joinToString(": ").ifEmpty { "unknown" }
         }
     }
 }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.LocalSystemTheme
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -108,6 +110,9 @@ fun main() {
         runCatching { DesktopGraph.get(com.labteto.dshmobile.update.DesktopBackgroundUpdateScheduler::class.java).start() }
             .onFailure { DesktopRuntime.logEvent("DesktopBackgroundUpdateScheduler start failed: ${it.javaClass.simpleName}: ${it.message}") }
             .onSuccess { DesktopRuntime.logEvent("DesktopBackgroundUpdateScheduler started") }
+        runCatching { DesktopSystemTheme.start() }
+            .onFailure { DesktopRuntime.logEvent("DesktopSystemTheme start failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .onSuccess { DesktopRuntime.logEvent("DesktopSystemTheme started") }
         val windowState = rememberWindowState(size = initialWindowSize())
         val closing = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
         val windowRef = remember { java.util.concurrent.atomic.AtomicReference<java.awt.Window?>(null) }
@@ -115,6 +120,7 @@ fun main() {
             if (closing.compareAndSet(false, true)) {
                 runCatching { windowRef.get()?.isVisible = false }
                 Thread({
+                    runCatching { DesktopSystemTheme.stop() }
                     runCatching {
                         DesktopGraph.getIfCreated(com.labteto.dshmobile.update.DesktopBackgroundUpdateScheduler::class.java)?.stop()
                     }
@@ -214,6 +220,7 @@ private fun DesktopRoot(windowSize: DpSize) {
  * the app language, and the ViewModelStore/lifecycle an Activity would otherwise provide. Shared
  * by the real window and by the offscreen render used to verify the port.
  */
+@OptIn(InternalComposeUiApi::class)
 @Composable
 internal fun DesktopProviders(
     widthDp: Int,
@@ -224,6 +231,7 @@ internal fun DesktopProviders(
     val owner = remember { DesktopWindowOwner() }
     val hostsStore = remember { DesktopGraph.get(HostsStore::class.java) }
     val settings by hostsStore.settings.collectAsState(initial = AppSettings())
+    val systemTheme by DesktopSystemTheme.state.collectAsState()
     val effectiveLocale = remember(settings.localeOverride) {
         DshRes.applyLocaleOverride(settings.localeOverride)
     }
@@ -256,6 +264,7 @@ internal fun DesktopProviders(
         LocalShortcutRouter provides shortcutRouter,
         LocalViewModelStoreOwner provides owner,
         LocalLifecycleOwner provides owner,
+        LocalSystemTheme provides systemTheme,
     ) {
         content()
     }

@@ -56,6 +56,7 @@ internal object WindowsNativeChrome {
     const val HTBOTTOMRIGHT = 17
     const val HTCLOSE = 20
 
+    private const val WM_SETTINGCHANGE = 0x001A
     private const val WM_NCCALCSIZE = 0x0083
     private const val WM_NCHITTEST = 0x0084
     private const val WM_NCACTIVATE = 0x0086
@@ -323,6 +324,17 @@ internal object WindowsNativeChrome {
                 trackingNcLeave = false
                 pressedButton = 0
                 postHover(HTCLIENT)
+            }
+
+            WM_SETTINGCHANGE -> {
+                val settingName = if (lParam != 0L) {
+                    runCatching { Pointer(lParam).getWideString(0) }.getOrNull()
+                } else {
+                    null
+                }
+                if (isImmersiveColorSetChange(settingName)) {
+                    DesktopSystemTheme.refreshFromPlatformAsync()
+                }
             }
 
             DesktopHorizontalWheel.WM_MOUSEHWHEEL -> {
