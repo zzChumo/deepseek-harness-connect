@@ -862,8 +862,7 @@ class DesktopNotificationObserverTest {
         h.awaitConnectedGeneration(2)
         // Clearing endedCompletionSessions on generation change allows a fresh post-reconnect
         // session/list snapshot to re-seed a session that started running while disconnected.
-        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = false)))
-        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = true)))
+        h.seedSessions(listOf(sessionRow(sessionId, "Reconnect").copy(running = true, updatedAt = 2L)))
         h.awaitRunningSynced(sessionId)
         h.store.notificationSink!!.invoke(
             sessionId,
