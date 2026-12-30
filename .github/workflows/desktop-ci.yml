@@ -65,6 +65,7 @@ jobs:
       - name: Check packaging shell and changelog scripts
         run: |
           bash -n packaging/version.sh packaging/linux/build-deb.sh packaging/linux/build-appimage.sh packaging/build-installer.sh
+          sh -n packaging/linux/deb-preinst.sh
           python3 -m py_compile packaging/generate-changelog.py
           sed \
             -e 's|__DIR_SETUP__|DIR=/opt/dsh-connect|' \

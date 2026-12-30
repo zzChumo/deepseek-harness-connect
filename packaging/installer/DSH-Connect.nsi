@@ -103,10 +103,28 @@ Function .onInit
   SetRegView 64
 FunctionEnd
 
+Function StopRunningInstances
+  Push $0
+  Push $1
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\stop-dsh-connect.ps1" "stop-dsh-connect.ps1"
+  System::Call 'kernel32::SetEnvironmentVariable(t "DSH_INSTDIR", t "$INSTDIR")'
+  ReadRegStr $0 HKLM "Software\${PRODUCT_NAME}" "InstallDir"
+  System::Call 'kernel32::SetEnvironmentVariable(t "DSH_PREV_INSTDIR", t "$0")'
+  DetailPrint "Stopping running ${PRODUCT_NAME} processes..."
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "$PLUGINSDIR\stop-dsh-connect.ps1"'
+  Pop $0
+  Pop $1
+  Delete "$PLUGINSDIR\stop-dsh-connect.ps1"
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; ------------------------------------------------------------------ install --
 Section "DSH Connect (required)" SecMain
   SetShellVarContext all          ; shortcuts for every user
   SetRegView 64
+  Call StopRunningInstances
   SetOutPath "$INSTDIR"
   SetOutPath "$INSTDIR\app"
   File /r "${STAGE_DIR}\app\*.*"

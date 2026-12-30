@@ -7,6 +7,7 @@ APP_SRC="${APP_SRC:-$REPO/desktop/build/linux/app}"
 OUT="${OUT:-$PKG_DIR/out/DSH-Connect-dev-amd64.deb}"
 VERSION="${VERSION:-${DSH_VERSION_NAME:-0.0.0-dev}}"
 LAUNCHER_TEMPLATE="$PKG_DIR/linux/dsh-connect-launcher.sh"
+PREINST_SCRIPT="$PKG_DIR/linux/deb-preinst.sh"
 # shellcheck source=../version.sh
 source "$PKG_DIR/version.sh"
 if [[ -d $APP_SRC ]]; then
@@ -69,6 +70,8 @@ Description: DSH Connect - DeepSeek Harness desktop client
 CONTROL
 
 chmod 755 "$WORK" "$ROOT" "$ROOT/DEBIAN"
+cp "$PREINST_SCRIPT" "$ROOT/DEBIAN/preinst"
+chmod 755 "$ROOT/DEBIAN/preinst"
 chmod -R a+rX "$ROOT"
 mkdir -p "$(dirname "$OUT")"
 dpkg-deb --root-owner-group -Zxz --build "$ROOT" "$OUT" >/dev/null
