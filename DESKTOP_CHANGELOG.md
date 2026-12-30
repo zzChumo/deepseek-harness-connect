@@ -3,6 +3,20 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.3-Pre_Release] - 2026-12-30
+
+### Bug Fixes
+
+- **desktop**: Add gdbus Linux notification fallback and deduplicate racing idle/turn alerts ([`08284516`](https://github.com/zzChumo/deepseek-harness-connect/commit/082845161199721f181f5aeab2cee1866a654137))
+
+### Testing
+
+- **sharedUi,desktop**: Fix coroutine teardown and settings race flakiness in CI ([`60f81728`](https://github.com/zzChumo/deepseek-harness-connect/commit/60f81728291bc5c83692793da3fdd2a2a3dc827c))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`dad9144a`](https://github.com/zzChumo/deepseek-harness-connect/commit/dad9144a1be067c06acb08f8af06e468d737ab0d))
+
 ## [0.27.3-Beta-1] - 2026-12-29
 
 ### Features
