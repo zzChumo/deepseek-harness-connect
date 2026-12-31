@@ -35,10 +35,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,6 +80,29 @@ class ChatComposerExtras(
 )
 
 /**
+ * The vertical extent of everything [ChatContent] draws between the transcript and the composer.
+ *
+ * Measured from zero-height markers on either side instead of from a wrapping container: the
+ * requests slot is a `ColumnScope` extension and a weighted question has to stay a direct child of
+ * that column. Only the boolean is state; the two coordinates are written on every animation frame
+ * without recomposing anything until content actually appears or disappears.
+ */
+private class BelowContentBounds {
+    private var topCoords: LayoutCoordinates? = null
+    private var bottomCoords: LayoutCoordinates? = null
+    val present = mutableStateOf(false)
+
+    fun record(coords: LayoutCoordinates, top: Boolean) {
+        if (top) topCoords = coords else bottomCoords = coords
+        val t = topCoords ?: return
+        val b = bottomCoords ?: return
+        if (!t.isAttached || !b.isAttached) return
+        val hasContent = b.positionInRoot().y - t.positionInRoot().y > 0.5f
+        if (present.value != hasContent) present.value = hasContent
+    }
+}
+
+/**
  * The chat surface below its chrome, the same on every platform: the transcript (or another tab), the persistent
  * docks, and the composer, over the shared store ([LocalSessionStore]) and sending through [actions].
  *
@@ -86,8 +112,9 @@ class ChatComposerExtras(
  *
  * The column pads itself for the system bars and the software keyboard (`safeDrawing`), so the composer rests on the
  * keyboard on Android (the window resizes) and on iOS (the view controller reports the keyboard as an inset). From two
- * wrapped lines the composer lifts into a drawer over the conversation (c2608b3): the transcript then keeps the
- * drawer's measured height as room at its foot, so its newest row rests above the drawer and history scrolls under it.
+ * wrapped lines the composer lifts into a drawer over the conversation (c2608b3): when nothing else is below the
+ * transcript, its newest row keeps the drawer's measured height as room at its foot and history scrolls under it;
+ * when docks or requests are below it, that same room is kept in the column instead, so the drawer cannot cover them.
  *
  * What only a host can provide comes in as slots, each empty by default: [topBar] (the shared [ChatTopBar] with the
  * host's entries, told whether to draw its view tabs: they fold away while the transcript is read back, and stay
@@ -281,14 +308,23 @@ fun ChatContent(
                 // reserved height that drifts from the card's is how the composer came to hide its
                 // own action row (#87).
                 var composerBlockPx by remember { mutableIntStateOf(0) }
+                val composerBlockHeight = with(density) { composerBlockPx.toDp() }
+                // The docks/requests between the transcript and the composer are measured from their
+                // own edges. A lifted composer still floats over the transcript, but when something
+                // sits below the transcript the column must also reserve the drawer's height or the
+                // floating card paints over that content. Whether anything is there includes
+                // AnimatedPresence's in/out height, so the room is kept until it has finished
+                // collapsing, not dropped the moment the data goes null.
+                val belowContent = remember { BelowContentBounds() }
+                val belowContentPresent by belowContent.present
                 // Lifted, the block floats over the conversation instead of taking room from it, so
                 // the newest row used to end underneath the drawer and no scroll could bring it out:
                 // the list was already at its floor. Give the transcript the block's measured height
                 // as a bottom inset, which is exactly the room the block took in flow — the tail
                 // rests above the drawer, and history still scrolls under it. A tabletop split keeps
                 // the transcript above the hinge, where the drawer cannot reach it.
-                val transcriptBottomInset = if (composerLifted && regions == null) {
-                    with(density) { composerBlockPx.toDp() }
+                val transcriptBottomInset = if (composerLifted && regions == null && !belowContentPresent) {
+                    composerBlockHeight
                 } else {
                     0.dp
                 }
@@ -347,6 +383,11 @@ fun ChatContent(
                 // hinge it is the bottom half, anchored to the foot of the column so the docks sit
                 // directly above the composer however much room the half has.
                 val belowTranscript: @Composable ColumnScope.() -> Unit = {
+                Spacer(
+                    Modifier.height(0.dp).onGloballyPositioned {
+                        belowContent.record(it, top = true)
+                    },
+                )
                 conversation?.let { conv ->
                     Column(
                         modifier = Modifier
@@ -371,6 +412,7 @@ fun ChatContent(
                                 store,
                                 running = conv.running,
                                 blocked = currentSubagent?.continuable == false,
+                                modifier = Modifier.testTag(QUEUE_DOCK_TAG),
                             )
                         }
                     }
@@ -381,11 +423,19 @@ fun ChatContent(
                 // measured after the composer, so long questions cannot consume its controls.
                 requests(gutter)
 
+                Spacer(
+                    Modifier.height(0.dp).onGloballyPositioned {
+                        belowContent.record(it, top = false)
+                    },
+                )
+
                 // Reserved for the composer block drawn below: the conversation ends exactly where
                 // the block starts, which is the space the composer took when it was a child of
-                // this column. Lifted, it reserves nothing and the drawer floats over the
-                // conversation instead.
-                Spacer(Modifier.height(if (composerLifted) 0.dp else with(density) { composerBlockPx.toDp() }))
+                // this column. Lifted, it reserves nothing when the drawer has only the transcript
+                // to float over; if docks or requests sit below the transcript it must reserve the
+                // drawer's height so they stay above the card, while the transcript then uses no
+                // bottom inset (or the same room would be counted twice).
+                Spacer(Modifier.height(if (composerLifted && !belowContentPresent) 0.dp else composerBlockHeight))
                 }
                 if (regions != null) {
                     // The hinge: a hairline where the device folds, so the two halves read as two

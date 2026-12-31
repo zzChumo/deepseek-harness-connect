@@ -322,6 +322,9 @@ fun GoalActions(
 // Queue
 // ---------------------------------------------------------------------------
 
+/** Test tag on the queued-turn dock in the transcript's bottom stack. */
+const val QUEUE_DOCK_TAG = "queue-dock"
+
 /** Pending turns, with the edit / remove / steer verbs the harness exposes. */
 @Composable
 fun QueueDock(
