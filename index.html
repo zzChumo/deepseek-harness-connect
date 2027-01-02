@@ -216,7 +216,7 @@
 
         <a id="home" name="home"></a>
         <div onpointerdown="ripplet(arguments[0])" class="headinfo">
-            <div class="badge">Latest · 0.27.3-Release</div>
+            <div class="badge">Latest · 0.27.4-Release</div>
             <h1>DSH Connect</h1>
             <p class="sub">远程管理局域网或其他内网下的 DeepSeek Harness，亦可一键本地部署。<br>Windows 与 Linux 原生窗口、离线语音输入、内置终端与文件预览。</p>
         </div>
@@ -228,16 +228,18 @@
         <br>
         <br>
         <div class="side-title">
-            <h2>0.27.3-Release</h2>
+            <h2>0.27.4-Release</h2>
         </div>
         <div class="rel">
             <span class="tag">Latest</span>
             <ul>
-                <li>Enabled native desktop notifications for turn completions, goal updates, and approval/question requests on Windows (AWT <code>SystemTray</code>) and Linux (<code>notify-send</code> → <code>gdbus</code> → <code>SystemTray</code>, with Pango markup escaping and a workaround for GNOME Shell #9334 short-lived sender dismissal), including <code>SessionIdle</code>/<code>TurnComplete</code> race deduplication, running-state sync across launch/reconnect, a "Send test notification" entry in Settings, and hiding the mobile-only background service toggle on desktop.</li>
-                <li>Added an unread <code>Completed</code> session list indicator (<code>#00CCAA</code> in dark mode, <code>#008F78</code> in light mode, Ink blue under the Teal accent) with localized "Completed" status and automatic workspace-fold expansion when a background session finishes, resetting to quiet once opened.</li>
-                <li>Fixed desktop mouse drag-selection truncation and crashes across Markdown paragraphs with inline file pills (<code>SkiaParagraph</code> single-unit placeholder offset alignment and <code>DisableSelection</code> on file pills/wrap toggles), <code>MultiSelectionLayout</code> edge/gap slots and miss-crossed sub-selections, HiDPI short mouse drags/right-clicks/Shift+Click in <code>clearSelectionOnTap</code>, and live streaming transcript updates while dragging.</li>
-                <li>Updated both the Windows NSIS installer and Linux <code>.deb</code> (<code>DEBIAN/preinst</code>) to gracefully stop (and force-terminate if needed) running DSH Connect instances before installing or upgrading, without touching unrelated Java processes.</li>
-                <li>Unified shared Remote and Settings UI with a "Manage plugins" shortcut in the Remote panel, replaced Android-specific copy with platform-neutral system/device wording across all 11 locales, narrowed the desktop sidebar resize handle to <code>10dp</code> (disabling pane-body drag), extended card option row hover/hit areas across horizontal margins, ensured session list rows refresh before conversation rebuild on <code>session/follow</code> snapshots, and fixed CI coroutine teardown and async test flakiness.</li>
+                <li>Added end-to-end notification click-to-session navigation: clicking a notification now restores and focuses the window (including EWMH <code>_NET_ACTIVE_WINDOW</code> activation on Linux), dismisses Settings/Pair/overlays and open sheets, returns to the Chat tab, and opens the target session. Linux notifications now prefer a persistent <code>libdbus-1</code> connection with <code>ActionInvoked</code>/<code>NotificationClosed</code> handling (falling back cleanly to <code>notify-send</code> → <code>gdbus</code> → AWT <code>SystemTray</code>), and Android <code>MainActivity</code> now consumes <code>EXTRA_SESSION_ID</code> and session deep links as well.</li>
+                <li>Ported upstream's daily background update notification workflow to desktop so the Settings → About "Notify me about new app versions" toggle works end-to-end, with atomic <code>dsh_updater.properties</code> persistence, 24-hour check cadence, once-per-version deduplication, dismissed-release respect, and automatic retry after offline checks.</li>
+                <li>Fixed <code>ThemePreference.SYSTEM</code> only taking effect at startup by tracking OS light/dark theme changes live across Windows (<code>WM_SETTINGCHANGE</code> <code>"ImmersiveColorSet"</code> + <code>AppsUseLightTheme</code>) and Linux (persistent <code>libdbus-1</code> / <code>libdbus-1.so.3</code> subscription to XDG Desktop Portal <code>org.freedesktop.appearance</code> <code>color-scheme</code> with one-shot <code>gsettings</code> fallback, also fixing Skiko's missing <code>libdbus-1.so</code> initial dark-theme probe on runtime-only distros), while syncing <code>window.background</code> and Windows <code>DWMWA_USE_IMMERSIVE_DARK_MODE</code>.</li>
+                <li>Fixed <code>QueueDock</code> (along with <code>TodoDock</code>, <code>GoalBar</code>, and approval/question request cards) disappearing behind the floating composer drawer whenever a draft wrapped past one line, reserving the composer's height in the column whenever docks or requests are present without introducing double bottom spacing.</li>
+                <li>Balanced <code>StatsFooter</code> bottom padding on desktop to match the composer's vertical margin (<code>9dp</code> symmetric top/bottom spacing), and added a Linux-only directional sidebar resize cursor (<code>E_RESIZE_CURSOR</code> / <code>W_RESIZE_CURSOR</code>) with a <code>2px</code> hysteresis deadzone.</li>
+                <li>Eliminated <code>I-beam</code> ↔ default arrow cursor flicker across selectable message and reader surfaces (<code>MarkdownText</code> block/table/quote gaps, <code>CodeText</code> and <code>CodeGutterBlock</code> unwrapped short-line trailing space, <code>UserBubble</code> inner padding, approval <code>CommandText</code>, and <code>DesktopPageView</code>) while explicitly keeping non-selectable code banners and line-number gutters on the default arrow.</li>
+                <li>Fixed <code>DesktopPageView</code> reader links showing an <code>I-beam</code> instead of a hand cursor (by wrapping <code>HtmlBlock.LinkRow</code> in <code>DisableSelection</code>), added the missing hand cursor to <code>WrapToggle</code>, deliverables <code>OutlinedCard</code>, <code>JumpToLatestButton</code>, <code>ParkedQuestionChip</code>, <code>ConnectionBanner</code> action button, <code>ChatTopBar</code> tabs, <code>DrawerFooter</code> start bar, <code>TerminalKey</code>, and dictation language choices, and stopped non-expandable hold-only tool rows from showing a hand cursor when left-click has no action.</li>
             </ul>
         </div>
 
@@ -271,11 +273,11 @@
         <p class="muted">Latest构建，遇到问题可向我们提出 <a href="https://github.com/zzChumo/deepseek-harness-connect/issues">Issues</a>。</p>
         <div>
             <p class="z">
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-Setup-0.27.3-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.4-Release/DSH-Connect-Setup-0.27.4-Release.exe')"><strong>Windows x86_64 .exe</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-0.27.3-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.4-Release/DSH-Connect-0.27.4-Release-amd64.deb')"><strong>Linux AMD64 .deb</strong></a>
                 <br><br>
-                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.3-Release/DSH-Connect-0.27.3-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
+                <a onpointerdown="ripplet(arguments[0])" class="z" onclick="aHref('https://github.com/zzChumo/deepseek-harness-connect/releases/download/v0.27.4-Release/DSH-Connect-0.27.4-Release-x86_64.AppImage')"><strong>Linux AMD64 .AppImage</strong></a>
             </p>
         </div>
         <p class="muted">需要旧版本与预发布构建？<a href="https://github.com/zzChumo/deepseek-harness-connect/releases">全部版本</a></p>
