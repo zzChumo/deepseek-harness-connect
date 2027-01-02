@@ -3,6 +3,16 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.4-Release] - 2027-01-02
+
+### Bug Fixes
+
+- **desktop,ui**: Eliminate body cursor flicker and align interactive hand cursors ([`cba252b1`](https://github.com/zzChumo/deepseek-harness-connect/commit/cba252b16b35cdae59dee2aa1d7bc35dd7d63697))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`fbc21bed`](https://github.com/zzChumo/deepseek-harness-connect/commit/fbc21bed4ce2a55b947c4a7552988776537bb628))
+
 ## [0.27.4-Pre_Release] - 2026-12-31
 
 ### Features
