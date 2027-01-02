@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -158,7 +161,7 @@ internal fun DesktopPageView(
                             )
                         }
                     } else {
-                        SelectionContainer {
+                        SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(DsSpacing.medium),
@@ -193,12 +196,14 @@ internal fun DesktopPageView(
                                         ) {
                                             Text(block.text, style = DsType.mono12, color = colors.labelPrimary)
                                         }
-                                        is HtmlBlock.LinkRow -> Text(
-                                            block.label,
-                                            style = DsType.std14.copy(textDecoration = TextDecoration.Underline),
-                                            color = colors.accent,
-                                            modifier = Modifier.clickable(role = Role.Button) { onNavigate(block.href) },
-                                        )
+                                        is HtmlBlock.LinkRow -> DisableSelection {
+                                            Text(
+                                                block.label,
+                                                style = DsType.std14.copy(textDecoration = TextDecoration.Underline),
+                                                color = colors.accent,
+                                                modifier = Modifier.clickable(role = Role.Button) { onNavigate(block.href) },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -221,7 +226,7 @@ private fun ChunkedMonospaceView(text: String, style: TextStyle) {
             text.lineSequence().chunked(80).map { it.joinToString("\n") }.toList()
         }
     }
-    SelectionContainer {
+    SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(DsSpacing.medium),

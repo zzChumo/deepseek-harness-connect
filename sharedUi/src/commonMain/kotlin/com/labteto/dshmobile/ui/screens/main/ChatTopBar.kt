@@ -6,6 +6,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import com.labteto.dshmobile.ui.components.clickable
+import com.labteto.dshmobile.ui.components.handCursor
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -658,6 +659,7 @@ private fun ChatTabButton(label: String, selected: Boolean, onClick: () -> Unit)
             .clip(DsShapes.control)
             .background(fill)
             .pressScale(interaction)
+            .handCursor()
             // selectable, not clickable: the selected state has to reach the accessibility tree, and
             // the fill and label tint are the only visual carriers of it.
             .selectable(

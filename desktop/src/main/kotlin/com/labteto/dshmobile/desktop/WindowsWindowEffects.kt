@@ -21,12 +21,15 @@ import java.util.WeakHashMap
  */
 internal object WindowsWindowEffects {
 
+    private const val DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
+    private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
     private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
     private const val DWMWCP_DONOTROUND = 1
     private const val DWMWCP_ROUND = 2
 
     /** Last value handed to DWM per window, so repeated compositions do not re-issue the call. */
     private val applied = WeakHashMap<Window, Boolean>()
+    private val appliedDarkMode = WeakHashMap<Window, Boolean>()
 
     fun applyRoundedCorners(window: Window, rounded: Boolean) {
         if (!Platform.isWindows()) return
@@ -43,6 +46,25 @@ internal object WindowsWindowEffects {
             DesktopRuntime.logEvent("dwm corners: rounded=$rounded hr=$hr")
         }.onFailure {
             DesktopRuntime.logEvent("dwm corners: failed ${it.javaClass.simpleName}: ${it.message}")
+        }
+    }
+
+    fun applyDarkMode(window: Window, dark: Boolean) {
+        if (!Platform.isWindows()) return
+        if (appliedDarkMode[window] == dark) return
+        runCatching {
+            val api = Win32Dwmapi.api ?: return
+            val handle = Native.getWindowPointer(window) ?: return
+            val flag = Memory(4)
+            flag.setInt(0, if (dark) 1 else 0)
+            var hr = api.DwmSetWindowAttribute(HWND(handle), DWMWA_USE_IMMERSIVE_DARK_MODE, flag, 4)
+            if (hr != 0) {
+                hr = api.DwmSetWindowAttribute(HWND(handle), DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, flag, 4)
+            }
+            appliedDarkMode[window] = dark
+            DesktopRuntime.logEvent("dwm darkMode: dark=$dark hr=$hr")
+        }.onFailure {
+            DesktopRuntime.logEvent("dwm darkMode: failed ${it.javaClass.simpleName}: ${it.message}")
         }
     }
 }

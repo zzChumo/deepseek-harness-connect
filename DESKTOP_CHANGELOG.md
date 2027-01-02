@@ -3,6 +3,44 @@
 All notable downstream desktop changes to DSH Connect are documented here.
 Generated automatically from Conventional Commits (upstream Android/iOS history remains in `CHANGELOG.md`).
 
+## [0.27.4-Pre_Release] - 2026-12-31
+
+### Features
+
+- **desktop,ui**: Switch Linux sidebar resize cursor by direction with 2px deadzone ([`a9644a3c`](https://github.com/zzChumo/deepseek-harness-connect/commit/a9644a3c6515d63d82a7560ac20fb171b2e81d4b))
+- **desktop,update**: Implement background new-version update notifications ([`8e7f67a5`](https://github.com/zzChumo/deepseek-harness-connect/commit/8e7f67a514317df061d7046d423e0599247cc39f))
+- **desktop,notify**: Jump to target session when clicking notifications ([`db8420b7`](https://github.com/zzChumo/deepseek-harness-connect/commit/db8420b79de0e4ab6fa9eb96ede4b088e46a4bc6))
+
+### Bug Fixes
+
+- **ui**: Keep QueueDock and request docks above lifted multi-line composer ([`47721ea8`](https://github.com/zzChumo/deepseek-harness-connect/commit/47721ea81c97be2c8096dc0891398e3d2082af0c))
+- **ui**: Balance StatsFooter bottom padding on desktop ([`dd67bb7d`](https://github.com/zzChumo/deepseek-harness-connect/commit/dd67bb7d2db3268e871e93e2931fd3c23bccaf55))
+- **desktop**: Track OS light/dark theme changes live across Windows and Linux ([`0682bbab`](https://github.com/zzChumo/deepseek-harness-connect/commit/0682bbab6649187b0cb7e6b0af5e937876e5892b))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`5a0745f2`](https://github.com/zzChumo/deepseek-harness-connect/commit/5a0745f247cf1426fd22ef5cff4aecf7a10021e6))
+
+## [0.27.3-Release] - 2026-12-30
+
+### Features
+
+- **ui**: Highlight unread completed background sessions in session list ([`c73ab24a`](https://github.com/zzChumo/deepseek-harness-connect/commit/c73ab24a84ffa1c1460e233e5f74994a5e5ff25e))
+- **packaging**: Terminate running DSH Connect instances before installing ([`cf9ef377`](https://github.com/zzChumo/deepseek-harness-connect/commit/cf9ef377c7088e0358a5a2e353f8c92bda75711f))
+
+### Bug Fixes
+
+- **desktop,ui**: Prevent mouse drag text selection truncation across markdown, gaps, and streaming ([`b5645861`](https://github.com/zzChumo/deepseek-harness-connect/commit/b5645861d4b64d451e89ae9c8c54475943ebccc5))
+- **desktop,notify**: Fix GNOME short-lived notification drop, sync running state, and add test alert ([`e15dcd63`](https://github.com/zzChumo/deepseek-harness-connect/commit/e15dcd6304f5bd9a2f3415c7ef378b4a4b09c50a))
+
+### Testing
+
+- **desktop**: Avoid StateFlow conflation in DesktopNotificationObserverTest reconnect check ([`33932291`](https://github.com/zzChumo/deepseek-harness-connect/commit/33932291f4f4c7b3bc7a1a1256f70b579ed9166a))
+
+### Documentation
+
+- **changelog**: Regenerate DESKTOP_CHANGELOG.md ([`07940215`](https://github.com/zzChumo/deepseek-harness-connect/commit/07940215d76c88ecc3c438663eaa5b4bee8709cc))
+
 ## [0.27.3-Pre_Release] - 2026-12-30
 
 ### Bug Fixes

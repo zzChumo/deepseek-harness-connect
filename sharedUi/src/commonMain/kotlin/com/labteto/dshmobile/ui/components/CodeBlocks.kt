@@ -43,6 +43,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -336,6 +338,7 @@ fun WrapToggle(
             modifier = modifier
                 .heightIn(min = minHeight)
                 .clip(DsShapes.pill)
+                .handCursor()
                 .toggleable(value = state.wrapped, role = Role.Switch) {
                     haptics.tap()
                     state.toggle()
@@ -392,10 +395,12 @@ fun CodeText(
                 if (inSelection) {
                     Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth())
                 } else {
-                    SelectionContainer { Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth()) }
+                    SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) {
+                        Text(text, style = codeStyle, color = color, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             } else {
-                SideScroll(fadeColor, Modifier.fillMaxWidth()) {
+                SideScroll(fadeColor, Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Text)) {
                     if (inSelection) {
                         Text(text, style = codeStyle, color = color, softWrap = false)
                     } else {
@@ -473,14 +478,19 @@ fun CodeGutterBlock(
         if (long) WrapToggle(wrap, Modifier.align(Alignment.End))
         LeftToRight {
             if (wrap.wrapped) {
-                SelectionContainer {
+                SelectionContainer(Modifier.pointerHoverIcon(PointerIcon.Text)) {
                     Column(Modifier.fillMaxWidth()) {
                         lines.forEach { line -> GutterRow(line, widths, codeStyle, rowHeight, fadeColor, scroll = null) }
                     }
                 }
             } else {
                 val scroll = rememberScrollState()
-                SideScroll(fadeColor, Modifier.fillMaxWidth(), state = scroll, fixedStart = gutterWidth) {
+                SideScroll(
+                    fadeColor,
+                    Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Text),
+                    state = scroll,
+                    fixedStart = gutterWidth,
+                ) {
                     SelectionContainer {
                         Column {
                             lines.forEach { line -> GutterRow(line, widths, codeStyle, rowHeight, fadeColor, scroll = scroll) }
@@ -511,6 +521,7 @@ private fun GutterRow(
         Row(
             Modifier
                 .zIndex(1f)
+                .pointerHoverIcon(PointerIcon.Default)
                 .then(
                     if (scroll != null) {
                         // The row scrolls by `scroll.value` to the left; the gutter moves the same

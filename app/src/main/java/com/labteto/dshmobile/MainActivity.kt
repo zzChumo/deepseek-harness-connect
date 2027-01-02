@@ -22,6 +22,8 @@ import androidx.lifecycle.lifecycleScope
 import com.labteto.dshmobile.connection.HostsStore
 import com.labteto.dshmobile.notify.DshNotifications
 import com.labteto.dshmobile.ui.AppRoot
+import com.labteto.dshmobile.ui.OpenNotificationSession
+import com.labteto.dshmobile.ui.extractNotificationSessionId
 import com.labteto.dshmobile.ui.input.LocalShortcutRouter
 import com.labteto.dshmobile.ui.input.ShortcutCatalog
 import com.labteto.dshmobile.ui.input.ShortcutRouter
@@ -80,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleDistributionIntent(intent)
+        handleSessionNotificationIntent(intent)
 
         setContent {
             CompositionLocalProvider(LocalShortcutRouter provides shortcuts) {
@@ -90,7 +93,22 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleDistributionIntent(intent)
+        handleSessionNotificationIntent(intent)
+    }
+
+    private fun handleSessionNotificationIntent(intent: Intent?) {
+        val sessionId = extractNotificationSessionId(
+            extraSessionId = intent?.getStringExtra(DshNotifications.EXTRA_SESSION_ID),
+            dataUri = intent?.dataString,
+        ) ?: return
+        // Consume once so configuration changes / rotations do not re-trigger the jump.
+        intent?.removeExtra(DshNotifications.EXTRA_SESSION_ID)
+        if (intent?.dataString?.startsWith("dshmobile://host/current/session/") == true) {
+            intent.data = null
+        }
+        OpenNotificationSession.request(sessionId)
     }
 
     /**

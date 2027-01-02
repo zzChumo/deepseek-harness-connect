@@ -149,6 +149,7 @@ fun Modifier.clickableWithHold(
     holdLabel: String,
     onHold: () -> Unit,
     enabled: Boolean = true,
+    showHandCursor: Boolean = true,
     role: Role? = null,
     interactionSource: MutableInteractionSource? = null,
     onClick: () -> Unit,
@@ -161,7 +162,7 @@ fun Modifier.clickableWithHold(
     Modifier
         .onSecondaryClick(enabled) { currentOnHold() }
         .trackPointerType { lastPointerType = it }
-        .handCursor(enabled)
+        .handCursor(enabled && showHandCursor)
         .combinedClickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,

@@ -583,4 +583,127 @@ class DockedSidebarResizeTest {
             }
         }
     }
+
+    @Test
+    fun linuxResizeHandleSwitchesCursorByDirectionWithTwoPxDeadzone() {
+        if (!System.getProperty("os.name", "").lowercase().contains("linux")) return
+        SwingUtilities.invokeAndWait {
+            val eastCursorModifier = Modifier.pointerHoverIcon(
+                PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)),
+            )
+            val westCursorModifier = Modifier.pointerHoverIcon(
+                PointerIcon(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)),
+            )
+
+            val scene = ImageComposeScene(width = 900, height = 700, density = Density(1f)) {
+                DshTheme {
+                    val drawerState = rememberDrawerState(DrawerValue.Closed)
+                    val plan = remember { planShell(900.dp, 700.dp, hinge = null, rtl = false) }
+                    val minWidth = treeContentMinimumWidth()
+                    var preferred by remember { mutableStateOf<Dp?>(320.dp) }
+
+                    AdaptiveShell(
+                        plan = plan,
+                        drawerState = drawerState,
+                        listShown = true,
+                        detailsShown = false,
+                        list = { Box(Modifier.fillMaxSize()) },
+                        details = { Box(Modifier.fillMaxSize()) },
+                        chat = { Box(Modifier.fillMaxSize()) },
+                        preferredListWidth = preferred,
+                        onListWidthChange = { preferred = it },
+                        onListShownChange = {},
+                        minimumListContentWidth = minWidth,
+                        resizeListEnabled = true,
+                    )
+                }
+            }
+
+            fun handleCursorHas(expected: Modifier): Boolean {
+                val handle = scene.semanticsOwners
+                    .asSequence()
+                    .mapNotNull { findByTag(it.rootSemanticsNode, "list-resize-handle") }
+                    .firstOrNull()
+                assertNotNull(handle)
+                return handle!!.layoutInfo.getModifierInfo().any { it.modifier == expected }
+            }
+
+            try {
+                scene.render(0L)
+                assertTrue("Initial cursor should be E_RESIZE_CURSOR", handleCursorHas(eastCursorModifier))
+
+                // Enter handle [315, 325] at x=324, then move 1px left (within 2px deadzone) -> stays E_RESIZE_CURSOR.
+                scene.sendPointerEvent(PointerEventType.Move, Offset(324f, 350f), type = PointerType.Mouse, timeMillis = 10L)
+                scene.render(10_000_000L)
+                scene.sendPointerEvent(PointerEventType.Move, Offset(323f, 350f), type = PointerType.Mouse, timeMillis = 20L)
+                scene.render(20_000_000L)
+                assertTrue("1px leftward move must stay E_RESIZE_CURSOR within 2px deadzone", handleCursorHas(eastCursorModifier))
+
+                // Reaching 2px left (324 -> 322) switches to W_RESIZE_CURSOR (XC_left_side).
+                scene.sendPointerEvent(PointerEventType.Move, Offset(322f, 350f), type = PointerType.Mouse, timeMillis = 30L)
+                scene.render(30_000_000L)
+                assertTrue("Moving >= 2px right-to-left should show W_RESIZE_CURSOR", handleCursorHas(westCursorModifier))
+
+                // 1px jitter to the right (322 -> 323) stays within the 2px deadzone -> still W_RESIZE_CURSOR.
+                scene.sendPointerEvent(PointerEventType.Move, Offset(323f, 350f), type = PointerType.Mouse, timeMillis = 40L)
+                scene.render(40_000_000L)
+                assertTrue("1px rightward jitter must stay W_RESIZE_CURSOR", handleCursorHas(westCursorModifier))
+
+                // Crossing 2px to the right (322 -> 324) switches back to E_RESIZE_CURSOR (XC_right_side).
+                scene.sendPointerEvent(PointerEventType.Move, Offset(324f, 350f), type = PointerType.Mouse, timeMillis = 50L)
+                scene.render(50_000_000L)
+                assertTrue("Moving >= 2px left-to-right should show E_RESIZE_CURSOR", handleCursorHas(eastCursorModifier))
+
+                // Live drag left switches to W_RESIZE_CURSOR while handle translates, and 1px reversal keeps it.
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Press,
+                    position = Offset(320f, 350f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 60L,
+                )
+                scene.render(60_000_000L)
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Move,
+                    position = Offset(300f, 350f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 80L,
+                )
+                scene.render(80_000_000L)
+                assertTrue("Dragging left should show W_RESIZE_CURSOR", handleCursorHas(westCursorModifier))
+
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Move,
+                    position = Offset(301f, 350f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 90L,
+                )
+                scene.render(90_000_000L)
+                assertTrue("1px rightward drag reversal must stay W_RESIZE_CURSOR", handleCursorHas(westCursorModifier))
+
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Move,
+                    position = Offset(302f, 350f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 100L,
+                )
+                scene.render(100_000_000L)
+                assertTrue("Dragging >= 2px right should switch back to E_RESIZE_CURSOR", handleCursorHas(eastCursorModifier))
+
+                scene.sendPointerEvent(
+                    eventType = PointerEventType.Release,
+                    position = Offset(302f, 350f),
+                    type = PointerType.Mouse,
+                    button = PointerButton.Primary,
+                    timeMillis = 110L,
+                )
+                scene.render(110_000_000L)
+            } finally {
+                scene.close()
+            }
+        }
+    }
 }

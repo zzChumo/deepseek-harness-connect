@@ -23,6 +23,7 @@ import com.labteto.dshmobile.shared.resources.Res
 import com.labteto.dshmobile.shared.resources.chat_composer_send
 import com.labteto.dshmobile.shared.resources.ink_chat_start_task
 import com.labteto.dshmobile.ui.components.DsIcons
+import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.theme.DsShapes
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -37,7 +38,7 @@ internal fun StartTaskBar(hostName: String, onClick: () -> Unit, compact: Boolea
     val colors = DsTheme.colors
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().handCursor(),
         shape = DsShapes.pillFull,
         color = colors.bgLayer2,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.borderL2),

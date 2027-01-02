@@ -25,7 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -93,6 +95,7 @@ fun UserBubble(
                 // Only the bubble holds, not the empty width beside it: a press in the gutter of a
                 // scrolling transcript is a scroll that has not started yet.
                 .then(if (onHold != null) Modifier.holdable(holdLabel, onHold = onHold) else Modifier)
+                .then(if (!(touchInput && onHold != null)) Modifier.pointerHoverIcon(PointerIcon.Text) else Modifier)
                 .background(colors.userBubble, DsShapes.bubbleUser)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
@@ -209,7 +212,7 @@ fun ConnectionBanner(
             modifier = Modifier.weight(1f),
         )
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
+            TextButton(onClick = onAction, modifier = Modifier.handCursor()) {
                 Text(actionLabel, style = DsType.small13Strong, color = content)
             }
         }

@@ -26,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import com.labteto.dshmobile.ui.theme.DsShapes
@@ -286,7 +288,12 @@ private fun CommandText(text: String, modifier: Modifier, scroll: androidx.compo
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr,
         ) {
-            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+            androidx.compose.foundation.text.selection.SelectionContainer(
+                Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Text)
+                    .verticalScroll(scroll),
+            ) {
                 Text(
                     text,
                     style = DsType.mono13.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),

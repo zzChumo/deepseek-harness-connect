@@ -56,6 +56,7 @@ import com.labteto.dshmobile.ui.theme.FontSizeOption
 import com.labteto.dshmobile.ui.theme.HapticStrength
 import com.labteto.dshmobile.ui.theme.ThemeCustomization
 import com.labteto.dshmobile.ui.theme.ThemePreference
+import com.labteto.dshmobile.ui.theme.isDsDark
 import com.labteto.dshmobile.ui.theme.resolveCustomAccent
 import java.awt.Frame
 import java.awt.Rectangle
@@ -88,6 +89,7 @@ internal fun WindowChrome(
     val customization = chromeThemeCustomization()
     DshTheme(customization = customization) {
         val colors = DsTheme.colors
+        val dark = isDsDark(customization)
         // On Windows the caption is additionally handed to the window manager (see
         // WindowsNativeChrome): native move/snap, native maximise/restore and the Windows 11
         // snap-layouts flyout. The Compose chrome stays fully wired underneath: when the hook is
@@ -290,8 +292,11 @@ internal fun WindowChrome(
 
         // The window manager paints the frame itself; give it the app background so a resize or a
         // maximise does not flash white behind the composition.
-        LaunchedEffect(customization) {
+        LaunchedEffect(colors.bgBase) {
             runCatching { window.background = java.awt.Color(colors.bgBase.toArgb(), true) }
+        }
+        LaunchedEffect(window, dark) {
+            WindowsWindowEffects.applyDarkMode(window, dark)
         }
 
         Box(

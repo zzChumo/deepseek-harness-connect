@@ -151,6 +151,13 @@ fun AppRoot(viewModel: AppViewModel = hiltViewModel()) {
         // back to an empty address field would lose the one thing the user had already supplied.
         var showPair by rememberSaveable { mutableStateOf(false) }
         var pairUrl by rememberSaveable { mutableStateOf<String?>(null) }
+        val notificationSession by OpenNotificationSession.request.collectAsStateWithLifecycle()
+        LaunchedEffect(notificationSession, connection.hasConnected) {
+            if (notificationSession != null && connection.hasConnected) {
+                showSettings = false
+                showPair = false
+            }
+        }
         val route = rootRouteOf(connection.phase, connection.hasConnected, showSettings = showSettings, showPair = showPair)
 
         // The Ink launch moment: the system splash hands off to this frame, which then fades into

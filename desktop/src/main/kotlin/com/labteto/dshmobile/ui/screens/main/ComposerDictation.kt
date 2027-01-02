@@ -78,6 +78,7 @@ import com.labteto.dshmobile.ui.components.DsDialog
 import com.labteto.dshmobile.ui.components.HoverTooltip
 import com.labteto.dshmobile.ui.components.clickable
 import com.labteto.dshmobile.ui.components.clickableWithHold
+import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.pressScale
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.screens.settings.LanguageOptions
@@ -511,6 +512,7 @@ private fun DictationLanguageSheet(current: String?, onPick: (String?) -> Unit, 
                         .fillMaxWidth()
                         .heightIn(min = DsSpacing.touchTarget)
                         .clip(DsShapes.row)
+                        .handCursor()
                         .selectable(selected = selected, role = Role.RadioButton) {
                             haptics.selection()
                             onPick(choice)
