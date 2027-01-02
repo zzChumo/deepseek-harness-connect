@@ -76,6 +76,7 @@ import com.labteto.dshmobile.ui.components.DsIconButton
 import com.labteto.dshmobile.ui.components.DsPill
 import com.labteto.dshmobile.ui.components.EmptyHero
 import com.labteto.dshmobile.ui.components.FeatherIcons
+import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.inkFieldFrame
 import com.labteto.dshmobile.ui.components.rememberDsHaptics
 import com.labteto.dshmobile.ui.theme.DsAnimations
@@ -709,6 +710,7 @@ private fun TerminalKey(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier
+            .handCursor(enabled)
             .heightIn(min = DsSizes.chip)
             .alpha(if (enabled) 1f else 0.45f)
             .graphicsLayer {

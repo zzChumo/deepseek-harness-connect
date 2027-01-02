@@ -60,6 +60,7 @@ import com.labteto.dshmobile.ui.components.DsButtonVariant
 import com.labteto.dshmobile.ui.components.EmptyHero
 import com.labteto.dshmobile.ui.components.SideScrollWheelHost
 import com.labteto.dshmobile.ui.components.clearSelectionOnTap
+import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.skeleton
 import com.labteto.dshmobile.ui.theme.DsTheme
 import com.labteto.dshmobile.ui.theme.DsType
@@ -626,7 +627,7 @@ private fun JumpToLatestButton(unseen: Int, running: Boolean, onClick: () -> Uni
         color = colors.bgLayer2,
         border = BorderStroke(1.dp, colors.borderL2),
         shadowElevation = 6.dp,
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.handCursor().semantics { contentDescription = label },
     ) {
         Row(
             modifier = Modifier

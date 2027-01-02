@@ -107,6 +107,7 @@ fun DisclosureRow(
                             .clickableWithHold(
                                 holdLabel = holdLabel,
                                 onHold = onHold,
+                                showHandCursor = onToggle != null,
                                 role = Role.Button,
                                 interactionSource = interaction,
                                 onClick = if (onToggle != null) toggle else ({}),

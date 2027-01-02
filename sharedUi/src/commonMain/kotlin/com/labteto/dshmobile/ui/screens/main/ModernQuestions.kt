@@ -149,6 +149,7 @@ private fun ParkedQuestionChip(card: QuestionCardState, onClick: () -> Unit) {
             haptics.selection()
             onClick()
         },
+        modifier = Modifier.handCursor(),
         shape = DsShapes.block,
         color = colors.bgLayer1,
         border = BorderStroke(1.dp, colors.borderL2),

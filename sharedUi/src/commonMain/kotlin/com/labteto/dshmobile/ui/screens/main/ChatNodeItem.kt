@@ -78,6 +78,7 @@ import com.labteto.dshmobile.ui.components.HoldMenu
 import com.labteto.dshmobile.ui.components.MarkdownText
 import com.labteto.dshmobile.ui.components.SelectTextDialog
 import com.labteto.dshmobile.ui.components.clickableWithHold
+import com.labteto.dshmobile.ui.components.handCursor
 import com.labteto.dshmobile.ui.components.StateDot
 import com.labteto.dshmobile.ui.components.StateDotState
 import com.labteto.dshmobile.ui.components.ThinkingPanel
@@ -316,7 +317,10 @@ fun ChatNodeItem(node: ChatNode, context: ChatNodeContext) {
                 ((node.data as? JsonObject)?.get("files") as? JsonArray)?.forEach { file ->
                     val obj = file as? JsonObject
                     val path = obj?.get("path").asString()
-                    if (!path.isNullOrBlank()) androidx.compose.material3.OutlinedCard(onClick = { open(path) }, modifier = Modifier.fillMaxWidth()) {
+                    if (!path.isNullOrBlank()) androidx.compose.material3.OutlinedCard(
+                        onClick = { open(path) },
+                        modifier = Modifier.fillMaxWidth().handCursor(),
+                    ) {
                         Column(Modifier.padding(12.dp)) {
                             Text(basename(path), style = DsType.std14)
                             Text(path, style = DsType.caption11)
@@ -742,7 +746,12 @@ internal fun ToolCallRow(node: ToolCallNode, context: ChatNodeContext, compact: 
         trailingText = if (compact) null else elapsed,
         header = if (compact) ({
             Row(Modifier.fillMaxWidth().heightIn(min = 32.dp)
-                .clickableWithHold(holdLabel, onHold = { holdOpen = true }, role = Role.Button) { if (hasBody) disclosure.toggle() }
+                .clickableWithHold(
+                    holdLabel,
+                    onHold = { holdOpen = true },
+                    showHandCursor = hasBody,
+                    role = Role.Button,
+                ) { if (hasBody) disclosure.toggle() }
                 .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(icon, null, Modifier.size(14.dp), tint = colors.labelTertiary)
@@ -1038,4 +1047,3 @@ private fun ToolSetChangeRow(node: DeveloperMessageNode) {
         Text(summary, style = DsType.small13, color = DsTheme.colors.labelSecondary)
     }
 }
-

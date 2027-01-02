@@ -61,6 +61,8 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.runtime.getValue
@@ -131,7 +133,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, streamingCaret: Bo
     // the Markdown below so its tags are not shown as text.
     val blocks = remember(text) { groupListBlocks(parseMarkdown(inlineHtmlToMarkdown(text))) }
     val readingObserver = LocalMarkdownReadingObserver.current
-    SelectionContainer(modifier.fillMaxWidth()) {
+    SelectionContainer(modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Text)) {
         CompositionLocalProvider(LocalInSelectionScope provides true) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 blocks.forEachIndexed { index, render ->
@@ -781,6 +783,7 @@ private fun CodeBlock(lang: String?, code: String, modifier: Modifier = Modifier
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Default)
                     .background(colors.codeBlockBanner)
                     .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
